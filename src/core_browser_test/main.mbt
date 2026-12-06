@@ -6182,10 +6182,17 @@ fn test_def06_reentrant_destroy_and_rerender_isolation(
         box2.as_node().text_content(),
         "V2:R2",
       )
-      r.check(
-        "DEF-06 6B(" + ord + ") v1_reusable destroyed",
-        v1_reusable.is_destroyed(),
-      )
+      if ord == "v1_before" {
+        r.check(
+          "DEF-06 6B(v1_before) mounted v1_reusable destroyed",
+          v1_reusable.is_destroyed(),
+        )
+      } else {
+        r.check(
+          "DEF-06 6B(v1_after) trailing v1_reusable truncated & never mounted",
+          !v1_reusable.is_mounted(),
+        )
+      }
       r.check(
         "DEF-06 6B(" + ord + ") v2_reusable still mounted",
         v2_reusable.is_mounted(),
@@ -6234,18 +6241,23 @@ fn test_def06_reentrant_destroy_and_rerender_isolation(
     cleanup_container(box2)
   }
 
-  // 6C. Initial root.render(div([comp_destroy_only, v1_reusable])) with NO subsequent root.render.
+  // 6C. Initial root.render(div([v1_before, comp_destroy_only, v1_after])) with NO subsequent root.render:
+  //     already-mounted v1_before is destroyed; trailing v1_after is truncated & never mounted.
   @core.enable_retained_diagnostics(reset=true)
   let rt3 = @delta.Runtime::new()
   let sc3 = rt3.create_scope()
   let box3 = make_container(app)
   let root3 = @core.create_root(rt3, box3)
   sc3.with_scope(() => {
-    let v1_reusable = @core.create_reusable(
-      @core.span()..id("def06-c-r1")..text("R1-ONLY").to_view(),
+    let v1_reusable_before = @core.create_reusable(
+      @core.span()..id("def06-c-r1-before")..text("R1-BEFORE").to_view(),
+    )
+    let v1_reusable_after = @core.create_reusable(
+      @core.span()..id("def06-c-r1-after")..text("R1-AFTER").to_view(),
     )
     root3.render(
       @core.div()
+      ..child(v1_reusable_before.view())
       ..child(
         @core.component(name="Def06CDestroyOnly", fn(ctx) {
           ctx.use_effect(fn() {
@@ -6255,7 +6267,7 @@ fn test_def06_reentrant_destroy_and_rerender_isolation(
           @core.span()..text("V1-ONLY").to_view()
         }),
       )
-      ..child(v1_reusable.view())
+      ..child(v1_reusable_after.view())
       .to_view(),
     )
     r.check_eq_int(
@@ -6264,8 +6276,12 @@ fn test_def06_reentrant_destroy_and_rerender_isolation(
       0,
     )
     r.check(
-      "DEF-06 6C sibling v1_reusable destroyed",
-      v1_reusable.is_destroyed(),
+      "DEF-06 6C preceding v1_reusable_before destroyed",
+      v1_reusable_before.is_destroyed(),
+    )
+    r.check(
+      "DEF-06 6C trailing v1_reusable_after truncated & never mounted",
+      !v1_reusable_after.is_mounted(),
     )
     r.check("DEF-06 6C root3.is_attached() == false", !root3.is_attached())
   })
@@ -6305,6 +6321,7 @@ fn main {
   test_rx_list_200_step_mixed_nested_and_reusable_differential(r, app)
   test_rx_list_dev_diagnostics_all_negative_branches(r, app)
   test_def07_generation_alive_predicate_convergence(r, app)
+  test_def08_cleanup_closure_and_dead_gen_mount_truncation(r, app)
   @core.disable_retained_diagnostics()
   r.finish("core_browser_test")
 }

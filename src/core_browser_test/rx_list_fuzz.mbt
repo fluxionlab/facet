@@ -2281,3 +2281,261 @@ fn test_def07_generation_alive_predicate_convergence(
   cleanup_container(box3)
   @core.set_dev_diagnostics_enabled(false)
 }
+
+///|
+fn test_def08_cleanup_closure_and_dead_gen_mount_truncation(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  // 8A (Q2c): ComponentHost use_layout_effect synchronously calls root.destroy()
+  //           and returns Some(cleanup) -> cleanup executes strictly 1 time,
+  //           second use_layout_effect does NOT run, manual resources & diagnostics clean.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt1 = @delta.Runtime::new()
+  let sc1 = rt1.create_scope()
+  let box1 = make_container(app)
+  let root1 = @core.create_root(rt1, box1)
+  sc1.with_scope(() => {
+    let cleanup1_count = Ref(0)
+    let layout2_ran = Ref(false)
+    let dummy_atom = @delta.atom(rt1, 0)
+    let view = @core.component(name="Def08Q2cRootDestroy", fn(ctx) {
+      ctx.use_layout_effect(fn() {
+        let manual_id = rt1.without_owner(fn() {
+          rt1.create_manual_effect(fn() { () })
+        })
+        rt1.manual_track(manual_id, dummy_atom.id().unwrap())
+        root1.destroy()
+        Some(fn() {
+          cleanup1_count.val = cleanup1_count.val + 1
+          rt1.dispose_effect(manual_id)
+        })
+      })
+      ctx.use_layout_effect(fn() {
+        layout2_ran.val = true
+        None
+      })
+      @core.div()..text("q2c-a").to_view()
+    })
+    root1.render(view)
+    r.check_eq_int(
+      "DEF-08 8A(Q2c): use_layout_effect cleanup ran strictly once after self root.destroy()",
+      cleanup1_count.val,
+      1,
+    )
+    r.check(
+      "DEF-08 8A(Q2c): second use_layout_effect did not run",
+      !layout2_ran.val,
+    )
+    r.check_eq_int(
+      "DEF-08 8A(Q2c): container empty",
+      box1.as_node().child_count(),
+      0,
+    )
+  })
+  sc1.dispose()
+  assert_clean_after_destroy(
+    r, "def08_8a_q2c_layout_root_destroy", rt1, box1, root1,
+  )
+  cleanup_container(box1)
+
+  // 8B (Q2c): use_layout_effect AND dynamic use_effect mutate outer Atom causing
+  //           parent FunctionHost to synchronously unmount self and return Some(cleanup).
+  @core.enable_retained_diagnostics(reset=true)
+  let rt2 = @delta.Runtime::new()
+  let sc2 = rt2.create_scope()
+  let box2 = make_container(app)
+  let root2 = @core.create_root(rt2, box2)
+  sc2.with_scope(() => {
+    let show_layout = @delta.atom(rt2, true)
+    let show_effect = @delta.atom(rt2, false)
+    let layout_cleanup_count = Ref(0)
+    let effect_cleanup_count = Ref(0)
+    let dummy_sig = @delta.atom(rt2, 1)
+
+    let view = @core.div()
+      ..dynamic(fn() {
+        if show_layout.get() {
+          @core.component(name="Def08Q2cParentUnmountLayout", fn(ctx) {
+            ctx.use_layout_effect(fn() {
+              let eid = rt2.without_owner(fn() {
+                rt2.create_manual_effect(fn() { () })
+              })
+              rt2.manual_track(eid, dummy_sig.id().unwrap())
+              show_layout.set(false)
+              Some(fn() {
+                layout_cleanup_count.val = layout_cleanup_count.val + 1
+                rt2.dispose_effect(eid)
+              })
+            })
+            @core.span()..text("unmount-me-layout").to_view()
+          })
+        } else {
+          @core.span()..text("gone-layout").to_view()
+        }
+      })
+      ..dynamic(fn() {
+        if show_effect.get() {
+          @core.component(name="Def08Q2cParentUnmountEffect", fn(ctx) {
+            ctx.use_effect(fn() {
+              let eid = rt2.without_owner(fn() {
+                rt2.create_manual_effect(fn() { () })
+              })
+              rt2.manual_track(eid, dummy_sig.id().unwrap())
+              show_effect.set(false)
+              Some(fn() {
+                effect_cleanup_count.val = effect_cleanup_count.val + 1
+                rt2.dispose_effect(eid)
+              })
+            })
+            @core.span()..text("unmount-me-effect").to_view()
+          })
+        } else {
+          @core.span()..text("gone-effect").to_view()
+        }
+      })
+      .to_view()
+
+    root2.render(view)
+    r.check_eq_int(
+      "DEF-08 8B(Q2c-layout): parent-unmount use_layout_effect cleanup ran strictly once",
+      layout_cleanup_count.val,
+      1,
+    )
+    r.check_eq_str(
+      "DEF-08 8B(Q2c-layout): fallback branch rendered",
+      box2.as_node().text_content(),
+      "gone-layoutgone-effect",
+    )
+
+    // Now trigger dynamic use_effect self-unmount via parent FunctionHost!
+    show_effect.set(true)
+    r.check_eq_int(
+      "DEF-08 8B(Q2c-effect): parent-unmount use_effect cleanup ran strictly once",
+      effect_cleanup_count.val,
+      1,
+    )
+    r.check_eq_str(
+      "DEF-08 8B(Q2c-effect): fallback branch rendered",
+      box2.as_node().text_content(),
+      "gone-layoutgone-effect",
+    )
+  })
+  root2.destroy()
+  sc2.dispose()
+  assert_clean_after_destroy(r, "def08_8b_q2c_parent_unmount", rt2, box2, root2)
+  cleanup_container(box2)
+
+  // 8C (Q7): Dead v1 with trailing shared ReusableHandle + trailing StaticArray +
+  //          trailing Component must truncate immediately on !ctx.gen.alive and
+  //          NEVER steal shared ReusableHandle DOM from live v2!
+  let container_kinds : Array[String] = ["element_children", "static_array"]
+  for kind in container_kinds {
+    @core.enable_retained_diagnostics(reset=true)
+    let rt3 = @delta.Runtime::new()
+    let sc3 = rt3.create_scope()
+    let box3 = make_container(app)
+    let root3 = @core.create_root(rt3, box3)
+    sc3.with_scope(() => {
+      let shared_in_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+      let shared_exec = Ref(0)
+      let trailing_comp_exec = Ref(0)
+      let trailing_arr_comp_exec = Ref(0)
+      let shared = @core.create_reusable(
+        @core.component(name="Def08Q7Shared", fn(_ctx) {
+          shared_exec.val = shared_exec.val + 1
+          @core.div()
+          ..id("def08-q7-shared")
+          ..child_el(
+            @core.input()
+            ..id("def08-q7-in")
+            ..ref_el(shared_in_ref)
+            ..value("init"),
+          )
+          ..text("SHARED")
+          .to_view()
+        }),
+      )
+
+      let v2 = @core.div()..id("def08-q7-v2")..child(shared.view()).to_view()
+      let trigger = @core.component(name="Def08Q7Trigger", fn(ctx) {
+        ctx.use_effect(fn() {
+          root3.destroy()
+          root3.render(v2)
+          match shared_in_ref.get() {
+            Some(inp) => inp.set_input_value(Some("live-v2-val"))
+            None => ()
+          }
+          None
+        })
+        @core.span()..text("trigger").to_view()
+      })
+      let trailing_arr = @core.static_array([
+        @core.component(name="Def08Q7TrailArrComp", fn(_ctx) {
+          trailing_arr_comp_exec.val = trailing_arr_comp_exec.val + 1
+          @core.span()..text("NO-ARR").to_view()
+        }),
+      ])
+      let trailing_comp = @core.component(name="Def08Q7TrailComp", fn(_ctx) {
+        trailing_comp_exec.val = trailing_comp_exec.val + 1
+        @core.span()..text("NO-COMP").to_view()
+      })
+
+      let v1 = if kind == "element_children" {
+        @core.div()
+        ..child(trigger)
+        ..child(shared.view())
+        ..child(trailing_arr)
+        ..child(trailing_comp)
+        .to_view()
+      } else {
+        @core.static_array([trigger, shared.view(), trailing_arr, trailing_comp])
+      }
+
+      root3.render(v1)
+      r.check_eq_str(
+        "DEF-08 8C(Q7 " + kind + "): v2 keeps shared ReusableHandle live in DOM",
+        box3.as_node().text_content(),
+        "SHARED",
+      )
+      r.check(
+        "DEF-08 8C(Q7 " + kind + "): shared ReusableHandle still mounted",
+        shared.is_mounted(),
+      )
+      r.check_eq_int(
+        "DEF-08 8C(Q7 " + kind + "): shared Run-Once == 1",
+        shared_exec.val,
+        1,
+      )
+      r.check_eq_str(
+        "DEF-08 8C(Q7 " + kind + "): shared input dirty value preserved in v2",
+        match box3.query_selector("#def08-q7-in") {
+          Some(inp) => inp.get_input_value()
+          None => "<missing>"
+        },
+        "live-v2-val",
+      )
+      r.check_eq_int(
+        "DEF-08 8C(Q7 " +
+        kind +
+        "): dead v1 trailing StaticArray component never executed",
+        trailing_arr_comp_exec.val,
+        0,
+      )
+      r.check_eq_int(
+        "DEF-08 8C(Q7 " + kind + "): dead v1 trailing Component never executed",
+        trailing_comp_exec.val,
+        0,
+      )
+
+      root3.destroy()
+      r.check(
+        "DEF-08 8C(Q7 " + kind + "): shared destroyed on root3.destroy()",
+        shared.is_destroyed(),
+      )
+    })
+    sc3.dispose()
+    assert_clean_after_destroy(r, "def08_8c_q7_" + kind, rt3, box3, root3)
+    cleanup_container(box3)
+  }
+}

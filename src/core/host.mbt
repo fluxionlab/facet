@@ -319,6 +319,9 @@ fn mount_static_array_host(
   let mut direct_nodes : Array[@dom.DomNode]? = None
   let mut first_child : FirstArrayChild? = None
   for item in items {
+    if !ctx.gen.alive {
+      break
+    }
     match item {
       ViewNode::Text(s) => {
         let tn = @dom.create_text_node(s).as_node()
@@ -354,7 +357,7 @@ fn mount_static_array_host(
     }
   }
   insert_node_before_placeholder(frag.as_node(), placeholder)
-  if placeholder.is_connected() {
+  if ctx.gen.alive && placeholder.is_connected() {
     ctx.gen.flush_attach_queue()
   }
   {
@@ -1172,6 +1175,9 @@ fn materialize_children_into(
   collector : StaticResourceCollector,
 ) -> Unit {
   for child in children {
+    if !ctx.gen.alive {
+      break
+    }
     match child {
       ViewNode::Text(s) =>
         parent.append_child(@dom.create_text_node(s).as_node())
@@ -1844,6 +1850,10 @@ fn ComponentHost::push_layout_cleanup(
   self : ComponentHost,
   cleanup : () -> Unit,
 ) -> Unit {
+  if self.destroyed {
+    self.rt.without_owner(fn() { cleanup() })
+    return
+  }
   match self.layout_effect_cleanups {
     Some(arr) => arr.push(cleanup)
     None => self.layout_effect_cleanups = Some([cleanup])
@@ -1855,6 +1865,10 @@ fn ComponentHost::push_effect_cleanup(
   self : ComponentHost,
   cleanup : () -> Unit,
 ) -> Unit {
+  if self.destroyed {
+    self.rt.without_owner(fn() { cleanup() })
+    return
+  }
   match self.effect_cleanups {
     Some(arr) => arr.push(cleanup)
     None => self.effect_cleanups = Some([cleanup])
@@ -2085,6 +2099,9 @@ fn mount_view(
   view : ViewNode,
   placeholder : @dom.DomNode,
 ) -> &Host {
+  if !ctx.gen.alive {
+    return mount_empty_host(placeholder, None) as &Host
+  }
   match view {
     ViewNode::Empty => mount_empty_host(placeholder, None) as &Host
     ViewNode::Text(s) => mount_primitive_host(s, placeholder) as &Host

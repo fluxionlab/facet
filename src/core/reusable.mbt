@@ -275,7 +275,7 @@ fn mount_reusable_host(
   handle : ReusableHandle,
   placeholder : @dom.DomNode,
 ) -> &Host {
-  if handle.destroyed {
+  if handle.destroyed || !ctx.gen.alive {
     return mount_empty_host(placeholder, None) as &Host
   }
   match handle.host {
