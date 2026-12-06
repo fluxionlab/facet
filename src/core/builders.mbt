@@ -19,6 +19,7 @@ pub fn el(tag : String) -> ElementBuilder {
       is_svg: @dom.is_svg_only_tag(tag),
       attrs: [],
       classes: [],
+      style_sheets: [],
       styles: [],
       form_bindings: [],
       events: [],
@@ -37,6 +38,7 @@ pub fn html_el(tag : String) -> ElementBuilder {
       is_svg: false,
       attrs: [],
       classes: [],
+      style_sheets: [],
       styles: [],
       form_bindings: [],
       events: [],
@@ -56,6 +58,7 @@ pub fn svg_el(tag : String) -> ElementBuilder {
       is_svg: true,
       attrs: [],
       classes: [],
+      style_sheets: [],
       styles: [],
       form_bindings: [],
       events: [],
@@ -291,6 +294,44 @@ pub fn ElementBuilder::rx_class_toggle_fn(
   getter : () -> Bool,
 ) -> Unit {
   self.bp.classes.push(ClassBinding::RxClassToggleFn(class_name, getter))
+}
+
+///|
+/// Attaches a static content-addressed `StyleSheetEntry` slot to this element.
+/// Its `class_name` composes via `ClassComposer` in CSR/SSR/Hydration, and its
+/// CSS rule is collected automatically during SSR.
+pub fn ElementBuilder::style_sheet(
+  self : ElementBuilder,
+  entry : StyleSheetEntry,
+) -> Unit {
+  self.bp.style_sheets.push(StyleSheetBinding::Static(entry))
+}
+
+///|
+/// Binds a reactive `() -> StyleSheetEntry?` content-addressed stylesheet slot.
+pub fn ElementBuilder::rx_style_sheet(
+  self : ElementBuilder,
+  getter : () -> StyleSheetEntry?,
+) -> Unit {
+  self.bp.style_sheets.push(StyleSheetBinding::RxFn(getter))
+}
+
+///|
+/// Binds a reactive `@delta.Atom[StyleSheetEntry?]` content-addressed stylesheet slot.
+pub fn ElementBuilder::rx_style_sheet_atom(
+  self : ElementBuilder,
+  atom : @delta.Atom[StyleSheetEntry?],
+) -> Unit {
+  self.bp.style_sheets.push(StyleSheetBinding::RxAtom(atom))
+}
+
+///|
+/// Binds a reactive `@delta.Computed[StyleSheetEntry?]` content-addressed stylesheet slot.
+pub fn ElementBuilder::rx_style_sheet_computed(
+  self : ElementBuilder,
+  comp : @delta.Computed[StyleSheetEntry?],
+) -> Unit {
+  self.bp.style_sheets.push(StyleSheetBinding::RxComputed(comp))
 }
 
 ///|

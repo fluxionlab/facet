@@ -123,6 +123,7 @@ pub(all) struct ElementBlueprint {
   is_svg : Bool
   attrs : Array[AttrBinding]
   classes : Array[ClassBinding]
+  style_sheets : Array[StyleSheetBinding]
   styles : Array[StyleBinding]
   form_bindings : Array[FormBinding]
   events : Array[EventBinding]
@@ -147,6 +148,7 @@ pub(all) enum ViewNode {
   Reusable(ReusableHandle)
   ContextProvider(ContextProviderBlueprint)
   RxList(RxListBlueprint)
+  Portal(PortalBlueprint)
 }
 
 ///|

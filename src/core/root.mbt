@@ -96,6 +96,7 @@ priv struct MountCtx {
   root : Root
   gen : RenderGeneration
   context_env : ContextFrame?
+  hydrate : &HydrateAdapter?
 }
 
 ///|
@@ -111,6 +112,7 @@ pub struct Root {
   priv mut attached : Bool
   priv mut error_handlers : Array[ErrorHandlerEntry]
   priv mut next_error_handler_id : Int32
+  priv mut parent_error_root : Root?
 }
 
 ///|
@@ -124,6 +126,7 @@ pub fn create_root(rt : @delta.Runtime, container : @dom.DomElement) -> Root {
     attached: false,
     error_handlers: [],
     next_error_handler_id: 1,
+    parent_error_root: None,
   }
 }
 
@@ -173,17 +176,23 @@ pub fn Root::on_error(self : Root, handler : (String) -> Unit) -> () -> Unit {
 }
 
 ///|
-/// Dispatches an error message to registered `on_error` listeners.
+/// Dispatches an error message to registered `on_error` listeners (and forwards
+/// to any enclosing portal parent `Root`).
 /// Returns `true` if at least one listener handled the error.
 pub fn Root::dispatch_error(self : Root, message : String) -> Bool {
-  if self.error_handlers.is_empty() {
-    return false
+  let mut handled = false
+  if !self.error_handlers.is_empty() {
+    let snapshot = self.error_handlers.copy()
+    for entry in snapshot {
+      (entry.handler)(message)
+    }
+    handled = true
   }
-  let snapshot = self.error_handlers.copy()
-  for entry in snapshot {
-    (entry.handler)(message)
+  match self.parent_error_root {
+    Some(parent) => if parent.dispatch_error(message) { handled = true }
+    None => ()
   }
-  true
+  handled
 }
 
 ///|
@@ -200,9 +209,11 @@ pub fn Root::notify_attach(self : Root) -> Unit {
 }
 
 ///|
-/// Renders `view` into this root's container under a dedicated root `OwnerScope`.
-/// Aborts if a view is already mounted; call `destroy()` before re-rendering.
-pub fn Root::render(self : Root, view : ViewNode) -> Unit {
+fn Root::render_with_context(
+  self : Root,
+  view : ViewNode,
+  context_env : ContextFrame?,
+) -> Unit {
   if self.host is Some(_) || self.active_gen is Some(_) {
     abort(
       "Root::render can only be called once; call destroy() before rendering again",
@@ -219,8 +230,14 @@ pub fn Root::render(self : Root, view : ViewNode) -> Unit {
   let placeholder = @dom.create_comment("root").as_node()
   let frag = @dom.create_document_fragment()
   frag.as_node().append_child(placeholder)
-  let ctx : MountCtx = { rt: self.rt, root: self, gen, context_env: None, }
-  let mounted = with_context_env(None, fn() {
+  let ctx : MountCtx = {
+    rt: self.rt,
+    root: self,
+    gen,
+    context_env,
+    hydrate: None,
+  }
+  let mounted = with_context_env(context_env, fn() {
     self.rt.with_scope(scope, fn() { mount_view(ctx, view, placeholder) })
   })
   if !gen.alive {
@@ -240,9 +257,83 @@ pub fn Root::render(self : Root, view : ViewNode) -> Unit {
 }
 
 ///|
+fn Root::hydrate_with_context(
+  self : Root,
+  view : ViewNode,
+  adapter : &HydrateAdapter,
+  context_env : ContextFrame?,
+) -> Unit {
+  if self.host is Some(_) || self.active_gen is Some(_) {
+    abort(
+      "Root::hydrate_with can only be called once; call destroy() before hydrating again",
+    )
+  }
+  let scope = self.rt.create_detached_scope()
+  let gen : RenderGeneration = {
+    scope,
+    reusables: None,
+    attach_queue: [],
+    alive: true,
+  }
+  self.active_gen = Some(gen)
+  let ctx : MountCtx = {
+    rt: self.rt,
+    root: self,
+    gen,
+    context_env,
+    hydrate: Some(adapter),
+  }
+  let (mounted, root_placeholder) = with_context_env(context_env, fn() {
+    self.rt.with_scope(scope, fn() {
+      mount_view_hydrate(ctx, adapter, view, "root")
+    })
+  })
+  if !gen.alive {
+    mounted.destroy(false)
+    gen.dispose()
+    return
+  }
+  adapter.finish_root(mounted.first_node(), root_placeholder)
+  self.host = Some(mounted)
+  if self.container.as_node().is_connected() {
+    self.attached = true
+    gen.flush_attach_queue()
+  }
+}
+
+///|
+/// Renders `view` into this root's container under a dedicated root `OwnerScope`.
+/// Aborts if a view is already mounted; call `destroy()` before re-rendering.
+pub fn Root::render(self : Root, view : ViewNode) -> Unit {
+  self.render_with_context(view, None)
+}
+
+///|
 /// Convenience method rendering an `ElementBuilder` directly into this root.
 pub fn Root::render_el(self : Root, builder : ElementBuilder) -> Unit {
   self.render(builder.to_view())
+}
+
+///|
+/// Hydrates `view` against existing SSR DOM inside this root's container using
+/// `adapter`, reusing the exact same flat Host implementations and diagnostics
+/// accounting as `Root::render`.
+pub fn Root::hydrate_with(
+  self : Root,
+  view : ViewNode,
+  adapter : &HydrateAdapter,
+) -> Unit {
+  self.hydrate_with_context(view, adapter, None)
+}
+
+///|
+/// Convenience method hydrating an `ElementBuilder` directly into this root.
+pub fn Root::hydrate_el_with(
+  self : Root,
+  builder : ElementBuilder,
+  adapter : &HydrateAdapter,
+) -> Unit {
+  self.hydrate_with(builder.to_view(), adapter)
 }
 
 ///|
@@ -258,6 +349,7 @@ pub fn Root::destroy(self : Root) -> Unit {
     None => ()
   }
   self.error_handlers = []
+  self.parent_error_root = None
   self.attached = false
   match self.host {
     Some(h) => {

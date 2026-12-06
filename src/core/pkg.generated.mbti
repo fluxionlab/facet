@@ -12,6 +12,8 @@ pub fn a() -> ElementBuilder
 
 pub fn article() -> ElementBuilder
 
+pub fn ascii_lower_tag(String) -> String
+
 pub fn aside() -> ElementBuilder
 
 pub fn atom_bool_text(@fluxionlab/delta/core.Atom[Bool]) -> ViewNode
@@ -62,9 +64,13 @@ pub fn el(String) -> ElementBuilder
 
 pub fn em() -> ElementBuilder
 
+pub fn emit_ssr_style(StyleSheetEntry) -> Unit
+
 pub fn empty() -> ViewNode
 
 pub fn enable_retained_diagnostics(reset? : Bool) -> Unit
+
+pub fn extract_static_id(Array[AttrBinding]) -> String?
 
 pub fn fn_text(() -> String) -> ViewNode
 
@@ -92,6 +98,8 @@ pub fn h5() -> ElementBuilder
 
 pub fn h6() -> ElementBuilder
 
+pub fn has_active_ssr_style_sink() -> Bool
+
 pub fn header() -> ElementBuilder
 
 pub fn hr() -> ElementBuilder
@@ -105,6 +113,8 @@ pub fn input() -> ElementBuilder
 pub fn is_dev_diagnostics_enabled() -> Bool
 
 pub fn is_diagnostics_enabled() -> Bool
+
+pub fn is_ssr_mode() -> Bool
 
 pub fn label() -> ElementBuilder
 
@@ -134,11 +144,21 @@ pub fn polygon() -> ElementBuilder
 
 pub fn polyline() -> ElementBuilder
 
+pub fn portal(PortalTarget, ViewNode, portal_key? : String, destroy_on_unmount? : Bool, root_ref? : Ref[Root]) -> ViewNode
+
+pub fn portal_to_element(@dom.DomElement, ViewNode, portal_key? : String, destroy_on_unmount? : Bool, root_ref? : Ref[Root]) -> ViewNode
+
+pub fn portal_to_id(String, ViewNode, portal_key? : String, destroy_on_unmount? : Bool, root_ref? : Ref[Root]) -> ViewNode
+
+pub fn portal_to_selector(String, ViewNode, portal_key? : String, destroy_on_unmount? : Bool, root_ref? : Ref[Root]) -> ViewNode
+
 pub fn pre() -> ElementBuilder
 
 pub fn rect() -> ElementBuilder
 
 pub fn reset_retained_diagnostics() -> Unit
+
+pub fn resolve_csr_portal_target(PortalTarget) -> Result[@dom.DomElement, String]
 
 pub fn reusable(ReusableHandle) -> ViewNode
 
@@ -172,6 +192,8 @@ pub fn svg_text() -> ElementBuilder
 
 pub fn table() -> ElementBuilder
 
+pub fn table_needs_tbody_wrap(Array[ViewNode]) -> Bool
+
 pub fn tbody() -> ElementBuilder
 
 pub fn td() -> ElementBuilder
@@ -191,6 +213,10 @@ pub fn ul() -> ElementBuilder
 pub fn[T] use_context(Context[T]) -> T
 
 pub fn view(ElementBuilder) -> ViewNode
+
+pub fn[R] with_ssr_mode(() -> R raise?) -> R raise?
+
+pub fn[R] with_ssr_style_sink((StyleSheetEntry) -> Unit, () -> R raise?) -> R raise?
 
 // Errors
 
@@ -226,6 +252,11 @@ pub(all) enum AttrBinding {
   RxBool(String, @fluxionlab/delta/core.Atom[Bool])
   RxBoolComputed(String, @fluxionlab/delta/core.Computed[Bool])
   RxBoolFn(String, () -> Bool)
+}
+
+pub(all) enum ClaimElementResult {
+  Claimed(@dom.DomElement)
+  FallbackInsertBefore(@dom.DomNode, @dom.DomNode?)
 }
 
 pub(all) enum ClassBinding {
@@ -293,6 +324,7 @@ pub(all) struct ElementBlueprint {
   is_svg : Bool
   attrs : Array[AttrBinding]
   classes : Array[ClassBinding]
+  style_sheets : Array[StyleSheetBinding]
   styles : Array[StyleBinding]
   form_bindings : Array[FormBinding]
   events : Array[EventBinding]
@@ -366,6 +398,9 @@ pub fn ElementBuilder::rx_style_prop(Self, String, @fluxionlab/delta/core.Atom[S
 pub fn ElementBuilder::rx_style_prop_computed(Self, String, @fluxionlab/delta/core.Computed[String]) -> Unit
 pub fn ElementBuilder::rx_style_prop_fn(Self, String, () -> String?) -> Unit
 pub fn ElementBuilder::rx_style_prop_opt(Self, String, @fluxionlab/delta/core.Atom[String?]) -> Unit
+pub fn ElementBuilder::rx_style_sheet(Self, () -> StyleSheetEntry?) -> Unit
+pub fn ElementBuilder::rx_style_sheet_atom(Self, @fluxionlab/delta/core.Atom[StyleSheetEntry?]) -> Unit
+pub fn ElementBuilder::rx_style_sheet_computed(Self, @fluxionlab/delta/core.Computed[StyleSheetEntry?]) -> Unit
 pub fn ElementBuilder::rx_style_text(Self, @fluxionlab/delta/core.Atom[String]) -> Unit
 pub fn ElementBuilder::rx_style_text_fn(Self, () -> String) -> Unit
 pub fn ElementBuilder::rx_text(Self, @fluxionlab/delta/core.Atom[String]) -> Unit
@@ -385,6 +420,7 @@ pub fn ElementBuilder::selected(Self, Bool) -> Unit
 pub fn ElementBuilder::style(Self, String, String) -> Unit
 pub fn ElementBuilder::style_int(Self, String, Int32, unit? : String) -> Unit
 pub fn ElementBuilder::style_num(Self, String, Double, unit? : String) -> Unit
+pub fn ElementBuilder::style_sheet(Self, StyleSheetEntry) -> Unit
 pub fn ElementBuilder::style_text(Self, String) -> Unit
 pub fn ElementBuilder::text(Self, String) -> Unit
 pub fn ElementBuilder::to_view(Self) -> ViewNode
@@ -475,6 +511,32 @@ pub fn LightBindingEffect::bind_signal(@fluxionlab/delta/core.Runtime, @fluxionl
 pub fn LightBindingEffect::dispose(Self) -> Unit
 pub fn LightBindingEffect::is_alive(Self) -> Bool
 
+pub(all) struct PortalBlueprint {
+  target : PortalTarget
+  content : ViewNode
+  portal_key : String?
+  destroy_on_unmount : Bool
+  root_ref : Ref[Root]?
+}
+pub fn PortalBlueprint::resolve_export_key(Self) -> String?
+
+pub struct PortalHost {
+  // private fields
+}
+pub impl Host for PortalHost
+
+pub(all) enum PortalHydrateTarget {
+  Claim(@dom.DomElement, &HydrateAdapter)
+  FallbackCsr(@dom.DomElement)
+  Missing(String)
+}
+
+pub(all) enum PortalTarget {
+  Element(@dom.DomElement)
+  ElementId(String)
+  Selector(String)
+}
+
 pub struct PrimitiveHost {
   // private fields
 }
@@ -527,6 +589,8 @@ pub fn Root::container(Self) -> @dom.DomElement
 pub fn Root::destroy(Self) -> Unit
 pub fn Root::dispatch_error(Self, String) -> Bool
 pub fn Root::force_handle_element(Self) -> Bool
+pub fn Root::hydrate_el_with(Self, ElementBuilder, &HydrateAdapter) -> Unit
+pub fn Root::hydrate_with(Self, ViewNode, &HydrateAdapter) -> Unit
 pub fn Root::is_attached(Self) -> Bool
 pub fn Root::notify_attach(Self) -> Unit
 pub fn Root::on_error(Self, (String) -> Unit) -> () -> Unit
@@ -577,6 +641,23 @@ pub(all) enum StyleBinding {
   RxCssTextFn(() -> String)
 }
 
+pub(all) enum StyleSheetBinding {
+  Static(StyleSheetEntry)
+  RxAtom(@fluxionlab/delta/core.Atom[StyleSheetEntry?])
+  RxComputed(@fluxionlab/delta/core.Computed[StyleSheetEntry?])
+  RxFn(() -> StyleSheetEntry?)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StyleSheetEntry {
+  class_name : String
+  css_text : String
+  order_tier : Int32
+  order_sub : Int32
+  order_key : String
+}
+pub fn StyleSheetEntry::new(String, String, order_tier? : Int32, order_sub? : Int32, order_key? : String) -> Self
+
 pub(all) enum ViewNode {
   Empty
   Text(String)
@@ -590,6 +671,7 @@ pub(all) enum ViewNode {
   Reusable(ReusableHandle)
   ContextProvider(ContextProviderBlueprint)
   RxList(RxListBlueprint)
+  Portal(PortalBlueprint)
 }
 
 // Type aliases
@@ -602,4 +684,23 @@ pub(open) trait Host {
   fn destroy(Self, Bool) -> Unit
   fn detach_own_refs(Self) -> Unit = _
   fn has_lifecycle_cleanup(Self) -> Bool = _
+}
+
+pub(open) trait HydrateAdapter {
+  fn claim_element(Self, String, Bool, String?) -> ClaimElementResult
+  fn verify_static_attr(Self, @dom.DomElement, String, String?, Bool) -> Unit
+  fn verify_static_bool_attr(Self, @dom.DomElement, String, Bool, Bool) -> Unit
+  fn verify_static_class(Self, @dom.DomElement, String, Bool) -> Unit
+  fn enter_element(Self, @dom.DomElement, String, Bool) -> Unit
+  fn enter_table_tbody(Self, @dom.DomElement) -> Bool
+  fn exit_table_tbody(Self) -> Unit
+  fn exit_element(Self) -> Unit
+  fn claim_text(Self, String) -> @dom.DomText
+  fn claim_comment(Self, String) -> @dom.DomNode
+  fn reconcile_rx_list_tail(Self, String) -> @dom.DomNode
+  fn is_at_comment(Self, String) -> Bool
+  fn current_insertion_point(Self) -> (@dom.DomNode, @dom.DomNode?)
+  fn report_list_length_mismatch(Self, Int32, Int32) -> Unit
+  fn resolve_portal_container(Self, String?, PortalTarget) -> PortalHydrateTarget
+  fn finish_root(Self, @dom.DomNode, @dom.DomNode) -> Unit
 }

@@ -183,6 +183,12 @@ pub fn[P] LazyComponentWith::view(
   props : P,
 ) -> ViewNode {
   component(name=self.name, fn(ctx) {
+    if is_ssr_mode() {
+      // SSR synchronous fallback protocol (D-04): never invoke loader or allocate
+      // tick Atom/listeners, while preserving the exact Component -> Dynamic host
+      // boundary structure expected by client-side Hydration.
+      return dynamic(fn() { self.fallback_view(err=None) })
+    }
     self.ensure_started(ctx.runtime())
     // Fast path: already settled (either from a prior mount or synchronously inside loader).
     match self.state {

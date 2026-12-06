@@ -39,6 +39,14 @@ fn collect_blueprint_tags(node : @core.ViewNode, out : Array[String]) -> Unit {
         collect_blueprint_tags(row, out)
       }
     }
+    @core.ViewNode::Portal(bp) => {
+      let key_label = match bp.resolve_export_key() {
+        Some(k) => k
+        None => "<none>"
+      }
+      out.push("#portal:" + key_label)
+      collect_blueprint_tags(bp.content, out)
+    }
   }
 }
 
@@ -579,6 +587,311 @@ test "rx_list, rx_list_indexed, and rx_list_views are host-decoupled with zero i
     assert_eq(tags_views, [
       "#rx_list:3", "span", "#text:v0", "#empty", "#text:v2",
     ])
+  })
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+priv suberror TestSentinelErr {
+  Boom(String)
+}
+
+///|
+test "Portal blueprint construction and resolve_export_key priority without DOM" {
+  // 1. portal_key wins over ElementId and Selector.
+  let p1 = @core.portal_to_id(
+    "modal-root",
+    @core.div()..text("hi").to_view(),
+    portal_key="custom-key",
+  )
+  match p1 {
+    @core.ViewNode::Portal(bp) => {
+      assert_eq(bp.resolve_export_key(), Some("custom-key"))
+      assert_eq(bp.destroy_on_unmount, true)
+    }
+    _ => abort("expected ViewNode::Portal")
+  }
+
+  // 2. Empty portal_key falls through to non-empty ElementId.
+  let p2 = @core.portal_to_id(
+    "drawer-root",
+    @core.empty(),
+    portal_key="",
+    destroy_on_unmount=false,
+  )
+  match p2 {
+    @core.ViewNode::Portal(bp) => {
+      assert_eq(bp.resolve_export_key(), Some("drawer-root"))
+      assert_eq(bp.destroy_on_unmount, false)
+    }
+    _ => abort("expected ViewNode::Portal")
+  }
+
+  // 3. Empty ElementId with no portal_key yields None (invalid/empty key).
+  let p3 = @core.portal_to_id("", @core.empty())
+  match p3 {
+    @core.ViewNode::Portal(bp) => assert_eq(bp.resolve_export_key(), None)
+    _ => abort("expected ViewNode::Portal")
+  }
+
+  // 4. Bare #id selector yields id; complex or empty selectors yield None unless portal_key set.
+  let p4 = @core.portal_to_selector("#toast_1-a", @core.empty())
+  match p4 {
+    @core.ViewNode::Portal(bp) =>
+      assert_eq(bp.resolve_export_key(), Some("toast_1-a"))
+    _ => abort("expected ViewNode::Portal")
+  }
+  let invalid_selectors = [
+    "", "#", ".modal", "div#modal", "#a .b", "#a.b", "#a:first-child", "#a[data-x]",
+    "#a>b", "#a+b", "#a~b", "#a,b",
+  ]
+  for sel in invalid_selectors {
+    match @core.portal_to_selector(sel, @core.empty()) {
+      @core.ViewNode::Portal(bp) => assert_eq(bp.resolve_export_key(), None)
+      _ => abort("expected ViewNode::Portal")
+    }
+  }
+  match @core.portal_to_selector(".modal", @core.empty(), portal_key="k") {
+    @core.ViewNode::Portal(bp) => assert_eq(bp.resolve_export_key(), Some("k"))
+    _ => abort("expected ViewNode::Portal")
+  }
+
+  // 5. Blueprint traversal descends cleanly without DOM.
+  let tags : Array[String] = []
+  collect_blueprint_tags(p1, tags)
+  assert_eq(tags, ["#portal:custom-key", "div", "#text:hi"])
+}
+
+///|
+test "StyleSheetEntry slot bindings and with_ssr_style_sink nesting & raise defer cleanup" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let e1 = @core.StyleSheetEntry::new(
+    "axs-1",
+    ".axs-1{color:red}",
+    order_tier=1,
+    order_sub=2,
+    order_key="k1",
+  )
+  let e2 = @core.StyleSheetEntry::new("axs-2", ".axs-2{display:flex}")
+
+  // Blueprint recording for static and reactive style_sheet bindings.
+  scope.with_scope(() => {
+    let sheet_atom : @delta.Atom[@core.StyleSheetEntry?] = @delta.atom(
+      rt,
+      Some(e2),
+    )
+    let sheet_comp : @delta.Computed[@core.StyleSheetEntry?] = @delta.computed(
+      rt,
+      fn() { sheet_atom.get() },
+    )
+    let b = @core.div()
+      ..class("base")
+      ..style_sheet(e1)
+      ..rx_style_sheet_atom(sheet_atom)
+      ..rx_style_sheet_computed(sheet_comp)
+      ..rx_style_sheet(fn() { None })
+    assert_eq(b.blueprint().style_sheets.length(), 4)
+    assert_eq(b.blueprint().classes.length(), 1)
+  })
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+
+  // Outside SSR, emit_ssr_style is a safe no-op.
+  assert_eq(@core.has_active_ssr_style_sink(), false)
+  @core.emit_ssr_style(e1)
+  assert_eq(@core.has_active_ssr_style_sink(), false)
+
+  // Nested sinks isolate Portal bucket from main bucket.
+  let outer_entries : Array[@core.StyleSheetEntry] = []
+  let inner_entries : Array[@core.StyleSheetEntry] = []
+  @core.with_ssr_style_sink(fn(e) { outer_entries.push(e) }, () => {
+    assert_eq(@core.has_active_ssr_style_sink(), true)
+    @core.emit_ssr_style(e1)
+    @core.with_ssr_style_sink(fn(e) { inner_entries.push(e) }, () => {
+      @core.emit_ssr_style(e2)
+    })
+    @core.emit_ssr_style(e1)
+  })
+  assert_eq(@core.has_active_ssr_style_sink(), false)
+  assert_eq(outer_entries, [e1, e1])
+  assert_eq(inner_entries, [e2])
+
+  // Checked error propagation MUST still pop sink via defer.
+  let saw_active = Ref(false)
+  let caught = Ref(false)
+  @core.with_ssr_style_sink(fn(e) { outer_entries.push(e) }, fn() raise TestSentinelErr {
+    saw_active.val = @core.has_active_ssr_style_sink()
+    raise TestSentinelErr::Boom("style-fail")
+  }) catch {
+    TestSentinelErr::Boom(msg) => {
+      assert_eq(msg, "style-fail")
+      caught.val = true
+    }
+  }
+  assert_eq(saw_active.val, true)
+  assert_eq(caught.val, true)
+  assert_eq(@core.has_active_ssr_style_sink(), false)
+}
+
+///|
+test "with_ssr_mode nesting, raise defer cleanup, and LazyComponent SSR sync fallback" {
+  assert_eq(@core.is_ssr_mode(), false)
+  let observed : Array[Bool] = []
+  @core.with_ssr_mode(fn() {
+    observed.push(@core.is_ssr_mode())
+    @core.with_ssr_mode(fn() { observed.push(@core.is_ssr_mode()) })
+    observed.push(@core.is_ssr_mode())
+  })
+  observed.push(@core.is_ssr_mode())
+  assert_eq(observed, [true, true, true, false])
+
+  // Checked error unwind MUST restore is_ssr_mode() == false.
+  let saw_ssr = Ref(false)
+  let caught = Ref(false)
+  @core.with_ssr_mode(fn() raise TestSentinelErr {
+    saw_ssr.val = @core.is_ssr_mode()
+    raise TestSentinelErr::Boom("ssr-fail")
+  }) catch {
+    TestSentinelErr::Boom(msg) => {
+      assert_eq(msg, "ssr-fail")
+      caught.val = true
+    }
+  }
+  assert_eq(saw_ssr.val, true)
+  assert_eq(caught.val, true)
+  assert_eq(@core.is_ssr_mode(), false)
+
+  // LazyComponent & LazyComponentWith executed inside with_ssr_mode MUST NOT
+  // start loader or allocate @delta Atoms/listeners, and must return Dynamic(fallback).
+  let rt = @delta.Runtime::new()
+  let loader_calls = Ref(0)
+  let lazy_c = @core.lazy_component(
+    name="SsrLazy",
+    fn(resolve, _reject) {
+      loader_calls.val = loader_calls.val + 1
+      resolve(fn(_ctx) { @core.div()..text("loaded").to_view() })
+    },
+    fallback=fn(err) {
+      match err {
+        None => @core.span()..text("ssr-loading").to_view()
+        Some(e) => @core.span()..text("err:" + e).to_view()
+      }
+    },
+  )
+  let scope = rt.create_detached_scope()
+  @core.with_ssr_mode(() => {
+    match lazy_c.view() {
+      @core.ViewNode::Component(bp) => {
+        let comp_ctx = @core.ComponentCtx::new(rt, scope)
+        let body = rt.with_scope(scope, fn() { (bp.render)(comp_ctx) })
+        assert_eq(loader_calls.val, 0)
+        assert_eq(lazy_c.is_started(), false)
+        assert_eq(comp_ctx.has_allocated_hooks(), false)
+        let tags : Array[String] = []
+        collect_blueprint_tags(body, tags)
+        assert_eq(tags, ["#dynamic", "span", "#text:ssr-loading"])
+      }
+      _ => abort("expected ViewNode::Component")
+    }
+  })
+  scope.dispose()
+  assert_eq(loader_calls.val, 0)
+  assert_eq(lazy_c.is_started(), false)
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "table_needs_tbody_wrap single source of truth predicate" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let theme : @core.Context[String] = @core.create_context("light")
+
+  // Empty table -> false
+  assert_eq(@core.table_needs_tbody_wrap([]), false)
+  // Bare HTML <tr> -> true
+  assert_eq(@core.table_needs_tbody_wrap([@core.tr().to_view()]), true)
+  // Uppercase bare <TR> -> true
+  assert_eq(@core.table_needs_tbody_wrap([@core.html_el("TR").to_view()]), true)
+  // SVG <tr/> -> false
+  assert_eq(@core.table_needs_tbody_wrap([@core.svg_el("tr").to_view()]), false)
+  // Explicit tbody / thead / tfoot / caption / colgroup -> false (even alongside tr)
+  assert_eq(
+    @core.table_needs_tbody_wrap([@core.thead().to_view(), @core.tr().to_view()]),
+    false,
+  )
+  assert_eq(@core.table_needs_tbody_wrap([@core.tbody().to_view()]), false)
+  assert_eq(
+    @core.table_needs_tbody_wrap([@core.html_el("tfoot").to_view()]),
+    false,
+  )
+  assert_eq(
+    @core.table_needs_tbody_wrap([@core.html_el("caption").to_view()]),
+    false,
+  )
+  assert_eq(
+    @core.table_needs_tbody_wrap([@core.html_el("colgroup").to_view()]),
+    false,
+  )
+  // Explicit tbody inside Fragment / ContextProvider -> false
+  assert_eq(
+    @core.table_needs_tbody_wrap([
+      theme.provide("dark", @core.fragment([@core.tbody().to_view()])),
+    ]),
+    false,
+  )
+  // Bare <tr> inside Fragment / ContextProvider -> true
+  assert_eq(
+    @core.table_needs_tbody_wrap([
+      theme.provide("dark", @core.fragment([@core.tr().to_view()])),
+    ]),
+    true,
+  )
+  // Dynamic / StaticArray / RxList -> true (also penetrating Fragment/ContextProvider)
+  assert_eq(
+    @core.table_needs_tbody_wrap([@core.dynamic(fn() { @core.tr().to_view() })]),
+    true,
+  )
+  assert_eq(
+    @core.table_needs_tbody_wrap([@core.static_array([@core.tr().to_view()])]),
+    true,
+  )
+  scope.with_scope(() => {
+    let rows = @delta.rx_list(rt, ["a", "b"])
+    let list_view = @core.rx_list(rows, fn(x) {
+      @core.tr()..child_el(@core.td()..text(x)).to_view()
+    })
+    assert_eq(@core.table_needs_tbody_wrap([list_view]), true)
+    assert_eq(
+      @core.table_needs_tbody_wrap([theme.provide("x", list_view)]),
+      true,
+    )
+    assert_eq(
+      @core.table_needs_tbody_wrap([@core.tbody().to_view(), list_view]),
+      false,
+    )
+  })
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "extract_static_id resolves effective static id and respects reactive overrides" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let b1 = @core.div()..id("hero")
+  assert_eq(@core.extract_static_id(b1.blueprint().attrs), Some("hero"))
+  let b2 = @core.div()..id("first")..id("second")
+  assert_eq(@core.extract_static_id(b2.blueprint().attrs), Some("second"))
+  let b3 = @core.div()..id("first")..attr_opt("id", None)
+  assert_eq(@core.extract_static_id(b3.blueprint().attrs), None)
+  let b4 = @core.div()..id("")
+  assert_eq(@core.extract_static_id(b4.blueprint().attrs), None)
+  scope.with_scope(() => {
+    let rx_id = @delta.atom(rt, "dyn")
+    let b5 = @core.div()..id("static")..rx_attr("id", rx_id)
+    assert_eq(@core.extract_static_id(b5.blueprint().attrs), None)
   })
   scope.dispose()
   assert_true(rt.diagnostics().is_clean())

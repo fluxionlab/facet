@@ -602,16 +602,34 @@ fn is_reactive_attr_class_binding(ab : AttrBinding) -> Bool {
 }
 
 ///|
+fn is_reactive_style_sheet_binding(sb : StyleSheetBinding) -> Bool {
+  match sb {
+    Static(_) => false
+    _ => true
+  }
+}
+
+///|
+fn style_sheet_opt_class(opt : StyleSheetEntry?) -> String {
+  match opt {
+    Some(entry) => entry.class_name
+    None => ""
+  }
+}
+
+///|
 fn apply_element_classes(
   ctx : MountCtx,
   el : @dom.DomElement,
   is_svg : Bool,
   classes : Array[ClassBinding],
+  style_sheets : Array[StyleSheetBinding],
   attrs : Array[AttrBinding],
   collector : StaticResourceCollector,
+  adapter : &HydrateAdapter?,
 ) -> Bool {
   // Returns `true` if class attributes in `attrs` were folded into class composition.
-  if classes.is_empty() {
+  if classes.is_empty() && style_sheets.is_empty() {
     return false
   }
   let mut has_reactive = false
@@ -619,6 +637,14 @@ fn apply_element_classes(
     if is_reactive_class_binding(cb) {
       has_reactive = true
       break
+    }
+  }
+  if !has_reactive {
+    for sb in style_sheets {
+      if is_reactive_style_sheet_binding(sb) {
+        has_reactive = true
+        break
+      }
     }
   }
   if !has_reactive {
@@ -646,6 +672,19 @@ fn apply_element_classes(
         _ => ()
       }
     }
+    for sb in style_sheets {
+      match sb {
+        Static(entry) =>
+          if entry.class_name != "" {
+            if !first {
+              buf.write_char(' ')
+            }
+            buf.write_string(entry.class_name)
+            first = false
+          }
+        _ => ()
+      }
+    }
     for ab in attrs {
       match ab {
         StaticStr(n, v) =>
@@ -667,7 +706,12 @@ fn apply_element_classes(
         _ => ()
       }
     }
-    el.set_class_name(buf.to_string(), is_svg)
+    let composed = buf.to_string()
+    match adapter {
+      Some(ad) => ad.verify_static_class(el, composed, is_svg)
+      None => ()
+    }
+    el.set_class_name(composed, is_svg)
     return true
   }
   let composer : ClassComposer = {
@@ -753,6 +797,46 @@ fn apply_element_classes(
         collector.add_binding(
           LightBindingEffect::bind_fn(ctx.rt, f, fn(flag) {
             composer.toggle_values[idx] = flag
+            composer.flush(el, is_svg)
+          }),
+        )
+      }
+    }
+  }
+  for sb in style_sheets {
+    match sb {
+      Static(entry) =>
+        if entry.class_name != "" {
+          composer.static_tokens.push(entry.class_name)
+        }
+      RxAtom(a) => {
+        let slot = composer.dynamic_slots.length()
+        composer.dynamic_slots.push("")
+        collector.add_binding(
+          LightBindingEffect::bind_atom(ctx.rt, a, fn(opt) {
+            composer.dynamic_slots[slot] = style_sheet_opt_class(opt)
+            composer.flush(el, is_svg)
+          }),
+        )
+      }
+      RxComputed(c) => {
+        let slot = composer.dynamic_slots.length()
+        composer.dynamic_slots.push("")
+        collector.add_binding(
+          Some(
+            LightBindingEffect::bind_computed(ctx.rt, c, fn(opt) {
+              composer.dynamic_slots[slot] = style_sheet_opt_class(opt)
+              composer.flush(el, is_svg)
+            }),
+          ),
+        )
+      }
+      RxFn(f) => {
+        let slot = composer.dynamic_slots.length()
+        composer.dynamic_slots.push("")
+        collector.add_binding(
+          LightBindingEffect::bind_fn(ctx.rt, f, fn(opt) {
+            composer.dynamic_slots[slot] = style_sheet_opt_class(opt)
             composer.flush(el, is_svg)
           }),
         )
@@ -845,6 +929,7 @@ fn apply_element_attrs(
   attrs : Array[AttrBinding],
   skip_class_attrs : Bool,
   collector : StaticResourceCollector,
+  adapter : &HydrateAdapter?,
 ) -> Unit {
   for ab in attrs {
     match ab {
@@ -852,15 +937,29 @@ fn apply_element_attrs(
         if skip_class_attrs && @dom.is_class_attr(name) {
           continue
         }
+        match adapter {
+          Some(ad) => ad.verify_static_attr(el, name, Some(v), is_svg)
+          None => ()
+        }
         el.set_smart_attribute(name, Some(v), is_svg)
       }
       StaticOptStr(name, v) => {
         if skip_class_attrs && @dom.is_class_attr(name) {
           continue
         }
+        match adapter {
+          Some(ad) => ad.verify_static_attr(el, name, v, is_svg)
+          None => ()
+        }
         el.set_smart_attribute(name, v, is_svg)
       }
-      StaticBool(name, v) => el.set_bool_attribute(name, v, is_svg)
+      StaticBool(name, v) => {
+        match adapter {
+          Some(ad) => ad.verify_static_bool_attr(el, name, v, is_svg)
+          None => ()
+        }
+        el.set_bool_attribute(name, v, is_svg)
+      }
       RxStr(name, a) => {
         if skip_class_attrs && @dom.is_class_attr(name) {
           continue
@@ -1152,10 +1251,20 @@ fn materialize_element(
     el,
     bp.is_svg,
     bp.classes,
+    bp.style_sheets,
     bp.attrs,
     collector,
+    None,
   )
-  apply_element_attrs(ctx, el, bp.is_svg, bp.attrs, skip_class_attrs, collector)
+  apply_element_attrs(
+    ctx,
+    el,
+    bp.is_svg,
+    bp.attrs,
+    skip_class_attrs,
+    collector,
+    None,
+  )
   apply_element_styles(ctx, el, bp.styles, collector)
   apply_element_form_bindings(ctx, el, bp.form_bindings, collector)
   apply_element_events(el, bp.events, collector)
@@ -1256,6 +1365,7 @@ fn materialize_children_into(
             root: ctx.root,
             gen: ctx.gen,
             context_env: Some(frame),
+            hydrate: ctx.hydrate,
           }
           materialize_children_into(
             child_ctx,
@@ -1271,6 +1381,23 @@ fn materialize_children_into(
         let h = mount_rx_list_host(ctx, list_bp, ph)
         collector.add_child_host(h)
       }
+      ViewNode::Portal(portal_bp) =>
+        if is_element_parent {
+          let empty_node = @dom.create_comment("empty").as_node()
+          parent.append_child(empty_node)
+          let h = mount_portal_host(
+            ctx,
+            portal_bp,
+            empty_node,
+            Some(empty_node),
+          )
+          collector.add_child_host(h)
+        } else {
+          let ph = @dom.create_comment("unhandledChild").as_node()
+          parent.append_child(ph)
+          let h = mount_portal_host(ctx, portal_bp, ph, None)
+          collector.add_child_host(h)
+        }
     }
   }
 }
@@ -1325,7 +1452,7 @@ fn schedule_element_refs(
           break
         }
         let node = entry.el.as_node()
-        if node.is_connected() {
+        if ctx.hydrate is None && node.is_connected() {
           attach_element_ref(entry)
         } else {
           let gen = ctx.gen
@@ -1542,7 +1669,7 @@ pub struct FunctionHost {
   priv root : Root
   priv render_gen : RenderGeneration
   priv source : () -> ViewNode
-  priv placeholder : @dom.DomNode
+  priv mut placeholder : @dom.DomNode
   priv context_env : ContextFrame?
   priv mut text_node : @dom.DomText?
   priv mut inner_host : &Host?
@@ -1653,6 +1780,7 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
     root: self.root,
     gen: self.render_gen,
     context_env: self.context_env,
+    hydrate: None,
   }
   let mounted = mount_view(child_ctx, view, child_ph)
   if self.is_dead() || self.render_version != ver {
@@ -2127,10 +2255,683 @@ fn mount_view(
           root: ctx.root,
           gen: ctx.gen,
           context_env: Some(frame),
+          hydrate: ctx.hydrate,
         }
         mount_view(child_ctx, cp_bp.child, placeholder)
       })
     ViewNode::RxList(list_bp) =>
       mount_rx_list_host(ctx, list_bp, placeholder) as &Host
+    ViewNode::Portal(portal_bp) =>
+      mount_portal_host(ctx, portal_bp, placeholder, None) as &Host
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Hydration Materializers (sharing all flat Hosts & RetainedDiagnostics)
+// ---------------------------------------------------------------------------
+
+///|
+fn has_form_value_binding(bindings : Array[FormBinding]) -> Bool {
+  for fb in bindings {
+    match fb {
+      StaticValue(_)
+      | RxValueAtom(_)
+      | RxValueOptAtom(_)
+      | RxValueComputed(_)
+      | RxValueFn(_) => return true
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn hydrate_element(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  bp : ElementBlueprint,
+  collector : StaticResourceCollector,
+) -> @dom.DomElement {
+  let expected_id = extract_static_id(bp.attrs)
+  match adapter.claim_element(bp.tag, bp.is_svg, expected_id) {
+    ClaimElementResult::Claimed(el) => {
+      let skip_class_attrs = apply_element_classes(
+        ctx,
+        el,
+        bp.is_svg,
+        bp.classes,
+        bp.style_sheets,
+        bp.attrs,
+        collector,
+        Some(adapter),
+      )
+      apply_element_attrs(
+        ctx,
+        el,
+        bp.is_svg,
+        bp.attrs,
+        skip_class_attrs,
+        collector,
+        Some(adapter),
+      )
+      apply_element_styles(ctx, el, bp.styles, collector)
+      apply_element_form_bindings(ctx, el, bp.form_bindings, collector)
+      apply_element_events(el, bp.events, collector)
+      for r in bp.refs {
+        collector.add_ref({ el, binding: r, })
+      }
+      let tag_lower = ascii_lower_tag(bp.tag)
+      let skip_children = (!bp.is_svg && @dom.is_void_html_tag(tag_lower)) ||
+        (
+          !bp.is_svg &&
+          tag_lower == "textarea" &&
+          bp.children.is_empty() &&
+          has_form_value_binding(bp.form_bindings)
+        )
+      if !skip_children {
+        if !bp.is_svg &&
+          tag_lower == "table" &&
+          table_needs_tbody_wrap(bp.children) {
+          if adapter.enter_table_tbody(el) {
+            hydrate_children_into(ctx, adapter, bp.children, true, collector)
+            adapter.exit_table_tbody()
+          } else {
+            adapter.enter_element(el, bp.tag, bp.is_svg)
+            hydrate_children_into(ctx, adapter, bp.children, true, collector)
+            adapter.exit_element()
+          }
+        } else {
+          adapter.enter_element(el, bp.tag, bp.is_svg)
+          hydrate_children_into(ctx, adapter, bp.children, true, collector)
+          adapter.exit_element()
+        }
+      }
+      if !bp.is_svg && tag_lower == "select" && !bp.form_bindings.is_empty() {
+        el.replay_owner_select_value()
+      }
+      el
+    }
+    ClaimElementResult::FallbackInsertBefore(parent, ref_node) => {
+      let csr_ctx : MountCtx = {
+        rt: ctx.rt,
+        root: ctx.root,
+        gen: ctx.gen,
+        context_env: ctx.context_env,
+        hydrate: None,
+      }
+      let el = materialize_element(csr_ctx, bp, collector)
+      parent.insert_before(el.as_node(), ref_node)
+      el
+    }
+  }
+}
+
+///|
+fn hydrate_children_into(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  children : Array[ViewNode],
+  is_element_parent : Bool,
+  collector : StaticResourceCollector,
+) -> Unit {
+  for child in children {
+    if !ctx.gen.alive {
+      break
+    }
+    match child {
+      ViewNode::Text(s) => ignore(adapter.claim_text(s))
+      ViewNode::BoolText(b) =>
+        ignore(adapter.claim_text(@dom.normalize_bool_text(b)))
+      ViewNode::Element(child_bp) =>
+        ignore(hydrate_element(ctx, adapter, child_bp, collector))
+      ViewNode::Fragment(grand_children) =>
+        hydrate_children_into(
+          ctx, adapter, grand_children, is_element_parent, collector,
+        )
+      ViewNode::Empty =>
+        if is_element_parent {
+          let empty_node = adapter.claim_comment("empty")
+          let h = mount_empty_host(empty_node, Some(empty_node))
+          collector.add_child_host(h)
+        } else {
+          let empty_node = adapter.claim_comment("empty")
+          let ph = adapter.claim_comment("unhandledChild")
+          let diag_epoch = track_host_created(HostKind::EmptyHost)
+          let h : EmptyHost = {
+            empty_node,
+            placeholder: ph,
+            destroyed: false,
+            diag_epoch,
+          }
+          collector.add_child_host(h)
+        }
+      ViewNode::AtomText(source) =>
+        if is_element_parent {
+          let (h, _ph) = mount_atom_host_hydrate(ctx, adapter, source, None)
+          collector.add_child_host(h)
+        } else {
+          let (h, _ph) = mount_atom_host_hydrate(
+            ctx,
+            adapter,
+            source,
+            Some("unhandledChild"),
+          )
+          collector.add_child_host(h)
+        }
+      ViewNode::StaticArray(items) => {
+        let (h, _ph) = mount_static_array_host_hydrate(
+          ctx, adapter, items, "unhandledChild",
+        )
+        collector.add_child_host(h)
+      }
+      ViewNode::Dynamic(render) =>
+        if is_element_parent {
+          let (h, _ph) = mount_function_host_hydrate(ctx, adapter, render, None)
+          collector.add_child_host(h)
+        } else {
+          let (h, _ph) = mount_function_host_hydrate(
+            ctx,
+            adapter,
+            render,
+            Some("unhandledChild"),
+          )
+          collector.add_child_host(h)
+        }
+      ViewNode::Component(comp_bp) => {
+        let (h, _ph) = mount_component_host_hydrate(
+          ctx, adapter, comp_bp, "unhandledChild",
+        )
+        collector.add_child_host(h)
+      }
+      ViewNode::Reusable(handle) => {
+        let (h, _ph) = mount_reusable_host_hydrate(
+          ctx, adapter, handle, "unhandledChild",
+        )
+        collector.add_child_host(h)
+      }
+      ViewNode::ContextProvider(cp_bp) =>
+        push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
+          let child_ctx : MountCtx = {
+            rt: ctx.rt,
+            root: ctx.root,
+            gen: ctx.gen,
+            context_env: Some(frame),
+            hydrate: ctx.hydrate,
+          }
+          hydrate_children_into(
+            child_ctx,
+            adapter,
+            [cp_bp.child],
+            is_element_parent,
+            collector,
+          )
+        })
+      ViewNode::RxList(list_bp) => {
+        let (h, _ph) = mount_rx_list_host_hydrate(
+          ctx, adapter, list_bp, "rx list",
+        )
+        collector.add_child_host(h)
+      }
+      ViewNode::Portal(portal_bp) =>
+        if is_element_parent {
+          let (h, _ph) = mount_portal_host_hydrate(
+            ctx,
+            adapter,
+            portal_bp,
+            None,
+          )
+          collector.add_child_host(h)
+        } else {
+          let (h, _ph) = mount_portal_host_hydrate(
+            ctx,
+            adapter,
+            portal_bp,
+            Some("unhandledChild"),
+          )
+          collector.add_child_host(h)
+        }
+    }
+  }
+}
+
+///|
+fn mount_atom_host_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  source : AtomTextSource,
+  anchor_label : String?,
+) -> (AtomHost, @dom.DomNode) {
+  let diag_epoch = track_host_created(HostKind::AtomHost)
+  let mut text_node_opt : @dom.DomText? = None
+  let mut initial_text = ""
+  let binding = bind_atom_text_source(ctx.rt, source, fn(s) {
+    match text_node_opt {
+      Some(t) => t.set_data(s)
+      None => initial_text = s
+    }
+  })
+  let text_node = adapter.claim_text(initial_text)
+  text_node_opt = Some(text_node)
+  let element = text_node.as_node()
+  let placeholder = match anchor_label {
+    Some(lbl) => adapter.claim_comment(lbl)
+    None => element
+  }
+  (
+    { element, placeholder, binding, destroyed: false, diag_epoch, },
+    placeholder,
+  )
+}
+
+///|
+fn mount_static_array_host_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  items : Array[ViewNode],
+  anchor_label : String,
+) -> (StaticArrayHost, @dom.DomNode) {
+  let diag_epoch = track_host_created(HostKind::StaticArrayHost)
+  let child_hosts : Array[&Host] = []
+  let mut direct_nodes : Array[@dom.DomNode]? = None
+  let mut first_child : FirstArrayChild? = None
+  for item in items {
+    if !ctx.gen.alive {
+      break
+    }
+    match item {
+      ViewNode::Text(s) => {
+        let tn = adapter.claim_text(s).as_node()
+        match direct_nodes {
+          Some(arr) => arr.push(tn)
+          None => direct_nodes = Some([tn])
+        }
+        if first_child is None {
+          first_child = Some(FirstArrayChild::DirectNode(tn))
+        }
+      }
+      ViewNode::BoolText(b) => {
+        let tn = adapter.claim_text(@dom.normalize_bool_text(b)).as_node()
+        match direct_nodes {
+          Some(arr) => arr.push(tn)
+          None => direct_nodes = Some([tn])
+        }
+        if first_child is None {
+          first_child = Some(FirstArrayChild::DirectNode(tn))
+        }
+      }
+      _ => {
+        let (h, _ph) = mount_view_hydrate(ctx, adapter, item, "array item")
+        child_hosts.push(h)
+        if first_child is None {
+          first_child = Some(FirstArrayChild::ChildHost(h))
+        }
+      }
+    }
+  }
+  let placeholder = if ctx.gen.alive {
+    adapter.claim_comment(anchor_label)
+  } else {
+    @dom.create_comment(anchor_label).as_node()
+  }
+  (
+    {
+      placeholder,
+      first_child,
+      child_hosts,
+      direct_nodes,
+      destroyed: false,
+      diag_epoch,
+    },
+    placeholder,
+  )
+}
+
+///|
+fn mount_function_host_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  source : () -> ViewNode,
+  anchor_label : String?,
+) -> (FunctionHost, @dom.DomNode) {
+  let diag_epoch = track_host_created(HostKind::FunctionHost)
+  let eval_scope = ctx.rt.create_detached_scope()
+  let deps : Array[@delta.SignalId] = []
+  ctx.rt.enter_dep_probe(deps)
+  let initial_view = ctx.rt.with_scope(eval_scope, fn() { source() })
+  ctx.rt.exit_dep_probe()
+  let host : FunctionHost = {
+    rt: ctx.rt,
+    root: ctx.root,
+    render_gen: ctx.gen,
+    source,
+    placeholder: @dom.DomNode::null_handle(),
+    context_env: ctx.context_env,
+    text_node: None,
+    inner_host: None,
+    effect_handle: None,
+    static_eval_scope: None,
+    diag_binding_epoch: 0,
+    render_version: 0,
+    destroyed: false,
+    diag_epoch,
+  }
+  if host.is_dead() {
+    eval_scope.dispose()
+    let ph = @dom.create_comment("dead").as_node()
+    host.placeholder = ph
+    return (host, ph)
+  }
+  if !deps.is_empty() {
+    let handle = ctx.rt.without_owner(fn() {
+      ctx.rt.attach_probed_autorun_plain(initial_eval_scope=eval_scope, deps, fn() {
+        host.recompute()
+      })
+    })
+    host.effect_handle = Some(handle)
+    host.diag_binding_epoch = track_light_binding_created()
+  } else if ctx.rt.is_scope_empty(eval_scope.id()) {
+    eval_scope.dispose()
+  } else {
+    host.static_eval_scope = Some(eval_scope)
+  }
+  match initial_view {
+    ViewNode::Text(s) => {
+      let t = adapter.claim_text(s)
+      host.text_node = Some(t)
+      let ph = match anchor_label {
+        Some(lbl) => adapter.claim_comment(lbl)
+        None => t.as_node()
+      }
+      host.placeholder = ph
+      (host, ph)
+    }
+    ViewNode::BoolText(b) => {
+      let t = adapter.claim_text(@dom.normalize_bool_text(b))
+      host.text_node = Some(t)
+      let ph = match anchor_label {
+        Some(lbl) => adapter.claim_comment(lbl)
+        None => t.as_node()
+      }
+      host.placeholder = ph
+      (host, ph)
+    }
+    _ => {
+      let (inner, child_ph) = ctx.rt.untrack(fn() {
+        ctx.rt.without_owner(fn() {
+          mount_view_hydrate(ctx, adapter, initial_view, "computed node")
+        })
+      })
+      if host.is_dead() {
+        inner.destroy(false)
+        host.placeholder = child_ph
+        return (host, child_ph)
+      }
+      host.inner_host = Some(inner)
+      let ph = match anchor_label {
+        Some(lbl) => adapter.claim_comment(lbl)
+        None => adapter.claim_text("").as_node()
+      }
+      host.placeholder = ph
+      (host, ph)
+    }
+  }
+}
+
+///|
+fn mount_component_host_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  bp : ComponentBlueprint,
+  anchor_label : String,
+) -> (ComponentHost, @dom.DomNode) {
+  let diag_epoch = track_host_created(HostKind::ComponentHost)
+  let comp_scope = ctx.rt.create_detached_scope()
+  let comp_ctx = ComponentCtx::new(ctx.rt, comp_scope)
+  let body_view = ctx.rt.untrack(fn() {
+    ctx.rt.with_scope(comp_scope, fn() { (bp.render)(comp_ctx) })
+  })
+  let (inner_host, placeholder) : (&Host?, @dom.DomNode) = if ctx.gen.alive {
+    let (h, ph) = ctx.rt.without_owner(fn() {
+      mount_view_hydrate(ctx, adapter, body_view, anchor_label)
+    })
+    (Some(h), ph)
+  } else {
+    (None, @dom.create_comment(anchor_label).as_node())
+  }
+  let host : ComponentHost = {
+    rt: ctx.rt,
+    render_gen: ctx.gen,
+    comp_scope,
+    placeholder,
+    inner_host,
+    layout_effect_cleanups: None,
+    effect_cleanups: None,
+    cleanups: comp_ctx.cleanups,
+    detach_refs: comp_ctx.detach_refs,
+    reusable_handles: comp_ctx.reusable_handles,
+    attach_cancel: None,
+    destroyed: false,
+    diag_epoch,
+  }
+  match comp_ctx.effects {
+    Some(effs) =>
+      ctx.rt.untrack(fn() {
+        ctx.rt.with_scope(comp_scope, fn() {
+          for eff in effs {
+            if host.is_dead() {
+              break
+            }
+            match eff() {
+              Some(c) => host.push_effect_cleanup(c)
+              None => ()
+            }
+          }
+        })
+      })
+    None => ()
+  }
+  let attach_refs = comp_ctx.attach_refs
+  let layout_effects = comp_ctx.layout_effects
+  if !host.is_dead() && (attach_refs is Some(_) || layout_effects is Some(_)) {
+    let run_attach_and_layout = fn() {
+      if host.is_dead() {
+        return
+      }
+      host.attach_cancel = None
+      match attach_refs {
+        Some(refs) =>
+          for f in refs {
+            if host.is_dead() {
+              return
+            }
+            f()
+          }
+        None => ()
+      }
+      match layout_effects {
+        Some(leffs) =>
+          host.rt.untrack(fn() {
+            host.rt.with_scope(host.comp_scope, fn() {
+              for leff in leffs {
+                if host.is_dead() {
+                  break
+                }
+                match leff() {
+                  Some(c) => host.push_layout_cleanup(c)
+                  None => ()
+                }
+              }
+            })
+          })
+        None => ()
+      }
+    }
+    // Always defer during initial hydration so Root::hydrate_with finishes
+    // finish_root and assigns self.host before flushing attach_queue.
+    let cancel = ctx.gen.defer_until_attached(
+      placeholder, run_attach_and_layout,
+    )
+    host.attach_cancel = Some(cancel)
+  }
+  (host, placeholder)
+}
+
+///|
+fn mount_view_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  view : ViewNode,
+  anchor_label : String,
+) -> (&Host, @dom.DomNode) {
+  if !ctx.gen.alive {
+    let ph = @dom.create_comment(anchor_label).as_node()
+    return (mount_empty_host(ph, Some(ph)) as &Host, ph)
+  }
+  match view {
+    ViewNode::Empty => {
+      let empty_node = adapter.claim_comment("empty")
+      let placeholder = adapter.claim_comment(anchor_label)
+      let diag_epoch = track_host_created(HostKind::EmptyHost)
+      let h : EmptyHost = {
+        empty_node,
+        placeholder,
+        destroyed: false,
+        diag_epoch,
+      }
+      (h as &Host, placeholder)
+    }
+    ViewNode::Text(s) => {
+      let text_node = adapter.claim_text(s).as_node()
+      let placeholder = adapter.claim_comment(anchor_label)
+      let diag_epoch = track_host_created(HostKind::PrimitiveHost)
+      let h : PrimitiveHost = {
+        text_node,
+        placeholder,
+        destroyed: false,
+        diag_epoch,
+      }
+      (h as &Host, placeholder)
+    }
+    ViewNode::BoolText(b) => {
+      let text_node = adapter.claim_text(@dom.normalize_bool_text(b)).as_node()
+      let placeholder = adapter.claim_comment(anchor_label)
+      let diag_epoch = track_host_created(HostKind::PrimitiveHost)
+      let h : PrimitiveHost = {
+        text_node,
+        placeholder,
+        destroyed: false,
+        diag_epoch,
+      }
+      (h as &Host, placeholder)
+    }
+    ViewNode::Element(bp) => {
+      let diag_epoch = track_host_created(HostKind::StaticHost)
+      let collector = StaticResourceCollector::new()
+      let el = hydrate_element(ctx, adapter, bp, collector)
+      let placeholder = if ctx.gen.alive {
+        adapter.claim_comment(anchor_label)
+      } else {
+        @dom.create_comment(anchor_label).as_node()
+      }
+      let attach_cancels = schedule_element_refs(ctx, collector.refs)
+      let h : StaticHost = {
+        first: el.as_node(),
+        placeholder,
+        is_fragment: false,
+        bindings: collector.bindings,
+        listeners: collector.listeners,
+        child_hosts: collector.child_hosts,
+        refs: collector.refs,
+        refs_detached: false,
+        attach_cancels,
+        destroyed: false,
+        diag_epoch,
+      }
+      (h as &Host, placeholder)
+    }
+    ViewNode::Fragment(children) => {
+      let diag_epoch = track_host_created(HostKind::StaticHost)
+      let collector = StaticResourceCollector::new()
+      let frag_start = adapter.claim_comment("fragment start")
+      hydrate_children_into(ctx, adapter, children, false, collector)
+      let placeholder = if ctx.gen.alive {
+        adapter.claim_comment(anchor_label)
+      } else {
+        @dom.create_comment(anchor_label).as_node()
+      }
+      let attach_cancels = schedule_element_refs(ctx, collector.refs)
+      let h : StaticHost = {
+        first: frag_start,
+        placeholder,
+        is_fragment: true,
+        bindings: collector.bindings,
+        listeners: collector.listeners,
+        child_hosts: collector.child_hosts,
+        refs: collector.refs,
+        refs_detached: false,
+        attach_cancels,
+        destroyed: false,
+        diag_epoch,
+      }
+      (h as &Host, placeholder)
+    }
+    ViewNode::StaticArray(items) => {
+      let (h, ph) = mount_static_array_host_hydrate(
+        ctx, adapter, items, anchor_label,
+      )
+      (h as &Host, ph)
+    }
+    ViewNode::AtomText(source) => {
+      let (h, ph) = mount_atom_host_hydrate(
+        ctx,
+        adapter,
+        source,
+        Some(anchor_label),
+      )
+      (h as &Host, ph)
+    }
+    ViewNode::Dynamic(render) => {
+      let (h, ph) = mount_function_host_hydrate(
+        ctx,
+        adapter,
+        render,
+        Some(anchor_label),
+      )
+      (h as &Host, ph)
+    }
+    ViewNode::Component(comp_bp) => {
+      let (h, ph) = mount_component_host_hydrate(
+        ctx, adapter, comp_bp, anchor_label,
+      )
+      (h as &Host, ph)
+    }
+    ViewNode::Reusable(handle) =>
+      mount_reusable_host_hydrate(ctx, adapter, handle, anchor_label)
+    ViewNode::ContextProvider(cp_bp) =>
+      push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
+        let child_ctx : MountCtx = {
+          rt: ctx.rt,
+          root: ctx.root,
+          gen: ctx.gen,
+          context_env: Some(frame),
+          hydrate: ctx.hydrate,
+        }
+        mount_view_hydrate(child_ctx, adapter, cp_bp.child, anchor_label)
+      })
+    ViewNode::RxList(list_bp) => {
+      let (h, ph) = mount_rx_list_host_hydrate(
+        ctx, adapter, list_bp, anchor_label,
+      )
+      (h as &Host, ph)
+    }
+    ViewNode::Portal(portal_bp) => {
+      let (h, ph) = mount_portal_host_hydrate(
+        ctx,
+        adapter,
+        portal_bp,
+        Some(anchor_label),
+      )
+      (h as &Host, ph)
+    }
   }
 }

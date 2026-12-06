@@ -330,3 +330,80 @@ fn mount_reusable_host(
     }
   }
 }
+
+///|
+fn mount_reusable_host_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  handle : ReusableHandle,
+  anchor_label : String,
+) -> (&Host, @dom.DomNode) {
+  if handle.destroyed || !ctx.gen.alive {
+    let empty_node = adapter.claim_comment("empty")
+    let ph = adapter.claim_comment(anchor_label)
+    let diag_epoch = track_host_created(HostKind::EmptyHost)
+    let h : EmptyHost = {
+      empty_node,
+      placeholder: ph,
+      destroyed: false,
+      diag_epoch,
+    }
+    return (h as &Host, ph)
+  }
+  match handle.host {
+    Some(existing) => {
+      let placeholder = adapter.claim_comment(anchor_label)
+      let mount_id = existing.move_to(placeholder)
+      let slot : ReusableMountSlot = {
+        host: existing,
+        placeholder,
+        mount_id,
+        unmounted: false,
+      }
+      (slot as &Host, placeholder)
+    }
+    None => {
+      if !handle.owned_by_component && !handle.registered_on_root {
+        handle.registered_on_root = true
+        ctx.gen.register_reusable(handle)
+      }
+      let diag_epoch = track_host_created(HostKind::ReusableHost)
+      let (inner_host, inner_placeholder) = ctx.rt.without_owner(fn() {
+        mount_view_hydrate(ctx, adapter, handle.view, "reusable")
+      })
+      let placeholder = if ctx.gen.alive {
+        adapter.claim_comment(anchor_label)
+      } else {
+        @dom.create_comment(anchor_label).as_node()
+      }
+      let reusable_host : ReusableHost = {
+        inner_host,
+        inner_placeholder,
+        active_mount_id: 1,
+        current_placeholder: Some(placeholder),
+        detached_frag: None,
+        permanently_destroyed: false,
+        diag_epoch,
+      }
+      if handle.destroyed {
+        reusable_host.destroy_reusable()
+        let empty_epoch = track_host_created(HostKind::EmptyHost)
+        let h : EmptyHost = {
+          empty_node: placeholder,
+          placeholder,
+          destroyed: false,
+          diag_epoch: empty_epoch,
+        }
+        return (h as &Host, placeholder)
+      }
+      handle.host = Some(reusable_host)
+      let slot : ReusableMountSlot = {
+        host: reusable_host,
+        placeholder,
+        mount_id: 1,
+        unmounted: false,
+      }
+      (slot as &Host, placeholder)
+    }
+  }
+}

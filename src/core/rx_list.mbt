@@ -220,6 +220,10 @@ pub struct RxListBlueprint {
   priv peek_len_fn : () -> Int32
   priv peek_views_fn : () -> Array[ViewNode]
   priv mount_fn : (MountCtx, @dom.DomNode) -> RxListHost
+  priv hydrate_fn : (MountCtx, &HydrateAdapter, String) -> (
+    RxListHost,
+    @dom.DomNode,
+  )
 }
 
 ///|
@@ -263,6 +267,11 @@ pub fn[T] rx_list(
     mount_fn: fn(ctx, placeholder) {
       mount_rx_list_typed(ctx, list, false, render_row, placeholder)
     },
+    hydrate_fn: fn(ctx, adapter, anchor_label) {
+      mount_rx_list_typed_hydrate(
+        ctx, adapter, list, false, render_row, anchor_label,
+      )
+    },
   })
 }
 
@@ -293,6 +302,11 @@ pub fn[T] rx_list_indexed(
     },
     mount_fn: fn(ctx, placeholder) {
       mount_rx_list_typed(ctx, list, true, render_row, placeholder)
+    },
+    hydrate_fn: fn(ctx, adapter, anchor_label) {
+      mount_rx_list_typed_hydrate(
+        ctx, adapter, list, true, render_row, anchor_label,
+      )
     },
   })
 }
@@ -1044,6 +1058,7 @@ fn[T] handle_rx_list_patches(
     root: host.root,
     gen: host.render_gen,
     context_env: host.context_env,
+    hydrate: None,
   }
   with_context_env(host.context_env, fn() {
     host.rt.untrack(fn() {
@@ -1125,12 +1140,174 @@ fn[T] mount_rx_list_typed(
 }
 
 ///|
+fn mount_compact_element_host_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  bp : ElementBlueprint,
+) -> CompactElementHost {
+  let diag_epoch = track_host_created(HostKind::CompactElementHost)
+  let collector = StaticResourceCollector::new()
+  let el = hydrate_element(ctx, adapter, bp, collector)
+  let element = el.as_node()
+  let attach_cancels = schedule_element_refs(ctx, collector.refs)
+  {
+    element,
+    bindings: collector.bindings,
+    listeners: collector.listeners,
+    child_hosts: collector.child_hosts,
+    refs: collector.refs,
+    refs_detached: false,
+    attach_cancels,
+    destroyed: false,
+    diag_epoch,
+  }
+}
+
+///|
+fn[T] mount_rx_list_row_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  item : T,
+  index : Int32,
+  indexed : Bool,
+  render : (T, @delta.Atom[Int32]?) -> ViewNode,
+) -> RxListRow {
+  let idx_atom : @delta.Atom[Int32]? = if indexed {
+    Some(ctx.rt.without_owner(fn() { @delta.atom(ctx.rt, index) }))
+  } else {
+    None
+  }
+  let row_scope = ctx.rt.create_detached_scope()
+  let view = ctx.rt.untrack(fn() {
+    ctx.rt.with_scope(row_scope, fn() { render(item, idx_atom) })
+  })
+  let kept_scope : @delta.OwnerScope? = if ctx.rt.is_scope_empty(row_scope.id()) {
+    row_scope.dispose()
+    None
+  } else {
+    Some(row_scope)
+  }
+  let host : &Host = match view {
+    ViewNode::Element(el_bp) =>
+      ctx.rt.without_owner(fn() {
+        mount_compact_element_host_hydrate(ctx, adapter, el_bp) as &Host
+      })
+    _ => {
+      let (h, _row_ph) = ctx.rt.without_owner(fn() {
+        mount_view_hydrate(ctx, adapter, view, "rx list item")
+      })
+      h
+    }
+  }
+  { host, scope: kept_scope, index_atom: idx_atom, }
+}
+
+///|
+fn[T] mount_rx_list_typed_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  list : @delta.RxList[T],
+  indexed : Bool,
+  render : (T, @delta.Atom[Int32]?) -> ViewNode,
+  anchor_label : String,
+) -> (RxListHost, @dom.DomNode) {
+  let diag_epoch = track_host_created(HostKind::RxListHost)
+  let initial = list.peek_array()
+  let len = initial.length()
+  let rows : Array[RxListRow] = Array(capacity=len)
+  let mut length_mismatch_reported = false
+  let csr_ctx : MountCtx = {
+    rt: ctx.rt,
+    root: ctx.root,
+    gen: ctx.gen,
+    context_env: ctx.context_env,
+    hydrate: None,
+  }
+  for i = 0; i < len; i = i + 1 {
+    if !ctx.gen.alive {
+      break
+    }
+    if adapter.is_at_comment(anchor_label) {
+      if !length_mismatch_reported {
+        length_mismatch_reported = true
+        adapter.report_list_length_mismatch(len, i)
+      }
+      let (parent, ref_node) = adapter.current_insertion_point()
+      let frag = @dom.create_document_fragment()
+      let row = mount_rx_list_row(
+        csr_ctx,
+        initial[i],
+        i,
+        indexed,
+        render,
+        frag.as_node(),
+      )
+      parent.insert_before(frag.as_node(), ref_node)
+      rows.push(row)
+    } else {
+      let row = mount_rx_list_row_hydrate(
+        ctx,
+        adapter,
+        initial[i],
+        i,
+        indexed,
+        render,
+      )
+      rows.push(row)
+    }
+  }
+  let placeholder = if ctx.gen.alive {
+    adapter.reconcile_rx_list_tail(anchor_label)
+  } else {
+    @dom.create_comment(anchor_label).as_node()
+  }
+  let host : RxListHost = {
+    rt: ctx.rt,
+    root: ctx.root,
+    render_gen: ctx.gen,
+    placeholder,
+    context_env: ctx.context_env,
+    has_index_atoms: indexed,
+    peek_data_len: fn() { list.peek_length() },
+    rows,
+    subscription: None,
+    destroyed: false,
+    diag_epoch,
+  }
+  if host.is_dead() {
+    let old_rows = host.rows
+    host.rows = []
+    for r in old_rows {
+      r.destroy(false)
+    }
+    return (host, placeholder)
+  }
+  let sub = ctx.rt.without_owner(fn() {
+    list.on_change(fn(patches) {
+      handle_rx_list_patches(host, indexed, render, patches)
+    })
+  })
+  host.subscription = Some(sub)
+  (host, placeholder)
+}
+
+///|
 fn mount_rx_list_host(
   ctx : MountCtx,
   bp : RxListBlueprint,
   placeholder : @dom.DomNode,
 ) -> RxListHost {
   (bp.mount_fn)(ctx, placeholder)
+}
+
+///|
+fn mount_rx_list_host_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  bp : RxListBlueprint,
+  anchor_label : String,
+) -> (RxListHost, @dom.DomNode) {
+  (bp.hydrate_fn)(ctx, adapter, anchor_label)
 }
 
 ///|
