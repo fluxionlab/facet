@@ -1,0 +1,3 @@
+options(
+  targets: { "dom_js.mbt": [ "js" ], "dom_stub.mbt": [ "not", "js" ] },
+)

@@ -1,0 +1,199 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "fluxionlab/facet/dom"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const SVG_NAMESPACE : String = "http://www.w3.org/2000/svg"
+
+pub const XLINK_NAMESPACE : String = "http://www.w3.org/1999/xlink"
+
+pub fn camel_to_kebab_css_prop(String) -> String
+
+pub fn create_comment(String) -> DomComment
+
+pub fn create_document_fragment() -> DomFragment
+
+pub fn create_element(String) -> DomElement
+
+pub fn create_html_element(String) -> DomElement
+
+pub fn create_range() -> DomRange
+
+pub fn create_svg_element(String) -> DomElement
+
+pub fn create_text_node(String) -> DomText
+
+pub fn delete_node_range(DomNode, DomNode) -> Unit
+
+pub fn document_body() -> DomElement?
+
+pub fn format_css_int(String, Int32, unit? : String) -> String
+
+pub fn format_css_number(String, Double, unit? : String) -> String
+
+pub fn get_element_by_id(String) -> DomElement?
+
+pub fn insert_range_before(DomNode, DomNode, DomNode) -> Unit
+
+pub fn is_attr_only_prop(String) -> Bool
+
+pub fn is_auto_unit_css_prop(String) -> Bool
+
+pub fn is_class_attr(String) -> Bool
+
+pub fn is_css_unit_token(String) -> Bool
+
+pub fn is_custom_css_prop(String) -> Bool
+
+pub fn is_event_name(String) -> Bool
+
+pub fn is_svg_only_tag(String) -> Bool
+
+pub fn is_void_html_tag(String) -> Bool
+
+pub fn move_range_to_fragment(DomNode, DomNode, DomFragment) -> Unit
+
+pub fn normalize_bool_text(Bool) -> String
+
+pub fn normalize_optional_text(String?) -> String
+
+pub fn normalize_svg_attr_name(String) -> String
+
+pub fn parse_event_spec(String) -> EventSpec?
+
+pub fn parse_explicit_event_spec(String, capture? : Bool) -> EventSpec
+
+pub fn preserves_false_attr_literal(String) -> Bool
+
+pub fn resolve_event_alias(String) -> String
+
+pub fn strip_xlink_prefix(String) -> String?
+
+// Errors
+
+// Types and methods
+pub struct DomComment {
+  // private fields
+}
+pub fn DomComment::as_node(Self) -> DomNode
+pub fn DomComment::data(Self) -> String
+
+pub struct DomElement {
+  // private fields
+}
+pub fn DomElement::add_event_listener(Self, String, Bool, (DomEvent) -> Unit) -> EventListenerHandle
+pub fn DomElement::as_node(Self) -> DomNode
+pub fn DomElement::blur(Self) -> Unit
+pub fn DomElement::click(Self) -> Unit
+pub fn DomElement::dispatch_simple_event(Self, String, bubbles? : Bool) -> Bool
+pub fn DomElement::focus(Self) -> Unit
+pub fn DomElement::get_attribute(Self, String) -> String?
+pub fn DomElement::get_checked(Self) -> Bool
+pub fn DomElement::get_class_name(Self) -> String
+pub fn DomElement::get_input_value(Self) -> String
+pub fn DomElement::get_selected(Self) -> Bool
+pub fn DomElement::get_style_property(Self, String) -> String
+pub fn DomElement::has_attribute(Self, String) -> Bool
+pub fn DomElement::inner_html(Self) -> String
+pub fn DomElement::is_svg(Self) -> Bool
+pub fn DomElement::namespace_uri(Self) -> String
+pub fn DomElement::outer_html(Self) -> String
+pub fn DomElement::query_selector(Self, String) -> Self?
+pub fn DomElement::query_selector_all(Self, String) -> Array[Self]
+pub fn DomElement::remove_attribute(Self, String) -> Unit
+pub fn DomElement::remove_attribute_ns(Self, String, String) -> Unit
+pub fn DomElement::remove_event_listener(Self, String, Bool, EventListenerHandle) -> Unit
+pub fn DomElement::replay_owner_select_value(Self) -> Unit
+pub fn DomElement::same_element(Self, Self) -> Bool
+pub fn DomElement::set_attribute(Self, String, String) -> Unit
+pub fn DomElement::set_attribute_ns(Self, String, String, String) -> Unit
+pub fn DomElement::set_bool_attribute(Self, String, Bool, Bool) -> Unit
+pub fn DomElement::set_checked(Self, Bool) -> Unit
+pub fn DomElement::set_class_name(Self, String, Bool) -> Unit
+pub fn DomElement::set_inner_html(Self, String) -> Unit
+pub fn DomElement::set_input_value(Self, String?) -> Unit
+pub fn DomElement::set_multiple(Self, Bool) -> Unit
+pub fn DomElement::set_select_values(Self, Array[String]) -> Unit
+pub fn DomElement::set_selected(Self, Bool) -> Unit
+pub fn DomElement::set_smart_attribute(Self, String, String?, Bool) -> Unit
+pub fn DomElement::set_style_css_text(Self, String) -> Unit
+pub fn DomElement::set_style_property(Self, String, String) -> Unit
+pub fn DomElement::tag_name(Self) -> String
+
+pub struct DomEvent {
+  // private fields
+}
+pub fn DomEvent::current_target(Self) -> DomElement?
+pub fn DomEvent::event_type(Self) -> String
+pub fn DomEvent::prevent_default(Self) -> Unit
+pub fn DomEvent::stop_propagation(Self) -> Unit
+pub fn DomEvent::target(Self) -> DomElement?
+pub fn DomEvent::target_checked(Self) -> Bool
+pub fn DomEvent::target_value(Self) -> String
+
+pub struct DomFragment {
+  // private fields
+}
+pub fn DomFragment::as_node(Self) -> DomNode
+
+pub struct DomNode {
+  // private fields
+}
+pub fn DomNode::append_child(Self, Self) -> Unit
+pub fn DomNode::as_comment(Self) -> DomComment?
+pub fn DomNode::as_element(Self) -> DomElement?
+pub fn DomNode::as_text(Self) -> DomText?
+pub fn DomNode::child_count(Self) -> Int32
+pub fn DomNode::child_nodes(Self) -> Array[Self]
+pub fn DomNode::clear_children(Self) -> Unit
+pub fn DomNode::first_child(Self) -> Self?
+pub fn DomNode::insert_before(Self, Self, Self?) -> Unit
+pub fn DomNode::is_connected(Self) -> Bool
+pub fn DomNode::is_null(Self) -> Bool
+pub fn DomNode::last_child(Self) -> Self?
+pub fn DomNode::next_sibling(Self) -> Self?
+pub fn DomNode::node_type(Self) -> Int32
+pub fn DomNode::node_value(Self) -> String
+pub fn DomNode::null_handle() -> Self
+pub fn DomNode::parent_element(Self) -> DomElement?
+pub fn DomNode::parent_node(Self) -> Self?
+pub fn DomNode::previous_sibling(Self) -> Self?
+pub fn DomNode::remove(Self) -> Unit
+pub fn DomNode::remove_child(Self, Self) -> Unit
+pub fn DomNode::replace_children_with_node(Self, Self) -> Unit
+pub fn DomNode::same_node(Self, Self) -> Bool
+pub fn DomNode::set_node_value(Self, String) -> Unit
+pub fn DomNode::set_text_content(Self, String) -> Unit
+pub fn DomNode::text_content(Self) -> String
+
+pub struct DomRange {
+  // private fields
+}
+pub fn DomRange::delete_contents(Self) -> Unit
+pub fn DomRange::set_end_after(Self, DomNode) -> Unit
+pub fn DomRange::set_start_before(Self, DomNode) -> Unit
+
+pub struct DomText {
+  // private fields
+}
+pub fn DomText::as_node(Self) -> DomNode
+pub fn DomText::data(Self) -> String
+pub fn DomText::set_data(Self, String) -> Unit
+
+pub struct EventListenerHandle {
+  // private fields
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EventSpec {
+  event_name : String
+  source_key : String
+  capture : Bool
+}
+
+// Type aliases
+
+// Traits
