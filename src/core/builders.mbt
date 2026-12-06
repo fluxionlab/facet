@@ -823,6 +823,24 @@ pub fn ElementBuilder::children(
   }
 }
 
+///|
+/// Appends a reactive `ViewNode::Dynamic` child materialized by `FunctionHost`.
+pub fn ElementBuilder::dynamic(
+  self : ElementBuilder,
+  render : () -> ViewNode,
+) -> Unit {
+  self.bp.children.push(ViewNode::Dynamic(render))
+}
+
+///|
+/// Alias for `ElementBuilder::dynamic`: appends a reactive `ViewNode::Dynamic` child.
+pub fn ElementBuilder::rx_child(
+  self : ElementBuilder,
+  render : () -> ViewNode,
+) -> Unit {
+  self.bp.children.push(ViewNode::Dynamic(render))
+}
+
 // ---------------------------------------------------------------------------
 // Global Static HTML Builders
 // ---------------------------------------------------------------------------

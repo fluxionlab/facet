@@ -142,6 +142,9 @@ pub(all) enum ViewNode {
   Fragment(Array[ViewNode])
   StaticArray(Array[ViewNode])
   AtomText(AtomTextSource)
+  Dynamic(() -> ViewNode)
+  Component(ComponentBlueprint)
+  ContextProvider(ContextProviderBlueprint)
 }
 
 ///|
@@ -232,4 +235,34 @@ pub fn fn_text(getter : () -> String) -> ViewNode {
 /// Creates a reactive optional text view node backed by a closure `() -> String?`.
 pub fn fn_text_opt(getter : () -> String?) -> ViewNode {
   ViewNode::AtomText(AtomTextSource::FnOptStr(getter))
+}
+
+///|
+/// Creates a reactive dynamic view node materialized by `FunctionHost`.
+///
+/// When `render` returns `Text`/`BoolText`, `FunctionHost` updates an in-place
+/// `DomText` node without rebuilding DOM nodes. When `render` returns structural
+/// nodes, `FunctionHost` mounts the new subtree under `rt.untrack` and disposes
+/// the previous subtree and evaluation `OwnerScope`.
+pub fn dynamic(render : () -> ViewNode) -> ViewNode {
+  ViewNode::Dynamic(render)
+}
+
+///|
+/// Conditional rendering helper built directly on `ViewNode::Dynamic`.
+pub fn show(
+  cond : () -> Bool,
+  render : () -> ViewNode,
+  fallback? : () -> ViewNode,
+) -> ViewNode {
+  ViewNode::Dynamic(fn() {
+    if cond() {
+      render()
+    } else {
+      match fallback {
+        Some(fb) => fb()
+        None => ViewNode::Empty
+      }
+    }
+  })
 }

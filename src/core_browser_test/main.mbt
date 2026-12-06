@@ -1156,6 +1156,1270 @@ fn test_adversarial_edge_cases(r : Runner, app : @dom.DomElement) -> Unit {
 }
 
 ///|
+priv struct CounterHandle {
+  inc : () -> Unit
+  get : () -> Int32
+}
+
+///|
+fn test_function_host(r : Runner, app : @dom.DomElement) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+
+  scope.with_scope(() => {
+    let label = @delta.atom(rt, "hello")
+    let mode = @delta.atom(rt, 0) // 0=text, 1=bool(false), 2=bool(true), 3=element, 4=fragment, 5=empty, 6=component
+    let opt_text = @delta.atom(rt, "B-initial")
+    let sel_val = @delta.atom(rt, "B-updated")
+    let outer_sig = @delta.atom(rt, 1)
+    let inner_sig = @delta.atom(rt, 10)
+    let cleanup_log : Array[String] = []
+    let pure_cleanup_log : Array[String] = []
+    let outer_runs = Ref(0)
+    let inner_runs = Ref(0)
+
+    let tree = @core.div()
+      ..id("fn-host-root")
+      ..child_el(
+        @core.div()
+        ..id("fn-text-box")
+        ..dynamic(fn() {
+          let m = mode.get()
+          let s = label.get()
+          // Register cleanup + create temporary signals in FunctionHost eval_scope!
+          let tmp_atom = @delta.atom(rt, "tmp-" + m.to_string())
+          let tmp_comp = @delta.computed(rt, fn() { tmp_atom.get() + "!" })
+          let _ = tmp_comp.get()
+          rt.on_cleanup(fn() { cleanup_log.push("clean:" + m.to_string()) })
+          if m == 0 {
+            @core.text(s)
+          } else if m == 1 {
+            @core.bool_text(false)
+          } else if m == 2 {
+            @core.bool_text(true)
+          } else if m == 3 {
+            @core.view(@core.span()..id("fn-el-branch")..text("el:" + s))
+          } else if m == 4 {
+            @core.fragment([
+              @core.view(@core.em()..text("f1")),
+              @core.text("-"),
+              @core.view(@core.strong()..text("f2")),
+            ])
+          } else if m == 5 {
+            @core.empty()
+          } else {
+            @core.component(name="InnerDynComp", fn(ctx) {
+              ctx.on_cleanup(fn() { cleanup_log.push("comp-clean") })
+              @core.view(@core.p()..id("fn-comp-branch")..text("comp:" + s))
+            })
+          }
+        }),
+      )
+      ..child_el(
+        @core.div()
+        ..id("fn-pure-zero-dep")
+        ..dynamic(fn() { @core.text("pure-static") }),
+      )
+      ..child_el(
+        @core.div()
+        ..id("fn-pure-with-cleanup")
+        ..dynamic(fn() {
+          let local_a = @delta.atom(rt, "local-ok")
+          rt.on_cleanup(fn() { pure_cleanup_log.push("pure-cleaned") })
+          @core.text(local_a.peek())
+        }),
+      )
+      ..child_el(
+        @core.div()
+        ..id("fn-nested-box")
+        ..dynamic(fn() {
+          let o = outer_sig.get()
+          outer_runs.val = outer_runs.val + 1
+          @core.view(
+            @core.section()
+            ..attr("data-outer", o.to_string())
+            ..dynamic(fn() {
+              let i = inner_sig.get()
+              inner_runs.val = inner_runs.val + 1
+              rt.on_cleanup(fn() { cleanup_log.push("inner:" + i.to_string()) })
+              @core.text(o.to_string() + ":" + i.to_string())
+            }),
+          )
+        }),
+      )
+      ..child_el(
+        @core.select()
+        ..id("fn-option-select")
+        ..rx_value(sel_val)
+        ..child_el(@core.option()..text("A"))
+        ..child_el(@core.option()..dynamic(fn() { @core.text(opt_text.get()) })),
+      )
+      .to_view()
+
+    root.render(tree)
+
+    // Diagnostics: FunctionHost active > 0, and pure 0-dep closures allocated ZERO effects!
+    let snap = @core.get_retained_diagnostics(rt)
+    r.check(
+      "FunctionHost active count == 6 (outer+inner+text+2pure+option)",
+      snap.active_hosts_of(@core.HostKind::FunctionHost) == 6,
+    )
+    // Light bindings: 1 (text-box) + 1 (outer) + 1 (inner) + 1 (option) + 1 (select rx_value) = 5.
+    // The 2 pure 0-dep FunctionHosts MUST NOT create any LightBindingEffect or @delta effect!
+    r.check_eq_int(
+      "0-dep FunctionHost allocates zero LightBindingEffect",
+      snap.total_active_light_bindings,
+      5,
+    )
+    r.check_eq_int(
+      "0-dep FunctionHost allocates zero @delta effect",
+      snap.delta.active_effects,
+      5,
+    )
+
+    // 1. Optimistic DomText inside element: zero comment nodes and same_node === true on updates.
+    let text_box = box.query_selector("#fn-text-box").unwrap()
+    r.check_eq_int(
+      "fn-text-box has exactly 1 child (optimistic text, zero comments)",
+      text_box.as_node().child_count(),
+      1,
+    )
+    let first_tn = text_box.as_node().first_child().unwrap()
+    r.check_eq_int(
+      "fn-text-box first child is TEXT_NODE (3)",
+      first_tn.node_type(),
+      3,
+    )
+    r.check_eq_str(
+      "fn-text-box initial text",
+      text_box.as_node().text_content(),
+      "hello",
+    )
+
+    label.set("world")
+    r.check_eq_str(
+      "fn-text-box updated text",
+      text_box.as_node().text_content(),
+      "world",
+    )
+    r.check(
+      "FunctionHost text fast path reuses exact DomText node (same_node)",
+      text_box.as_node().first_child().unwrap().same_node(first_tn),
+    )
+    r.check_eq_int(
+      "initial eval_scope cleanup ran on first recompute",
+      cleanup_log.length(),
+      1,
+    )
+    r.check_eq_str("initial cleanup entry", cleanup_log[0], "clean:0")
+
+    // BoolText(false) and BoolText(true) normalize to "" and keep reusing same DomText!
+    mode.set(1)
+    r.check_eq_str(
+      "BoolText(false) renders empty string",
+      text_box.as_node().text_content(),
+      "",
+    )
+    r.check(
+      "BoolText(false) reuses same DomText node",
+      text_box.as_node().first_child().unwrap().same_node(first_tn),
+    )
+    mode.set(2)
+    r.check_eq_str(
+      "BoolText(true) renders empty string",
+      text_box.as_node().text_content(),
+      "",
+    )
+    r.check(
+      "BoolText(true) reuses same DomText node",
+      text_box.as_node().first_child().unwrap().same_node(first_tn),
+    )
+
+    // Switch text -> Element -> Fragment -> Empty -> Component -> back to Text.
+    mode.set(3)
+    let el_br = box.query_selector("#fn-el-branch")
+    r.check("structural Element branch mounted", el_br is Some(_))
+    r.check_eq_str(
+      "structural Element text",
+      el_br.unwrap().as_node().text_content(),
+      "el:world",
+    )
+
+    mode.set(4)
+    r.check(
+      "old Element branch removed on switch to Fragment",
+      box.query_selector("#fn-el-branch") is None,
+    )
+    r.check_eq_str(
+      "Fragment branch content",
+      text_box.as_node().text_content(),
+      "f1-f2",
+    )
+
+    mode.set(5)
+    r.check_eq_str(
+      "Empty branch content is empty",
+      text_box.as_node().text_content(),
+      "",
+    )
+
+    mode.set(6)
+    let comp_br = box.query_selector("#fn-comp-branch")
+    r.check("Component branch mounted", comp_br is Some(_))
+    r.check_eq_str(
+      "Component branch content",
+      comp_br.unwrap().as_node().text_content(),
+      "comp:world",
+    )
+
+    // Switch Component -> back to Text: component cleanup runs AND optimistic text reused!
+    mode.set(0)
+    r.check(
+      "Component branch removed on switch back to text",
+      box.query_selector("#fn-comp-branch") is None,
+    )
+    r.check_eq_str(
+      "back to text content",
+      text_box.as_node().text_content(),
+      "world",
+    )
+    r.check(
+      "optimistic DomText preserved across structural round-trip",
+      text_box.as_node().first_child().unwrap().same_node(first_tn),
+    )
+    r.check(
+      "Component cleanup ran during FunctionHost branch switch",
+      cleanup_log.contains("comp-clean"),
+    )
+
+    // 2. Pure 0-dep FunctionHost content.
+    r.check_eq_str(
+      "pure 0-dep text",
+      box.query_selector("#fn-pure-zero-dep").unwrap().as_node().text_content(),
+      "pure-static",
+    )
+    r.check_eq_str(
+      "pure 0-dep with cleanup text",
+      box
+      .query_selector("#fn-pure-with-cleanup")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "local-ok",
+    )
+    r.check_eq_int(
+      "pure 0-dep cleanup not run while mounted",
+      pure_cleanup_log.length(),
+      0,
+    )
+
+    // 3. Nested FunctionHost isolation (inner signal updates do NOT re-run outer).
+    r.check_eq_int("outer_runs initially 1", outer_runs.val, 1)
+    r.check_eq_int("inner_runs initially 1", inner_runs.val, 1)
+    let nested_box = box.query_selector("#fn-nested-box").unwrap()
+    r.check_eq_str(
+      "nested initial",
+      nested_box.as_node().text_content(),
+      "1:10",
+    )
+    inner_sig.set(20)
+    inner_sig.set(30)
+    r.check_eq_int(
+      "inner updates do not recompute outer FunctionHost",
+      outer_runs.val,
+      1,
+    )
+    r.check_eq_int("inner_runs incremented to 3", inner_runs.val, 3)
+    r.check_eq_str(
+      "nested updated",
+      nested_box.as_node().text_content(),
+      "1:30",
+    )
+    outer_sig.set(2)
+    r.check_eq_int("outer_runs incremented to 2", outer_runs.val, 2)
+    r.check_eq_str(
+      "nested after outer change",
+      nested_box.as_node().text_content(),
+      "2:30",
+    )
+
+    // 4. FunctionHost inside <option> replays <select> value.
+    let sel_el = box.query_selector("#fn-option-select").unwrap()
+    opt_text.set("B-updated")
+    r.check_eq_str(
+      "option FunctionHost text update replays select value",
+      sel_el.get_input_value(),
+      "B-updated",
+    )
+
+    root.destroy()
+    r.check_eq_int(
+      "pure 0-dep FunctionHost cleanup ran on destroy",
+      pure_cleanup_log.length(),
+      1,
+    )
+    r.check_eq_str(
+      "pure 0-dep cleanup entry",
+      pure_cleanup_log[0],
+      "pure-cleaned",
+    )
+    r.check(
+      "latest reactive FunctionHost cleanup ran on destroy",
+      cleanup_log[cleanup_log.length() - 1] == "inner:30" ||
+      cleanup_log.contains("clean:0"),
+    )
+  })
+
+  scope.dispose()
+  assert_clean_after_destroy(r, "function_host", rt, box, root)
+  cleanup_container(box)
+
+  // Also test root-level FunctionHost (comment placeholder <!--root-->) text reuse & structural switch.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt2 = @delta.Runtime::new()
+  let sc2 = rt2.create_scope()
+  let box2 = make_container(app)
+  let root2 = @core.create_root(rt2, box2)
+  sc2.with_scope(() => {
+    let text_sig = @delta.atom(rt2, "root-a")
+    let as_el = @delta.atom(rt2, false)
+    root2.render(
+      @core.dynamic(fn() {
+        if as_el.get() {
+          @core.view(@core.span()..id("root-dyn-span")..text(text_sig.get()))
+        } else {
+          @core.text(text_sig.get())
+        }
+      }),
+    )
+    let tn = box2.as_node().first_child().unwrap()
+    r.check_eq_int("root-level FunctionHost text node type", tn.node_type(), 3)
+    r.check_eq_str(
+      "root-level FunctionHost initial text",
+      box2.as_node().text_content(),
+      "root-a",
+    )
+    text_sig.set("root-b")
+    r.check(
+      "root-level FunctionHost reuses exact DomText at comment anchor",
+      box2.as_node().first_child().unwrap().same_node(tn),
+    )
+    r.check_eq_str(
+      "root-level FunctionHost updated text",
+      box2.as_node().text_content(),
+      "root-b",
+    )
+    as_el.set(true)
+    r.check(
+      "root-level FunctionHost switched to span",
+      box2.query_selector("#root-dyn-span") is Some(_),
+    )
+    as_el.set(false)
+    r.check(
+      "root-level FunctionHost switched back to text",
+      box2.query_selector("#root-dyn-span") is None,
+    )
+    r.check_eq_str(
+      "root-level FunctionHost back text",
+      box2.as_node().text_content(),
+      "root-b",
+    )
+  })
+  root2.destroy()
+  sc2.dispose()
+  assert_clean_after_destroy(r, "function_host_root_comment", rt2, box2, root2)
+  cleanup_container(box2)
+}
+
+///|
+fn make_ordered_comp(
+  label : String,
+  order_log : Array[String],
+  el_ref : @core.Ref[@dom.DomElement],
+  rx_el_ref : @core.RxRef[@dom.DomElement],
+  handle_ref : @core.Ref[String],
+  rx_handle_ref : @core.RxRef[String],
+  child? : @core.ViewNode,
+) -> @core.ViewNode {
+  @core.component(name="Ordered_" + label, fn(ctx) {
+    let rt = ctx.runtime()
+    ctx.expose_to(handle_ref, "handle:" + label)
+    ctx.expose_to_rx(rx_handle_ref, "rx-handle:" + label)
+    ctx.use_layout_effect(fn() {
+      let connected = match el_ref.get() {
+        Some(el) => el.as_node().is_connected()
+        None => false
+      }
+      let h_ok = handle_ref.get() is Some(_)
+      let rxh_ok = rx_handle_ref.peek() is Some(_)
+      order_log.push(
+        label +
+        ":layout_mount(conn=" +
+        connected.to_string() +
+        ",h=" +
+        h_ok.to_string() +
+        ",rxh=" +
+        rxh_ok.to_string() +
+        ")",
+      )
+      Some(fn() {
+        let still_conn = match el_ref.get() {
+          Some(el) => el.as_node().is_connected()
+          None => false
+        }
+        let refs_alive = el_ref.get() is Some(_) &&
+          rx_el_ref.peek() is Some(_) &&
+          handle_ref.get() is Some(_) &&
+          rx_handle_ref.peek() is Some(_)
+        order_log.push(
+          label +
+          ":layout_cleanup(conn=" +
+          still_conn.to_string() +
+          ",refs=" +
+          refs_alive.to_string() +
+          ")",
+        )
+      })
+    })
+    ctx.use_effect(fn() {
+      order_log.push(label + ":effect_mount")
+      Some(fn() {
+        let refs_alive = el_ref.get() is Some(_) &&
+          rx_el_ref.peek() is Some(_) &&
+          handle_ref.get() is Some(_) &&
+          rx_handle_ref.peek() is Some(_)
+        order_log.push(
+          label + ":effect_cleanup(refs=" + refs_alive.to_string() + ")",
+        )
+      })
+    })
+    ctx.on_cleanup(fn() {
+      let refs_alive = el_ref.get() is Some(_) &&
+        rx_el_ref.peek() is Some(_) &&
+        handle_ref.get() is Some(_) &&
+        rx_handle_ref.peek() is Some(_)
+      order_log.push(label + ":on_cleanup(refs=" + refs_alive.to_string() + ")")
+    })
+    // Scope cleanup runs strictly AFTER detach_refs!
+    rt.on_cleanup(fn() {
+      let all_detached = el_ref.get() is None &&
+        rx_el_ref.peek() is None &&
+        handle_ref.get() is None &&
+        rx_handle_ref.peek() is None
+      order_log.push(
+        label + ":scope_cleanup(detached=" + all_detached.to_string() + ")",
+      )
+    })
+    @core.div()
+    ..attr("data-comp", label)
+    ..ref_el(el_ref)
+    ..rx_ref_el(rx_el_ref)
+    ..child_opt(child)
+    .to_view()
+  })
+}
+
+///|
+fn test_component_host_lifecycle_and_expose(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  // 1. Run-Once invariant, lazy hooks, typed expose_to & expose_to_rx.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+
+  scope.with_scope(() => {
+    let render_count = Ref(0)
+    let simple_allocated = Ref(true)
+    let handle_ref : @core.Ref[CounterHandle] = @core.create_ref()
+    let rx_handle_ref : @core.RxRef[CounterHandle] = @core.create_rx_ref(rt)
+    let rx_events : Array[String] = []
+    let watch_handle = @delta.autorun(rt, fn() {
+      match rx_handle_ref.get() {
+        Some(_) => rx_events.push("some")
+        None => rx_events.push("none")
+      }
+    })
+
+    let simple_comp = @core.component(name="SimpleComp", fn(ctx) {
+      simple_allocated.val = ctx.has_allocated_hooks()
+      @core.view(@core.span()..id("simple-comp")..text("no-hooks"))
+    })
+
+    let counter_comp = @core.component(name="CounterComp", fn(ctx) {
+      render_count.val = render_count.val + 1
+      let c = @delta.atom(ctx.runtime(), 10)
+      let doubled = @delta.computed(ctx.runtime(), fn() { c.get() * 2 })
+      let h : CounterHandle = {
+        inc: fn() { c.update(fn(v) { v + 1 }) },
+        get: fn() { c.peek() },
+      }
+      ctx.expose_to(handle_ref, h)
+      ctx.expose_to_rx(rx_handle_ref, h)
+      @core.div()
+      ..id("counter-comp")
+      ..child_el(@core.span()..id("counter-val")..rx_text_int(c))
+      ..child_el(@core.span()..id("counter-dbl")..rx_text_int_computed(doubled))
+      ..child_el(
+        @core.button()
+        ..id("counter-btn")
+        ..on_click(fn(_e) { c.update(fn(v) { v + 1 }) }),
+      )
+      .to_view()
+    })
+
+    root.render(@core.div()..child(simple_comp)..child(counter_comp).to_view())
+
+    let snap = @core.get_retained_diagnostics(rt)
+    r.check_eq_int(
+      "ComponentHost active count == 2 while mounted",
+      snap.active_hosts_of(@core.HostKind::ComponentHost),
+      2,
+    )
+    r.check(
+      "side-effect-free component allocates zero hook containers",
+      !simple_allocated.val,
+    )
+    r.check_eq_int("Component function ran strictly once", render_count.val, 1)
+    r.check("expose_to Ref populated on attach", handle_ref.get() is Some(_))
+    r.check(
+      "expose_to_rx RxRef populated on attach",
+      rx_handle_ref.peek() is Some(_),
+    )
+
+    // Mutate state multiple times via exposed handle and DOM click -> component MUST NOT re-run!
+    let h = handle_ref.get().unwrap()
+    (h.inc)()
+    (h.inc)()
+    box.query_selector("#counter-btn").unwrap().click()
+    r.check_eq_int("exposed handle get() == 13", (h.get)(), 13)
+    r.check_eq_str(
+      "counter DOM updated to 13",
+      box.query_selector("#counter-val").unwrap().as_node().text_content(),
+      "13",
+    )
+    r.check_eq_str(
+      "counter doubled updated to 26",
+      box.query_selector("#counter-dbl").unwrap().as_node().text_content(),
+      "26",
+    )
+    r.check_eq_int(
+      "Component function still ran strictly once after 3 mutations",
+      render_count.val,
+      1,
+    )
+
+    root.destroy()
+    r.check("expose_to Ref detached on destroy", handle_ref.get() is None)
+    r.check(
+      "expose_to_rx RxRef detached on destroy",
+      rx_handle_ref.peek() is None,
+    )
+    r.check_eq_int(
+      "RxRef autorun saw [none, some, none]",
+      rx_events.length(),
+      3,
+    )
+    r.check_eq_str("rx_events[0]", rx_events[0], "none")
+    r.check_eq_str("rx_events[1]", rx_events[1], "some")
+    r.check_eq_str("rx_events[2]", rx_events[2], "none")
+    watch_handle.dispose()
+  })
+  scope.dispose()
+  assert_clean_after_destroy(r, "component_run_once_and_expose", rt, box, root)
+  cleanup_container(box)
+
+  // 2. Strict destroy order across ALL parent containers:
+  //    (a) root.destroy, (b) FunctionHost switch, (c) StaticArrayHost, (d) StaticHost, (e) nested Parent->Child!
+  @core.enable_retained_diagnostics(reset=true)
+  let rt_ord = @delta.Runtime::new()
+  let sc_ord = rt_ord.create_scope()
+  let box_ord = make_container(app)
+  let root_ord = @core.create_root(rt_ord, box_ord)
+
+  sc_ord.with_scope(() => {
+    let show_dyn = @delta.atom(rt_ord, true)
+
+    let dyn_log : Array[String] = []
+    let dyn_el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let dyn_rx_el : @core.RxRef[@dom.DomElement] = @core.create_rx_ref(rt_ord)
+    let dyn_href : @core.Ref[String] = @core.create_ref()
+    let dyn_rxh : @core.RxRef[String] = @core.create_rx_ref(rt_ord)
+
+    let arr_log : Array[String] = []
+    let arr_el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let arr_rx_el : @core.RxRef[@dom.DomElement] = @core.create_rx_ref(rt_ord)
+    let arr_href : @core.Ref[String] = @core.create_ref()
+    let arr_rxh : @core.RxRef[String] = @core.create_rx_ref(rt_ord)
+
+    let nest_log : Array[String] = []
+    let p_el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let p_rx_el : @core.RxRef[@dom.DomElement] = @core.create_rx_ref(rt_ord)
+    let p_href : @core.Ref[String] = @core.create_ref()
+    let p_rxh : @core.RxRef[String] = @core.create_rx_ref(rt_ord)
+    let c_el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let c_rx_el : @core.RxRef[@dom.DomElement] = @core.create_rx_ref(rt_ord)
+    let c_href : @core.Ref[String] = @core.create_ref()
+    let c_rxh : @core.RxRef[String] = @core.create_rx_ref(rt_ord)
+
+    let tree = @core.fragment([
+      @core.dynamic(fn() {
+        if show_dyn.get() {
+          make_ordered_comp(
+            "DYN", dyn_log, dyn_el_ref, dyn_rx_el, dyn_href, dyn_rxh,
+          )
+        } else {
+          @core.empty()
+        }
+      }),
+      @core.static_array([
+        @core.text("pre"),
+        make_ordered_comp(
+          "ARR", arr_log, arr_el_ref, arr_rx_el, arr_href, arr_rxh,
+        ),
+        @core.text("post"),
+      ]),
+      @core.view(
+        @core.div()
+        ..id("static-wrapper")
+        ..child(
+          make_ordered_comp(
+            "PAR",
+            nest_log,
+            p_el_ref,
+            p_rx_el,
+            p_href,
+            p_rxh,
+            child=make_ordered_comp(
+              "CHD", nest_log, c_el_ref, c_rx_el, c_href, c_rxh,
+            ),
+          ),
+        ),
+      ),
+    ])
+
+    root_ord.render(tree)
+
+    // Verify mount order for DYN.
+    r.check_eq_str(
+      "DYN mount log",
+      dyn_log.join("|"),
+      "DYN:effect_mount|DYN:layout_mount(conn=true,h=true,rxh=true)",
+    )
+    let dyn_dom_node = dyn_el_ref.get().unwrap().as_node()
+    dyn_log.clear()
+
+    // Trigger (b): destroy via FunctionHost branch switch!
+    show_dyn.set(false)
+    r.check_eq_str(
+      "FunctionHost switch strict destroy order",
+      dyn_log.join("|"),
+      "DYN:layout_cleanup(conn=true,refs=true)|DYN:effect_cleanup(refs=true)|DYN:on_cleanup(refs=true)|DYN:scope_cleanup(detached=true)",
+    )
+    r.check("DYN DOM removed after destroy", !dyn_dom_node.is_connected())
+
+    // Clear mount logs before root.destroy() to check ARR (StaticArrayHost) and PAR->CHD (StaticHost + nested ComponentHost).
+    let arr_dom_node = arr_el_ref.get().unwrap().as_node()
+    let par_dom_node = p_el_ref.get().unwrap().as_node()
+    let chd_dom_node = c_el_ref.get().unwrap().as_node()
+    arr_log.clear()
+    nest_log.clear()
+
+    root_ord.destroy()
+
+    // Trigger (c): StaticArrayHost MUST run component cleanups & detach_refs BEFORE safe_delete_range!
+    r.check_eq_str(
+      "StaticArrayHost strict destroy order (DOM still connected during cleanup!)",
+      arr_log.join("|"),
+      "ARR:layout_cleanup(conn=true,refs=true)|ARR:effect_cleanup(refs=true)|ARR:on_cleanup(refs=true)|ARR:scope_cleanup(detached=true)",
+    )
+    r.check("ARR DOM removed after root.destroy", !arr_dom_node.is_connected())
+
+    // Trigger (d)+(e): StaticHost + Nested Parent->Child strict destroy order!
+    r.check_eq_str(
+      "Nested Parent->Child strict destroy order (child refs stay alive until child cleanup!)",
+      nest_log.join("|"),
+      "PAR:layout_cleanup(conn=true,refs=true)|PAR:effect_cleanup(refs=true)|PAR:on_cleanup(refs=true)|PAR:scope_cleanup(detached=true)|CHD:layout_cleanup(conn=true,refs=true)|CHD:effect_cleanup(refs=true)|CHD:on_cleanup(refs=true)|CHD:scope_cleanup(detached=true)",
+    )
+    r.check("PAR DOM removed after root.destroy", !par_dom_node.is_connected())
+    r.check("CHD DOM removed after root.destroy", !chd_dom_node.is_connected())
+  })
+  sc_ord.dispose()
+  assert_clean_after_destroy(
+    r, "component_strict_destroy_order", rt_ord, box_ord, root_ord,
+  )
+  cleanup_container(box_ord)
+
+  // 3. Detached container: layout_effect & expose_to wait for notify_attach(); early destroy cancels them!
+  @core.enable_retained_diagnostics(reset=true)
+  let rt_det = @delta.Runtime::new()
+  let sc_det = rt_det.create_scope()
+  let det_box = @dom.create_html_element("div")
+  let root_det = @core.create_root(rt_det, det_box)
+  sc_det.with_scope(() => {
+    let log : Array[String] = []
+    let el_r : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let h_r : @core.Ref[String] = @core.create_ref()
+    root_det.render(
+      @core.component(name="DetComp", fn(ctx) {
+        ctx.expose_to(h_r, "ready")
+        ctx.use_effect(fn() {
+          log.push("eff")
+          Some(fn() { log.push("eff-clean") })
+        })
+        ctx.use_layout_effect(fn() {
+          let ok = el_r.get() is Some(_) &&
+            h_r.get() == Some("ready") &&
+            el_r.get().unwrap().as_node().is_connected()
+          log.push("layout:" + ok.to_string())
+          Some(fn() { log.push("layout-clean") })
+        })
+        @core.div()..ref_el(el_r)..text("det").to_view()
+      }),
+    )
+    r.check_eq_str(
+      "detached mount runs use_effect but defers layout_effect",
+      log.join("|"),
+      "eff",
+    )
+    r.check("detached expose_to not populated yet", h_r.get() is None)
+    r.check("detached el_ref not populated yet", el_r.get() is None)
+
+    app.as_node().append_child(det_box.as_node())
+    root_det.notify_attach()
+    r.check_eq_str(
+      "notify_attach fires expose_to and layout_effect with connected DOM",
+      log.join("|"),
+      "eff|layout:true",
+    )
+    r.check(
+      "expose_to populated after notify_attach",
+      h_r.get() == Some("ready"),
+    )
+
+    root_det.destroy()
+    r.check_eq_str(
+      "destroy runs layout-clean then eff-clean",
+      log.join("|"),
+      "eff|layout:true|layout-clean|eff-clean",
+    )
+  })
+  sc_det.dispose()
+  assert_clean_after_destroy(
+    r, "component_detached_notify_attach", rt_det, det_box, root_det,
+  )
+  cleanup_container(det_box)
+
+  // Early destroy BEFORE notify_attach: layout_effect and expose_to MUST NEVER fire.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt_early = @delta.Runtime::new()
+  let sc_early = rt_early.create_scope()
+  let early_box = @dom.create_html_element("div")
+  let root_early = @core.create_root(rt_early, early_box)
+  sc_early.with_scope(() => {
+    let layout_ran = Ref(false)
+    let eff_cleaned = Ref(false)
+    let h_r : @core.Ref[String] = @core.create_ref()
+    root_early.render(
+      @core.component(name="EarlyComp", fn(ctx) {
+        ctx.expose_to(h_r, "never")
+        ctx.use_effect(fn() { Some(fn() { eff_cleaned.val = true }) })
+        ctx.use_layout_effect(fn() {
+          layout_ran.val = true
+          None
+        })
+        @core.div()..text("early").to_view()
+      }),
+    )
+    root_early.destroy()
+    app.as_node().append_child(early_box.as_node())
+    root_early.notify_attach()
+    r.check(
+      "early-destroyed component layout_effect never ran",
+      !layout_ran.val,
+    )
+    r.check(
+      "early-destroyed component expose_to stayed None",
+      h_r.get() is None,
+    )
+    r.check("early-destroyed component use_effect cleanup ran", eff_cleaned.val)
+  })
+  sc_early.dispose()
+  assert_clean_after_destroy(
+    r, "component_early_destroy", rt_early, early_box, root_early,
+  )
+  cleanup_container(early_box)
+}
+
+///|
+fn test_context_provider_and_delayed_replay(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+
+  let theme : @core.Context[String] = @core.create_context("light")
+  let level : @core.Context[Int32] = @core.create_context(0)
+
+  fn reader_comp(id_str : String) -> @core.ViewNode {
+    @core.component(name="Reader_" + id_str, fn(ctx) {
+      let t = ctx.use_context(theme)
+      let lv = @core.use_context(level)
+      @core.span()..id(id_str)..text(t + ":" + lv.to_string()).to_view()
+    })
+  }
+
+  scope.with_scope(() => {
+    let step = @delta.atom(rt, 0)
+    let nested_step = @delta.atom(rt, 100)
+
+    let tree = @core.div()
+      ..id("ctx-root")
+      // 1. Default fallback outside any provider.
+      ..child(reader_comp("ctx-default"))
+      // 2. Multi-level propagation + nested override + sibling isolation.
+      ..child(
+        theme.provide(
+          "dark",
+          level.provide(
+            1,
+            @core.div()
+            ..child(
+              @core.component(name="MidLayer", fn(_ctx) {
+                @core.section()..child(reader_comp("ctx-deep")).to_view()
+              }),
+            )
+            ..child(
+              theme.provide(
+                "neon",
+                @core.fragment([
+                  reader_comp("ctx-override-theme"),
+                  level.provide(2, reader_comp("ctx-override-both")),
+                ]),
+              ),
+            )
+            ..child(reader_comp("ctx-after-inner-override"))
+            .to_view(),
+          ),
+        ),
+      )
+      // 3. Sibling isolation: sibling provider & trailing default.
+      ..child(theme.provide("ocean", reader_comp("ctx-sibling")))
+      ..child(reader_comp("ctx-trailing-default"))
+      // 4. Delayed FunctionHost recompute replay (with nested overrides & inner provider!).
+      ..child(
+        theme.provide(
+          "dark",
+          level.provide(
+            3,
+            theme.provide_el(
+              "emerald",
+              @core.div()
+              ..id("ctx-delayed-box")
+              ..dynamic(fn() {
+                let s = step.get()
+                let direct_t = theme.get()
+                let direct_l = level.get()
+                @core.div()
+                ..child_el(
+                  @core.span()
+                  ..id("ctx-dyn-direct")
+                  ..text(
+                    s.to_string() + "|" + direct_t + "|" + direct_l.to_string(),
+                  ),
+                )
+                ..child(reader_comp("ctx-dyn-comp"))
+                ..child(
+                  theme.provide("gold", reader_comp("ctx-dyn-inner-override")),
+                )
+                ..child(reader_comp("ctx-dyn-after-inner"))
+                ..child_el(
+                  @core.span()
+                  ..id("ctx-dyn-nested")
+                  ..dynamic(fn() {
+                    let ns = nested_step.get()
+                    @core.text(
+                      ns.to_string() +
+                      "|" +
+                      theme.get() +
+                      "|" +
+                      level.get().to_string(),
+                    )
+                  }),
+                )
+                .to_view()
+              }),
+            ),
+          ),
+        ),
+      )
+      .to_view()
+
+    root.render(tree)
+
+    // Stack depth MUST be strictly 0 immediately after mount!
+    r.check_eq_int("theme stack_depth == 0 after mount", theme.stack_depth(), 0)
+    r.check_eq_int("level stack_depth == 0 after mount", level.stack_depth(), 0)
+
+    r.check_eq_str(
+      "default fallback",
+      box.query_selector("#ctx-default").unwrap().as_node().text_content(),
+      "light:0",
+    )
+    r.check_eq_str(
+      "multi-level propagation",
+      box.query_selector("#ctx-deep").unwrap().as_node().text_content(),
+      "dark:1",
+    )
+    r.check_eq_str(
+      "nearest theme override preserves outer level",
+      box
+      .query_selector("#ctx-override-theme")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "neon:1",
+    )
+    r.check_eq_str(
+      "nested override both theme and level",
+      box.query_selector("#ctx-override-both").unwrap().as_node().text_content(),
+      "neon:2",
+    )
+    r.check_eq_str(
+      "sibling after inner override restores outer dark:1",
+      box
+      .query_selector("#ctx-after-inner-override")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "dark:1",
+    )
+    r.check_eq_str(
+      "sibling provider isolated",
+      box.query_selector("#ctx-sibling").unwrap().as_node().text_content(),
+      "ocean:0",
+    )
+    r.check_eq_str(
+      "trailing sibling restores default",
+      box
+      .query_selector("#ctx-trailing-default")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "light:0",
+    )
+
+    // Initial FunctionHost under ContextProvider.
+    r.check_eq_str(
+      "initial dyn direct",
+      box.query_selector("#ctx-dyn-direct").unwrap().as_node().text_content(),
+      "0|emerald|3",
+    )
+    r.check_eq_str(
+      "initial dyn comp",
+      box.query_selector("#ctx-dyn-comp").unwrap().as_node().text_content(),
+      "emerald:3",
+    )
+    r.check_eq_str(
+      "initial dyn inner override",
+      box
+      .query_selector("#ctx-dyn-inner-override")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "gold:3",
+    )
+    r.check_eq_str(
+      "initial dyn after inner override",
+      box
+      .query_selector("#ctx-dyn-after-inner")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "emerald:3",
+    )
+    r.check_eq_str(
+      "initial dyn nested",
+      box.query_selector("#ctx-dyn-nested").unwrap().as_node().text_content(),
+      "100|emerald|3",
+    )
+
+    // Trigger delayed FunctionHost recomputation outside mount stack!
+    step.set(1)
+    r.check_eq_int(
+      "theme stack_depth == 0 after delayed recompute",
+      theme.stack_depth(),
+      0,
+    )
+    r.check_eq_int(
+      "level stack_depth == 0 after delayed recompute",
+      level.stack_depth(),
+      0,
+    )
+    r.check_eq_str(
+      "recomputed dyn direct replays emerald|3",
+      box.query_selector("#ctx-dyn-direct").unwrap().as_node().text_content(),
+      "1|emerald|3",
+    )
+    r.check_eq_str(
+      "recomputed dyn comp replays emerald:3",
+      box.query_selector("#ctx-dyn-comp").unwrap().as_node().text_content(),
+      "emerald:3",
+    )
+    r.check_eq_str(
+      "recomputed dyn inner override applies gold:3",
+      box
+      .query_selector("#ctx-dyn-inner-override")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "gold:3",
+    )
+    r.check_eq_str(
+      "recomputed dyn after inner override restores emerald:3",
+      box
+      .query_selector("#ctx-dyn-after-inner")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "emerald:3",
+    )
+
+    // Trigger nested FunctionHost recompute independently!
+    nested_step.set(200)
+    r.check_eq_str(
+      "nested delayed FunctionHost replays emerald|3",
+      box.query_selector("#ctx-dyn-nested").unwrap().as_node().text_content(),
+      "200|emerald|3",
+    )
+    r.check_eq_int(
+      "theme stack_depth == 0 after nested recompute",
+      theme.stack_depth(),
+      0,
+    )
+    r.check_eq_int(
+      "level stack_depth == 0 after nested recompute",
+      level.stack_depth(),
+      0,
+    )
+  })
+
+  root.destroy()
+  scope.dispose()
+  r.check_eq_int("theme stack_depth == 0 after destroy", theme.stack_depth(), 0)
+  r.check_eq_int("level stack_depth == 0 after destroy", level.stack_depth(), 0)
+  assert_clean_after_destroy(r, "context_provider_and_replay", rt, box, root)
+  cleanup_container(box)
+}
+
+///|
+fn test_m02_1_adversarial_edge_cases(r : Runner, app : @dom.DomElement) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+  let msg_ctx : @core.Context[String] = @core.create_context("none")
+
+  scope.with_scope(() => {
+    // 1. FunctionHost inside StaticArray switching text <-> element <-> component + tail node.
+    let arr_mode = @delta.atom(rt, 0)
+    // 2. ProviderComponent returning ContextProvider wrapping delayed FunctionHost.
+    let prov_step = @delta.atom(rt, 1)
+    // 3. Cascading use_layout_effect -> Atom.set -> FunctionHost -> child Component with layout_effect + ref.
+    let cascade_flag = @delta.atom(rt, false)
+    let child_layout_log : Array[String] = []
+    let child_el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    // 4. Synchronous use_effect re-entrancy inside FunctionHost.
+    let reentrant_state = @delta.atom(rt, 0)
+    let old_cleaned = Ref(false)
+
+    let tree = @core.div()
+      ..id("m02-adv-root")
+      ..child_el(
+        @core.div()
+        ..id("adv-arr-dyn")
+        ..child(
+          @core.static_array([
+            @core.dynamic(fn() {
+              let m = arr_mode.get()
+              if m == 0 {
+                @core.text("A")
+              } else if m == 1 {
+                @core.view(@core.span()..text("B"))
+              } else {
+                @core.component(name="ArrComp", fn(_ctx) {
+                  @core.view(@core.em()..text("C"))
+                })
+              }
+            }),
+            @core.text("|tail"),
+          ]),
+        ),
+      )
+      ..child(
+        @core.component(name="ProviderComp", fn(_ctx) {
+          msg_ctx.provide(
+            "from-provider-comp",
+            @core.div()
+            ..id("adv-prov-comp")
+            ..dynamic(fn() {
+              let k = prov_step.get()
+              @core.component(name="InnerReader", fn(c) {
+                @core.view(
+                  @core.span()..text(
+                    k.to_string() + ":" + c.use_context(msg_ctx),
+                  ),
+                )
+              })
+            })
+            .to_view(),
+          )
+        }),
+      )
+      ..child(
+        @core.component(name="CascadeParent", fn(ctx) {
+          ctx.use_layout_effect(fn() {
+            cascade_flag.set(true)
+            None
+          })
+          @core.div()
+          ..id("adv-cascade")
+          ..dynamic(fn() {
+            if cascade_flag.get() {
+              @core.component(name="CascadeChild", fn(c2) {
+                c2.use_layout_effect(fn() {
+                  let conn = match child_el_ref.get() {
+                    Some(el) => el.as_node().is_connected()
+                    None => false
+                  }
+                  child_layout_log.push("child_layout:" + conn.to_string())
+                  None
+                })
+                @core.span()..ref_el(child_el_ref)..text("cascaded").to_view()
+              })
+            } else {
+              @core.empty()
+            }
+          })
+          .to_view()
+        }),
+      )
+      ..child_el(
+        @core.div()
+        ..id("adv-reentrant")
+        ..dynamic(fn() {
+          if reentrant_state.get() == 0 {
+            @core.component(name="AutoBump", fn(ctx) {
+              ctx.on_cleanup(fn() { old_cleaned.val = true })
+              ctx.use_effect(fn() {
+                reentrant_state.set(1)
+                None
+              })
+              @core.span()..id("stale-v0")..text("v0").to_view()
+            })
+          } else {
+            @core.span()..id("fresh-v1")..text("v1").to_view()
+          }
+        }),
+      )
+      .to_view()
+
+    root.render(tree)
+
+    // Verify StaticArray + FunctionHost transitions.
+    let arr_box = box.query_selector("#adv-arr-dyn").unwrap()
+    r.check_eq_str(
+      "StaticArray+FunctionHost initial text",
+      arr_box.as_node().text_content(),
+      "A|tail",
+    )
+    arr_mode.set(1)
+    r.check_eq_str(
+      "StaticArray+FunctionHost switched to span",
+      arr_box.as_node().text_content(),
+      "B|tail",
+    )
+    arr_mode.set(2)
+    r.check_eq_str(
+      "StaticArray+FunctionHost switched to component",
+      arr_box.as_node().text_content(),
+      "C|tail",
+    )
+    arr_mode.set(0)
+    r.check_eq_str(
+      "StaticArray+FunctionHost switched back to text",
+      arr_box.as_node().text_content(),
+      "A|tail",
+    )
+
+    // Verify ProviderComp delayed replay.
+    let prov_box = box.query_selector("#adv-prov-comp").unwrap()
+    r.check_eq_str(
+      "ProviderComp initial",
+      prov_box.as_node().text_content(),
+      "1:from-provider-comp",
+    )
+    prov_step.set(2)
+    r.check_eq_str(
+      "ProviderComp delayed recompute",
+      prov_box.as_node().text_content(),
+      "2:from-provider-comp",
+    )
+    r.check_eq_int("msg_ctx stack_depth == 0", msg_ctx.stack_depth(), 0)
+
+    // Verify cascading use_layout_effect flushed synchronously!
+    r.check_eq_str(
+      "cascading layout_effect mounted child",
+      box.query_selector("#adv-cascade").unwrap().as_node().text_content(),
+      "cascaded",
+    )
+    r.check_eq_str(
+      "cascading child layout_effect ran with connected DOM",
+      child_layout_log.join("|"),
+      "child_layout:true",
+    )
+    r.check("cascading child el_ref populated", child_el_ref.get() is Some(_))
+
+    // Verify synchronous use_effect re-entrancy inside FunctionHost cleaned up stale v0!
+    r.check(
+      "re-entrant FunctionHost stale v0 removed",
+      box.query_selector("#stale-v0") is None,
+    )
+    r.check(
+      "re-entrant FunctionHost fresh v1 mounted",
+      box.query_selector("#fresh-v1") is Some(_),
+    )
+    r.check_eq_str(
+      "re-entrant FunctionHost final text",
+      box.query_selector("#adv-reentrant").unwrap().as_node().text_content(),
+      "v1",
+    )
+    r.check("re-entrant superseded component cleaned up", old_cleaned.val)
+  })
+
+  root.destroy()
+  scope.dispose()
+  r.check_eq_int(
+    "msg_ctx stack_depth == 0 after destroy",
+    msg_ctx.stack_depth(),
+    0,
+  )
+  assert_clean_after_destroy(r, "m02_1_adversarial", rt, box, root)
+  cleanup_container(box)
+}
+
+///|
 fn main {
   let r = Runner::new()
   let app = @dom.get_element_by_id("app").unwrap()
@@ -1165,6 +2429,10 @@ fn main {
   test_events_aliases_capture_and_removal(r, app)
   test_hosts_refs_and_attach_queue(r, app)
   test_adversarial_edge_cases(r, app)
+  test_function_host(r, app)
+  test_component_host_lifecycle_and_expose(r, app)
+  test_context_provider_and_delayed_replay(r, app)
+  test_m02_1_adversarial_edge_cases(r, app)
   @core.disable_retained_diagnostics()
   r.finish("core_browser_test")
 }

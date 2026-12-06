@@ -17,6 +17,7 @@ priv struct ErrorHandlerEntry {
 priv struct MountCtx {
   rt : @delta.Runtime
   root : Root
+  context_env : ContextFrame?
 }
 
 ///|
@@ -115,19 +116,23 @@ fn Root::defer_until_attached(
 /// Flushes all pending `attach_queue` entries whose target nodes are now connected.
 /// Entries whose nodes are still inside an outer detached fragment remain queued.
 fn Root::flush_attach_queue(self : Root) -> Unit {
-  if self.attach_queue.is_empty() {
-    return
-  }
-  let entries = self.attach_queue
-  self.attach_queue = []
-  for entry in entries {
-    if entry.cancelled {
-      continue
+  while !self.attach_queue.is_empty() {
+    let entries = self.attach_queue
+    self.attach_queue = []
+    let mut progressed = false
+    for entry in entries {
+      if entry.cancelled {
+        continue
+      }
+      if entry.node.is_connected() {
+        progressed = true
+        (entry.run)()
+      } else {
+        self.attach_queue.push(entry)
+      }
     }
-    if entry.node.is_connected() {
-      (entry.run)()
-    } else {
-      self.attach_queue.push(entry)
+    if !progressed {
+      break
     }
   }
 }
@@ -158,7 +163,7 @@ pub fn Root::render(self : Root, view : ViewNode) -> Unit {
   let placeholder = @dom.create_comment("root").as_node()
   let frag = @dom.create_document_fragment()
   frag.as_node().append_child(placeholder)
-  let ctx : MountCtx = { rt: self.rt, root: self, }
+  let ctx : MountCtx = { rt: self.rt, root: self, context_env: None, }
   let mounted = self.rt.with_scope(scope, fn() {
     mount_view(ctx, view, placeholder)
   })

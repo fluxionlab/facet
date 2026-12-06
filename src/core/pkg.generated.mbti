@@ -31,6 +31,8 @@ pub fn circle() -> ElementBuilder
 
 pub fn code() -> ElementBuilder
 
+pub fn component(name? : String, (ComponentCtx) -> ViewNode) -> ViewNode
+
 pub fn computed_bool_text(@fluxionlab/delta/core.Computed[Bool]) -> ViewNode
 
 pub fn computed_int_text(@fluxionlab/delta/core.Computed[Int32]) -> ViewNode
@@ -38,6 +40,8 @@ pub fn computed_int_text(@fluxionlab/delta/core.Computed[Int32]) -> ViewNode
 pub fn computed_text(@fluxionlab/delta/core.Computed[String]) -> ViewNode
 
 pub fn computed_text_opt(@fluxionlab/delta/core.Computed[String?]) -> ViewNode
+
+pub fn[T] create_context(T) -> Context[T]
 
 pub fn[T] create_ref() -> Ref[T]
 
@@ -48,6 +52,8 @@ pub fn[T] create_rx_ref(@fluxionlab/delta/core.Runtime) -> RxRef[T]
 pub fn disable_retained_diagnostics() -> Unit
 
 pub fn div() -> ElementBuilder
+
+pub fn dynamic(() -> ViewNode) -> ViewNode
 
 pub fn el(String) -> ElementBuilder
 
@@ -135,6 +141,8 @@ pub fn set_dev_diagnostics_enabled(Bool) -> Unit
 
 pub fn set_diagnostics_enabled(Bool) -> Unit
 
+pub fn show(() -> Bool, () -> ViewNode, fallback? : () -> ViewNode) -> ViewNode
+
 pub fn span() -> ElementBuilder
 
 pub fn static_array(Array[ViewNode]) -> ViewNode
@@ -164,6 +172,8 @@ pub fn thead() -> ElementBuilder
 pub fn tr() -> ElementBuilder
 
 pub fn ul() -> ElementBuilder
+
+pub fn[T] use_context(Context[T]) -> T
 
 pub fn view(ElementBuilder) -> ViewNode
 
@@ -214,6 +224,49 @@ pub(all) enum ClassBinding {
   RxClassToggleFn(String, () -> Bool)
 }
 
+pub(all) struct ComponentBlueprint {
+  name : String
+  render : (ComponentCtx) -> ViewNode
+}
+
+pub struct ComponentCtx {
+  // private fields
+}
+pub fn[H] ComponentCtx::expose_to(Self, Ref[H], H) -> Unit
+pub fn[H] ComponentCtx::expose_to_opt(Self, Ref[H]?, H) -> Unit
+pub fn[H] ComponentCtx::expose_to_rx(Self, RxRef[H], H) -> Unit
+pub fn[H] ComponentCtx::expose_to_rx_opt(Self, RxRef[H]?, H) -> Unit
+pub fn ComponentCtx::has_allocated_hooks(Self) -> Bool
+pub fn ComponentCtx::new(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.OwnerScope) -> Self
+pub fn ComponentCtx::on_cleanup(Self, () -> Unit) -> Unit
+pub fn ComponentCtx::runtime(Self) -> @fluxionlab/delta/core.Runtime
+pub fn ComponentCtx::scope(Self) -> @fluxionlab/delta/core.OwnerScope
+pub fn[T] ComponentCtx::use_context(Self, Context[T]) -> T
+pub fn ComponentCtx::use_effect(Self, () -> (() -> Unit)?) -> Unit
+pub fn ComponentCtx::use_layout_effect(Self, () -> (() -> Unit)?) -> Unit
+
+pub struct ComponentHost {
+  // private fields
+}
+pub impl Host for ComponentHost
+
+pub struct Context[T] {
+  default_value : T
+  // private fields
+}
+pub fn[T] Context::default_value(Self[T]) -> T
+pub fn[T] Context::get(Self[T]) -> T
+pub fn[T] Context::provide(Self[T], T, ViewNode) -> ViewNode
+pub fn[T] Context::provide_el(Self[T], T, ElementBuilder) -> ViewNode
+pub fn[T] Context::stack_depth(Self[T]) -> Int32
+pub fn[T, R] Context::with_value(Self[T], T, () -> R raise?) -> R raise?
+
+pub(all) struct ContextProviderBlueprint {
+  push : () -> Unit
+  pop : () -> Unit
+  child : ViewNode
+}
+
 pub(all) struct ElementBlueprint {
   tag : String
   is_svg : Bool
@@ -243,6 +296,7 @@ pub fn ElementBuilder::child_opt(Self, ViewNode?) -> Unit
 pub fn ElementBuilder::children(Self, Array[ViewNode]) -> Unit
 pub fn ElementBuilder::class(Self, String) -> Unit
 pub fn ElementBuilder::disabled(Self, Bool) -> Unit
+pub fn ElementBuilder::dynamic(Self, () -> ViewNode) -> Unit
 pub fn ElementBuilder::id(Self, String) -> Unit
 pub fn ElementBuilder::input_type(Self, String) -> Unit
 pub fn ElementBuilder::multiple(Self, Bool) -> Unit
@@ -267,6 +321,7 @@ pub fn ElementBuilder::rx_bool_attr_fn(Self, String, () -> Bool) -> Unit
 pub fn ElementBuilder::rx_checked(Self, @fluxionlab/delta/core.Atom[Bool]) -> Unit
 pub fn ElementBuilder::rx_checked_computed(Self, @fluxionlab/delta/core.Computed[Bool]) -> Unit
 pub fn ElementBuilder::rx_checked_fn(Self, () -> Bool) -> Unit
+pub fn ElementBuilder::rx_child(Self, () -> ViewNode) -> Unit
 pub fn ElementBuilder::rx_class(Self, @fluxionlab/delta/core.Atom[String]) -> Unit
 pub fn ElementBuilder::rx_class_computed(Self, @fluxionlab/delta/core.Computed[String]) -> Unit
 pub fn ElementBuilder::rx_class_fn(Self, () -> String) -> Unit
@@ -345,6 +400,11 @@ pub(all) enum FormBinding {
   RxSelectedComputed(@fluxionlab/delta/core.Computed[Bool])
   RxSelectedFn(() -> Bool)
 }
+
+pub struct FunctionHost {
+  // private fields
+}
+pub impl Host for FunctionHost
 
 #derive(Eq, @debug.Debug)
 pub(all) enum HostKind {
@@ -452,6 +512,9 @@ pub(all) enum ViewNode {
   Fragment(Array[ViewNode])
   StaticArray(Array[ViewNode])
   AtomText(AtomTextSource)
+  Dynamic(() -> ViewNode)
+  Component(ComponentBlueprint)
+  ContextProvider(ContextProviderBlueprint)
 }
 
 // Type aliases
@@ -462,4 +525,5 @@ pub(open) trait Host {
   fn last_node(Self) -> @dom.DomNode
   fn force_handle_element(Self) -> Bool
   fn destroy(Self, Bool) -> Unit
+  fn detach_own_refs(Self) -> Unit = _
 }

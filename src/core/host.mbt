@@ -6,6 +6,12 @@ pub(open) trait Host {
   fn last_node(Self) -> @dom.DomNode
   fn force_handle_element(Self) -> Bool
   fn destroy(Self, Bool) -> Unit
+  fn detach_own_refs(Self) -> Unit = _
+}
+
+///|
+impl Host with fn detach_own_refs(_self) {
+  ()
 }
 
 ///|
@@ -380,6 +386,13 @@ pub impl Host for StaticArrayHost with fn force_handle_element(self) {
 }
 
 ///|
+pub impl Host for StaticArrayHost with fn detach_own_refs(self) {
+  for h in self.child_hosts {
+    h.detach_own_refs()
+  }
+}
+
+///|
 pub impl Host for StaticArrayHost with fn destroy(self, parent_handle) {
   if self.destroyed {
     return
@@ -400,11 +413,14 @@ pub impl Host for StaticArrayHost with fn destroy(self, parent_handle) {
     self.placeholder.remove()
     return
   }
-  if !parent_handle {
-    safe_delete_range(Host::first_node(self), self.placeholder)
-  }
+  // Capture range start BEFORE destroying children so child component cleanups
+  // and ref detachments run while the DOM interval is still intact.
+  let range_first = Host::first_node(self)
   for h in self.child_hosts {
-    h.destroy(true)
+    h.destroy(!h.force_handle_element())
+  }
+  if !parent_handle {
+    safe_delete_range(range_first, self.placeholder)
   }
 }
 
@@ -1189,6 +1205,46 @@ fn materialize_children_into(
         let h = mount_static_array_host(ctx, items, ph)
         collector.add_child_host(h)
       }
+      ViewNode::Dynamic(render) =>
+        if is_element_parent {
+          // Optimistic DomText placeholder directly inside element: zero comment nodes on text fast path!
+          let text_ph = @dom.create_text_node("")
+          parent.append_child(text_ph.as_node())
+          let h = mount_function_host(ctx, render, text_ph.as_node())
+          collector.add_child_host(h)
+        } else {
+          let ph = @dom.create_comment("unhandledChild").as_node()
+          parent.append_child(ph)
+          let h = mount_function_host(ctx, render, ph)
+          collector.add_child_host(h)
+        }
+      ViewNode::Component(comp_bp) => {
+        let ph = @dom.create_comment("unhandledChild").as_node()
+        parent.append_child(ph)
+        let h = mount_component_host(ctx, comp_bp, ph)
+        collector.add_child_host(h)
+      }
+      ViewNode::ContextProvider(cp_bp) => {
+        let frame : ContextFrame = {
+          push: cp_bp.push,
+          pop: cp_bp.pop,
+          parent: ctx.context_env,
+        }
+        let child_ctx : MountCtx = {
+          rt: ctx.rt,
+          root: ctx.root,
+          context_env: Some(frame),
+        }
+        (cp_bp.push)()
+        defer (cp_bp.pop)()
+        materialize_children_into(
+          child_ctx,
+          parent,
+          [cp_bp.child],
+          is_element_parent,
+          collector,
+        )
+      }
     }
   }
 }
@@ -1204,6 +1260,7 @@ pub struct StaticHost {
   priv listeners : Array[BoundEventListener]?
   priv child_hosts : Array[&Host]?
   priv refs : Array[AttachedElementRef]?
+  priv mut refs_detached : Bool
   priv attach_cancels : Array[() -> Unit]?
   priv mut destroyed : Bool
   priv diag_epoch : Int32
@@ -1276,6 +1333,7 @@ fn mount_static_element_host(
     listeners: collector.listeners,
     child_hosts: collector.child_hosts,
     refs: collector.refs,
+    refs_detached: false,
     attach_cancels,
     destroyed: false,
     diag_epoch,
@@ -1307,6 +1365,7 @@ fn mount_static_fragment_host(
     listeners: collector.listeners,
     child_hosts: collector.child_hosts,
     refs: collector.refs,
+    refs_detached: false,
     attach_cancels,
     destroyed: false,
     diag_epoch,
@@ -1325,9 +1384,7 @@ pub impl Host for StaticHost with fn last_node(self) {
 
 ///|
 pub impl Host for StaticHost with fn force_handle_element(self) {
-  if !self.is_fragment {
-    return false
-  }
+  let _ = self.is_fragment
   match self.child_hosts {
     Some(hosts) => {
       for h in hosts {
@@ -1338,6 +1395,27 @@ pub impl Host for StaticHost with fn force_handle_element(self) {
       false
     }
     None => false
+  }
+}
+
+///|
+pub impl Host for StaticHost with fn detach_own_refs(self) {
+  if !self.refs_detached {
+    self.refs_detached = true
+    match self.refs {
+      Some(refs) =>
+        for r in refs {
+          detach_element_ref(r)
+        }
+      None => ()
+    }
+  }
+  match self.child_hosts {
+    Some(hosts) =>
+      for h in hosts {
+        h.detach_own_refs()
+      }
+    None => ()
   }
 }
 
@@ -1373,19 +1451,534 @@ pub impl Host for StaticHost with fn destroy(self, parent_handle) {
   match self.child_hosts {
     Some(hosts) =>
       for h in hosts {
-        h.destroy(!(self.is_fragment && h.force_handle_element()))
+        h.destroy(!h.force_handle_element())
       }
     None => ()
   }
-  match self.refs {
-    Some(refs) =>
-      for r in refs {
-        detach_element_ref(r)
-      }
-    None => ()
+  if !self.refs_detached {
+    self.refs_detached = true
+    match self.refs {
+      Some(refs) =>
+        for r in refs {
+          detach_element_ref(r)
+        }
+      None => ()
+    }
   }
   if !parent_handle {
     safe_delete_range(self.first, self.placeholder)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// FunctionHost
+// ---------------------------------------------------------------------------
+
+///|
+/// Flat Host driving a reactive `() -> ViewNode` closure.
+///
+/// - Primitive text fast path (`Text` / `BoolText`): reuses the same `DomText`
+///   node in place (`same_node === true`) without rebuilding DOM nodes.
+/// - Structural path: mounts the returned subtree under `rt.untrack` +
+///   `rt.without_owner` at a `<!--computed node-->` child anchor, destroying
+///   the previous subtree on branch switches.
+/// - Initial evaluation runs inside an independent `OwnerScope` handed off to
+///   `attach_probed_autorun_plain(..., initial_eval_scope~)` when dependencies
+///   are non-empty; 0-dependency pure closures allocate zero `@delta` effects.
+/// - Captures mount-time `ContextFrame?` and replays it on every recomputation.
+/// - Propagates `force_handle_element()` from the active `inner_host`.
+pub struct FunctionHost {
+  priv rt : @delta.Runtime
+  priv root : Root
+  priv source : () -> ViewNode
+  priv placeholder : @dom.DomNode
+  priv context_env : ContextFrame?
+  priv mut text_node : @dom.DomText?
+  priv mut inner_host : &Host?
+  priv mut effect_handle : @delta.EffectHandle?
+  priv mut static_eval_scope : @delta.OwnerScope?
+  priv mut diag_binding_epoch : Int32
+  priv mut render_version : Int32
+  priv mut destroyed : Bool
+  priv diag_epoch : Int32
+}
+
+///|
+fn FunctionHost::destroy_inner_host(
+  self : FunctionHost,
+  parent_handle : Bool,
+) -> Unit {
+  match self.inner_host {
+    Some(h) => {
+      self.inner_host = None
+      h.destroy(parent_handle && !h.force_handle_element())
+    }
+    None => ()
+  }
+}
+
+///|
+fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
+  if self.destroyed {
+    return
+  }
+  self.render_version = self.render_version + 1
+  let ver = self.render_version
+  match view {
+    ViewNode::Text(s) => {
+      match self.text_node {
+        Some(t) => t.set_data(s)
+        None => {
+          self.destroy_inner_host(false)
+          if self.destroyed || self.render_version != ver {
+            return
+          }
+          match self.placeholder.as_text() {
+            Some(t) => {
+              t.set_data(s)
+              self.text_node = Some(t)
+            }
+            None => {
+              let t = @dom.create_text_node(s)
+              insert_node_before_placeholder(t.as_node(), self.placeholder)
+              self.text_node = Some(t)
+            }
+          }
+        }
+      }
+      return
+    }
+    ViewNode::BoolText(b) => {
+      let s = @dom.normalize_bool_text(b)
+      match self.text_node {
+        Some(t) => t.set_data(s)
+        None => {
+          self.destroy_inner_host(false)
+          if self.destroyed || self.render_version != ver {
+            return
+          }
+          match self.placeholder.as_text() {
+            Some(t) => {
+              t.set_data(s)
+              self.text_node = Some(t)
+            }
+            None => {
+              let t = @dom.create_text_node(s)
+              insert_node_before_placeholder(t.as_node(), self.placeholder)
+              self.text_node = Some(t)
+            }
+          }
+        }
+      }
+      return
+    }
+    _ => ()
+  }
+  // Structural subtree path.
+  match self.text_node {
+    Some(t) => {
+      if t.as_node().same_node(self.placeholder) {
+        t.set_data("")
+      } else {
+        t.as_node().remove()
+      }
+      self.text_node = None
+    }
+    None => ()
+  }
+  self.destroy_inner_host(false)
+  if self.destroyed || self.render_version != ver {
+    return
+  }
+  let child_ph = @dom.create_comment("computed node").as_node()
+  insert_node_before_placeholder(child_ph, self.placeholder)
+  let child_ctx : MountCtx = {
+    rt: self.rt,
+    root: self.root,
+    context_env: self.context_env,
+  }
+  let mounted = mount_view(child_ctx, view, child_ph)
+  if self.destroyed || self.render_version != ver {
+    mounted.destroy(false)
+    return
+  }
+  self.inner_host = Some(mounted)
+  if self.placeholder.is_connected() {
+    self.root.flush_attach_queue()
+  }
+}
+
+///|
+fn FunctionHost::recompute(self : FunctionHost) -> Unit {
+  if self.destroyed {
+    return
+  }
+  with_context_env(self.context_env, fn() {
+    let next_view = (self.source)()
+    self.rt.untrack(fn() {
+      self.rt.without_owner(fn() { self.apply_view(next_view) })
+    })
+  })
+}
+
+///|
+fn mount_function_host(
+  ctx : MountCtx,
+  source : () -> ViewNode,
+  placeholder : @dom.DomNode,
+) -> FunctionHost {
+  let diag_epoch = track_host_created(HostKind::FunctionHost)
+  let eval_scope = ctx.rt.create_detached_scope()
+  let deps : Array[@delta.SignalId] = []
+  ctx.rt.enter_dep_probe(deps)
+  let initial_view = ctx.rt.with_scope(eval_scope, fn() { source() })
+  ctx.rt.exit_dep_probe()
+  let host : FunctionHost = {
+    rt: ctx.rt,
+    root: ctx.root,
+    source,
+    placeholder,
+    context_env: ctx.context_env,
+    text_node: None,
+    inner_host: None,
+    effect_handle: None,
+    static_eval_scope: None,
+    diag_binding_epoch: 0,
+    render_version: 0,
+    destroyed: false,
+    diag_epoch,
+  }
+  if !deps.is_empty() {
+    let handle = ctx.rt.without_owner(fn() {
+      ctx.rt.attach_probed_autorun_plain(initial_eval_scope=eval_scope, deps, fn() {
+        host.recompute()
+      })
+    })
+    host.effect_handle = Some(handle)
+    host.diag_binding_epoch = track_light_binding_created()
+  } else if ctx.rt.is_scope_empty(eval_scope.id()) {
+    eval_scope.dispose()
+  } else {
+    host.static_eval_scope = Some(eval_scope)
+  }
+  ctx.rt.untrack(fn() {
+    ctx.rt.without_owner(fn() { host.apply_view(initial_view) })
+  })
+  host
+}
+
+///|
+pub impl Host for FunctionHost with fn first_node(self) {
+  match self.text_node {
+    Some(t) => t.as_node()
+    None =>
+      match self.inner_host {
+        Some(h) => h.first_node()
+        None => self.placeholder
+      }
+  }
+}
+
+///|
+pub impl Host for FunctionHost with fn last_node(self) {
+  self.placeholder
+}
+
+///|
+pub impl Host for FunctionHost with fn force_handle_element(self) {
+  match self.inner_host {
+    Some(h) => h.force_handle_element()
+    None => false
+  }
+}
+
+///|
+pub impl Host for FunctionHost with fn detach_own_refs(self) {
+  match self.inner_host {
+    Some(h) => h.detach_own_refs()
+    None => ()
+  }
+}
+
+///|
+pub impl Host for FunctionHost with fn destroy(self, parent_handle) {
+  if self.destroyed {
+    return
+  }
+  self.destroyed = true
+  track_host_destroyed(HostKind::FunctionHost, self.diag_epoch)
+  match self.effect_handle {
+    Some(h) => {
+      self.effect_handle = None
+      h.dispose()
+      track_light_binding_destroyed(self.diag_binding_epoch)
+      self.diag_binding_epoch = 0
+    }
+    None => ()
+  }
+  match self.static_eval_scope {
+    Some(sc) => {
+      self.static_eval_scope = None
+      sc.dispose()
+    }
+    None => ()
+  }
+  self.destroy_inner_host(parent_handle)
+  if !parent_handle {
+    match self.text_node {
+      Some(t) =>
+        if !t.as_node().same_node(self.placeholder) {
+          t.as_node().remove()
+        }
+      None => ()
+    }
+    self.text_node = None
+    self.placeholder.remove()
+  } else {
+    self.text_node = None
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ComponentHost
+// ---------------------------------------------------------------------------
+
+///|
+/// Flat Host executing a component function strictly once inside an independent
+/// child `@delta.OwnerScope` with lazy lifecycle/expose containers and strict
+/// destruction ordering:
+///   layout_effect cleanups -> use_effect cleanups -> on_cleanup
+///   -> detach_refs (expose_to + own element refs)
+///   -> dispose component OwnerScope
+///   -> destroy inner_host & remove DOM.
+pub struct ComponentHost {
+  priv rt : @delta.Runtime
+  priv comp_scope : @delta.OwnerScope
+  priv placeholder : @dom.DomNode
+  priv mut inner_host : &Host?
+  priv mut layout_effect_cleanups : Array[() -> Unit]?
+  priv mut effect_cleanups : Array[() -> Unit]?
+  priv mut cleanups : Array[() -> Unit]?
+  priv mut detach_refs : Array[() -> Unit]?
+  priv mut attach_cancel : (() -> Unit)?
+  priv mut destroyed : Bool
+  priv diag_epoch : Int32
+}
+
+///|
+fn ComponentHost::push_layout_cleanup(
+  self : ComponentHost,
+  cleanup : () -> Unit,
+) -> Unit {
+  match self.layout_effect_cleanups {
+    Some(arr) => arr.push(cleanup)
+    None => self.layout_effect_cleanups = Some([cleanup])
+  }
+}
+
+///|
+fn ComponentHost::push_effect_cleanup(
+  self : ComponentHost,
+  cleanup : () -> Unit,
+) -> Unit {
+  match self.effect_cleanups {
+    Some(arr) => arr.push(cleanup)
+    None => self.effect_cleanups = Some([cleanup])
+  }
+}
+
+///|
+fn mount_component_host(
+  ctx : MountCtx,
+  bp : ComponentBlueprint,
+  placeholder : @dom.DomNode,
+) -> ComponentHost {
+  let diag_epoch = track_host_created(HostKind::ComponentHost)
+  let comp_scope = ctx.rt.create_detached_scope()
+  let comp_ctx = ComponentCtx::new(ctx.rt, comp_scope)
+  // Run-Once: execute component function strictly once under untracked comp_scope.
+  let body_view = ctx.rt.untrack(fn() {
+    ctx.rt.with_scope(comp_scope, fn() { (bp.render)(comp_ctx) })
+  })
+  // Mount inner subtree at the shared placeholder outside comp_scope so child
+  // Host-owned bindings & child ComponentHosts manage their own lifetimes cleanly.
+  let inner_host = ctx.rt.without_owner(fn() {
+    mount_view(ctx, body_view, placeholder)
+  })
+  let host : ComponentHost = {
+    rt: ctx.rt,
+    comp_scope,
+    placeholder,
+    inner_host: Some(inner_host),
+    layout_effect_cleanups: None,
+    effect_cleanups: None,
+    cleanups: comp_ctx.cleanups,
+    detach_refs: comp_ctx.detach_refs,
+    attach_cancel: None,
+    destroyed: false,
+    diag_epoch,
+  }
+  // Run use_effect hooks (if any) under untracked comp_scope.
+  match comp_ctx.effects {
+    Some(effs) =>
+      ctx.rt.untrack(fn() {
+        ctx.rt.with_scope(comp_scope, fn() {
+          for eff in effs {
+            if host.destroyed {
+              break
+            }
+            match eff() {
+              Some(c) => host.push_effect_cleanup(c)
+              None => ()
+            }
+          }
+        })
+      })
+    None => ()
+  }
+  // Zero-allocation fast path: skip attach queue when neither expose_to nor use_layout_effect was used.
+  let attach_refs = comp_ctx.attach_refs
+  let layout_effects = comp_ctx.layout_effects
+  if !host.destroyed && (attach_refs is Some(_) || layout_effects is Some(_)) {
+    let run_attach_and_layout = fn() {
+      if host.destroyed {
+        return
+      }
+      host.attach_cancel = None
+      match attach_refs {
+        Some(refs) =>
+          for f in refs {
+            if host.destroyed {
+              return
+            }
+            f()
+          }
+        None => ()
+      }
+      match layout_effects {
+        Some(leffs) =>
+          host.rt.untrack(fn() {
+            host.rt.with_scope(host.comp_scope, fn() {
+              for leff in leffs {
+                if host.destroyed {
+                  break
+                }
+                match leff() {
+                  Some(c) => host.push_layout_cleanup(c)
+                  None => ()
+                }
+              }
+            })
+          })
+        None => ()
+      }
+    }
+    if placeholder.is_connected() {
+      run_attach_and_layout()
+    } else {
+      let cancel = ctx.root.defer_until_attached(
+        placeholder, run_attach_and_layout,
+      )
+      host.attach_cancel = Some(cancel)
+    }
+  }
+  host
+}
+
+///|
+pub impl Host for ComponentHost with fn first_node(self) {
+  match self.inner_host {
+    Some(h) => h.first_node()
+    None => self.placeholder
+  }
+}
+
+///|
+pub impl Host for ComponentHost with fn last_node(self) {
+  self.placeholder
+}
+
+///|
+pub impl Host for ComponentHost with fn force_handle_element(self) {
+  match self.inner_host {
+    Some(h) => h.force_handle_element()
+    None => false
+  }
+}
+
+///|
+/// Stops parent `detach_own_refs` traversal at child component boundaries so
+/// child components always run their own cleanups before their refs detach.
+pub impl Host for ComponentHost with fn detach_own_refs(_self) {
+  ()
+}
+
+///|
+pub impl Host for ComponentHost with fn destroy(self, parent_handle) {
+  if self.destroyed {
+    return
+  }
+  self.destroyed = true
+  track_host_destroyed(HostKind::ComponentHost, self.diag_epoch)
+  // 1. Cancel any pending deferred attach/layout_effect callback.
+  match self.attach_cancel {
+    Some(cancel) => {
+      self.attach_cancel = None
+      cancel()
+    }
+    None => ()
+  }
+  // 2. Run cleanups while DOM, refs, expose_to handles, and comp_scope are still alive.
+  match self.layout_effect_cleanups {
+    Some(cleanups) => {
+      self.layout_effect_cleanups = None
+      for c in cleanups {
+        c()
+      }
+    }
+    None => ()
+  }
+  match self.effect_cleanups {
+    Some(cleanups) => {
+      self.effect_cleanups = None
+      for c in cleanups {
+        c()
+      }
+    }
+    None => ()
+  }
+  match self.cleanups {
+    Some(cleanups) => {
+      self.cleanups = None
+      for c in cleanups {
+        c()
+      }
+    }
+    None => ()
+  }
+  // 3. Detach component expose_to refs and own direct element refs BEFORE disposing comp_scope.
+  match self.detach_refs {
+    Some(refs) => {
+      self.detach_refs = None
+      for f in refs {
+        f()
+      }
+    }
+    None => ()
+  }
+  match self.inner_host {
+    Some(h) => h.detach_own_refs()
+    None => ()
+  }
+  // 4. Dispose component OwnerScope.
+  self.comp_scope.dispose()
+  // 5. Destroy inner_host (destroys child components, bindings, listeners, and removes DOM).
+  match self.inner_host {
+    Some(h) => {
+      self.inner_host = None
+      h.destroy(parent_handle && !h.force_handle_element())
+    }
+    None => if !parent_handle { self.placeholder.remove() }
   }
 }
 
@@ -1412,5 +2005,24 @@ fn mount_view(
       mount_static_array_host(ctx, items, placeholder) as &Host
     ViewNode::AtomText(source) =>
       mount_atom_host(ctx, source, placeholder, None) as &Host
+    ViewNode::Dynamic(render) =>
+      mount_function_host(ctx, render, placeholder) as &Host
+    ViewNode::Component(comp_bp) =>
+      mount_component_host(ctx, comp_bp, placeholder) as &Host
+    ViewNode::ContextProvider(cp_bp) => {
+      let frame : ContextFrame = {
+        push: cp_bp.push,
+        pop: cp_bp.pop,
+        parent: ctx.context_env,
+      }
+      let child_ctx : MountCtx = {
+        rt: ctx.rt,
+        root: ctx.root,
+        context_env: Some(frame),
+      }
+      (cp_bp.push)()
+      defer (cp_bp.pop)()
+      mount_view(child_ctx, cp_bp.child, placeholder)
+    }
   }
 }

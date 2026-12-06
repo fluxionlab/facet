@@ -18,6 +18,17 @@ fn collect_blueprint_tags(node : @core.ViewNode, out : Array[String]) -> Unit {
     @core.ViewNode::BoolText(b) =>
       out.push("#bool:" + @dom.normalize_bool_text(b))
     @core.ViewNode::AtomText(src) => out.push("#atom:" + src.peek_text())
+    @core.ViewNode::Dynamic(render) => {
+      out.push("#dynamic")
+      collect_blueprint_tags(render(), out)
+    }
+    @core.ViewNode::Component(bp) => out.push("#component:" + bp.name)
+    @core.ViewNode::ContextProvider(cp) => {
+      out.push("#context")
+      (cp.push)()
+      defer (cp.pop)()
+      collect_blueprint_tags(cp.child, out)
+    }
   }
 }
 
@@ -256,4 +267,131 @@ test "diagnostics disabled by default and epoch-safe on reset" {
   assert_eq(snap.total_active_light_bindings, 0)
   assert_true(snap.is_clean())
   @core.disable_retained_diagnostics()
+}
+
+///|
+priv struct SampleCounterHandle {
+  label : String
+  get_count : () -> Int32
+}
+
+///|
+test "Context[T] tri-backend stack semantics: default, nesting, sibling isolation, blueprint push/pop" {
+  let theme : @core.Context[String] = @core.create_context("light")
+  let level : @core.Context[Int32] = @core.create_context(0)
+
+  assert_eq(theme.default_value(), "light")
+  assert_eq(theme.get(), "light")
+  assert_eq(@core.use_context(level), 0)
+  assert_eq(theme.stack_depth(), 0)
+  assert_eq(level.stack_depth(), 0)
+
+  let observed : Array[String] = []
+  theme.with_value("dark", () => {
+    observed.push("outer:" + theme.get() + ":" + level.get().to_string())
+    assert_eq(theme.stack_depth(), 1)
+    level.with_value(2, () => {
+      observed.push("mid:" + theme.get() + ":" + level.get().to_string())
+      theme.with_value("neon", () => {
+        observed.push("inner:" + theme.get() + ":" + level.get().to_string())
+        assert_eq(theme.stack_depth(), 2)
+      })
+      observed.push(
+        "after_inner:" + theme.get() + ":" + level.get().to_string(),
+      )
+      assert_eq(theme.stack_depth(), 1)
+    })
+    observed.push("sibling:" + theme.get() + ":" + level.get().to_string())
+    assert_eq(level.stack_depth(), 0)
+  })
+  assert_eq(theme.stack_depth(), 0)
+  assert_eq(level.stack_depth(), 0)
+  assert_eq(theme.get(), "light")
+  assert_eq(observed, [
+    "outer:dark:0", "mid:dark:2", "inner:neon:2", "after_inner:dark:2", "sibling:dark:0",
+  ])
+
+  // Verify host-decoupled blueprint traversal of ContextProvider + Dynamic + Component without DOM.
+  let bp = theme.provide(
+    "ocean",
+    @core.div()
+    ..dynamic(fn() { @core.text("theme=" + theme.get()) })
+    ..child(
+      @core.component(name="Badge", fn(ctx) {
+        @core.view(@core.span()..text(ctx.use_context(theme)))
+      }),
+    )
+    .to_view(),
+  )
+  let tags : Array[String] = []
+  collect_blueprint_tags(bp, tags)
+  assert_eq(tags, [
+    "#context", "div", "#dynamic", "#text:theme=ocean", "#component:Badge",
+  ])
+  assert_eq(theme.stack_depth(), 0)
+}
+
+///|
+test "ComponentCtx lazy allocation and strongly-typed expose_to / expose_to_rx without DOM" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_detached_scope()
+  let empty_ctx = @core.ComponentCtx::new(rt, scope)
+  assert_eq(empty_ctx.has_allocated_hooks(), false)
+  // Optional expose_to_opt(None, ...) must NOT allocate any hook arrays.
+  let no_ref : @core.Ref[SampleCounterHandle]? = None
+  let no_rx : @core.RxRef[SampleCounterHandle]? = None
+  empty_ctx.expose_to_opt(no_ref, { label: "none", get_count: fn() { 0 }, })
+  empty_ctx.expose_to_rx_opt(no_rx, { label: "none", get_count: fn() { 0 }, })
+  assert_eq(empty_ctx.has_allocated_hooks(), false)
+
+  // Using expose_to / expose_to_rx / hooks allocates lazily.
+  let href : @core.Ref[SampleCounterHandle] = @core.create_ref()
+  let rx_href : @core.RxRef[SampleCounterHandle] = rt.with_scope(scope, fn() {
+    @core.create_rx_ref(rt)
+  })
+  let mut captured_handle : SampleCounterHandle? = None
+  let comp_view = @core.component(name="TypedComp", fn(ctx) {
+    let count = @delta.atom(ctx.runtime(), 7)
+    let handle : SampleCounterHandle = {
+      label: "ok",
+      get_count: fn() { count.peek() },
+    }
+    captured_handle = Some(handle)
+    ctx.expose_to(href, handle)
+    ctx.expose_to_rx(rx_href, handle)
+    ctx.on_cleanup(fn() { () })
+    @core.view(@core.span()..rx_text_int(count))
+  })
+  match comp_view {
+    @core.ViewNode::Component(bp) => {
+      assert_eq(bp.name, "TypedComp")
+      let c2 = @core.ComponentCtx::new(rt, scope)
+      let inner = rt.with_scope(scope, fn() { (bp.render)(c2) })
+      assert_eq(c2.has_allocated_hooks(), true)
+      let h = captured_handle.unwrap()
+      assert_eq(h.label, "ok")
+      assert_eq((h.get_count)(), 7)
+      let tags : Array[String] = []
+      collect_blueprint_tags(inner, tags)
+      assert_eq(tags, ["span", "#atom:7"])
+    }
+    _ => abort("expected ViewNode::Component")
+  }
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "show helper constructs host-decoupled ViewNode::Dynamic" {
+  let flag = Ref(true)
+  let node = @core.show(fn() { flag.val }, fn() { @core.text("yes") }, fallback=fn() {
+    @core.text("no")
+  })
+  let tags1 : Array[String] = []
+  collect_blueprint_tags(node, tags1)
+  assert_eq(tags1, ["#dynamic", "#text:yes"])
+  flag.val = false
+  let tags2 : Array[String] = []
+  collect_blueprint_tags(node, tags2)
+  assert_eq(tags2, ["#dynamic", "#text:no"])
 }
