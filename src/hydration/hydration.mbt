@@ -57,17 +57,10 @@ pub fn HydrateOptions::new(
 }
 
 ///|
-priv enum CursorTextMode {
-  Normal
-  Rcdata
-  Rawtext
-}
-
-///|
 priv struct CursorFrame {
   parent : @dom.DomNode
   mut next_node : @dom.DomNode?
-  text_mode : CursorTextMode
+  text_mode : @core.ElementTextMode
 }
 
 ///|
@@ -88,7 +81,7 @@ fn CursorHydrateAdapter::new(
   let root_frame : CursorFrame = {
     parent,
     next_node: parent.first_child(),
-    text_mode: CursorTextMode::Normal,
+    text_mode: @core.ElementTextMode::Normal,
   }
   { root, container, options, frames: [root_frame], }
 }
@@ -180,24 +173,6 @@ fn element_matches_tag(
   } else {
     !el.is_svg() &&
     @core.ascii_lower_tag(el.tag_name()) == @core.ascii_lower_tag(tag)
-  }
-}
-
-///|
-fn cursor_text_mode_for_element(tag : String, is_svg : Bool) -> CursorTextMode {
-  if is_svg {
-    return CursorTextMode::Normal
-  }
-  match @core.ascii_lower_tag(tag) {
-    "textarea" | "title" => CursorTextMode::Rcdata
-    "style"
-    | "script"
-    | "xmp"
-    | "iframe"
-    | "noembed"
-    | "noframes"
-    | "noscript" => CursorTextMode::Rawtext
-    _ => CursorTextMode::Normal
   }
 }
 
@@ -650,7 +625,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn enter_element(
   is_svg,
 ) {
   let parent = el.as_node()
-  let text_mode = cursor_text_mode_for_element(tag, is_svg)
+  let text_mode = @core.element_text_mode(tag, is_svg)
   self.frames.push({ parent, next_node: parent.first_child(), text_mode, })
 }
 
@@ -669,13 +644,13 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn enter_table_tbody(
             self.frames.push({
               parent: table_node,
               next_node: first.next_sibling(),
-              text_mode: CursorTextMode::Normal,
+              text_mode: @core.ElementTextMode::Normal,
             })
             let tbody_node = child_el.as_node()
             self.frames.push({
               parent: tbody_node,
               next_node: tbody_node.first_child(),
-              text_mode: CursorTextMode::Normal,
+              text_mode: @core.ElementTextMode::Normal,
             })
             true
           } else {

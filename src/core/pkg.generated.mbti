@@ -64,6 +64,8 @@ pub fn dynamic(() -> ViewNode) -> ViewNode
 
 pub fn el(String) -> ElementBuilder
 
+pub fn element_text_mode(String, Bool) -> ElementTextMode
+
 pub fn em() -> ElementBuilder
 
 pub fn emit_ssr_style(StyleSheetEntry) -> Unit
@@ -442,6 +444,13 @@ pub(all) enum ElementChildrenMode {
 pub(all) enum ElementRefBinding {
   Plain(Ref[@dom.DomElement])
   Reactive(RxRef[@dom.DomElement])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ElementTextMode {
+  Normal
+  Rcdata
+  Rawtext
 }
 
 pub struct EmptyHost {

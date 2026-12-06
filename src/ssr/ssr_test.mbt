@@ -585,3 +585,1077 @@ test "SSR DEF-02 & DEF-03: dangerouslySetInnerHTML, textarea attr(value), attr(s
   scope.dispose()
   assert_true(rt.diagnostics().is_clean())
 }
+
+///|
+test "SSR M-02 matrix: all 13 ViewNode variants in element-child vs host-slot positions" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let theme : @core.Context[String] = @core.create_context("base")
+
+  // 1. Non-BMP emoji + special char escaping across tri-backend
+  let emoji_res = @ssr.render_to_string(
+    rt,
+    @core.div()
+    ..attr("title", "🚀 \"a\" & <b >")
+    ..text("🎉 1 < 2 & 3 > 0 🌊")
+    .to_view(),
+  )
+  assert_eq(
+    emoji_res.html,
+    "<div title=\"🚀 &quot;a&quot; &amp; &lt;b &gt;\"><!--facet:t-->🎉 1 &lt; 2 &amp; 3 &gt; 0 🌊<!--facet:/t--></div><!--root-->",
+  )
+
+  // 2. Host-slot positions for Empty, Text, BoolText, Fragment (with nested Fragment/Empty/AtomText/Dynamic/Portal), StaticArray, Reusable
+  assert_eq(
+    @ssr.render_to_string(rt, @core.empty()).html,
+    "<!--empty--><!--root-->",
+  )
+  assert_eq(
+    @ssr.render_to_string(rt, @core.text("solo")).html,
+    "<!--facet:t-->solo<!--facet:/t--><!--root-->",
+  )
+  assert_eq(
+    @ssr.render_to_string(rt, @core.text("")).html,
+    "<!--facet:0--><!--root-->",
+  )
+  assert_eq(
+    @ssr.render_to_string(rt, @core.bool_text(true)).html,
+    "<!--facet:0--><!--root-->",
+  )
+
+  let mut frag_host_html = ""
+  let mut frag_el_html = ""
+  let mut arr_el_html = ""
+  let mut arr_host_html = ""
+  let mut atom_el_html = ""
+  let mut atom_host_html = ""
+  let mut dyn_el_html = ""
+  let mut dyn_host_html = ""
+  let mut comp_el_html = ""
+  let mut reuse_el_html = ""
+  let mut reuse_host_html = ""
+  let mut reuse_destroyed_html = ""
+
+  scope.with_scope(() => {
+    let a_str = @delta.atom(rt, "s")
+    let a_opt_some : @delta.Atom[String?] = @delta.atom(rt, Some("os"))
+    let a_opt_none : @delta.Atom[String?] = @delta.atom(rt, None)
+    let base_n = @delta.atom(rt, 1)
+    let c_str = @delta.computed(rt, fn() { "c" + base_n.get().to_string() })
+    let c_opt : @delta.Computed[String?] = @delta.computed(rt, fn() {
+      if base_n.get() > 1 {
+        Some("co")
+      } else {
+        None
+      }
+    })
+    let a_int = @delta.atom(rt, 42)
+    let c_int = @delta.computed(rt, fn() { base_n.get() * 10 })
+    let a_bool = @delta.atom(rt, true)
+    let c_bool = @delta.computed(rt, fn() { base_n.get() > 0 })
+    // Mutate base_n so all computeds are dirty before SSR.
+    base_n.set(3)
+
+    // Fragment at host slot: emits <!--fragment start-->, and non-element children emit <!--unhandledChild-->
+    let frag_host_res = @ssr.render_to_string(
+      rt,
+      @core.fragment([
+        @core.text("a"),
+        @core.fragment([@core.empty(), @core.atom_text(a_str)]),
+        @core.dynamic(fn() { @core.text("dt") }),
+        @core.dynamic(fn() { @core.span()..text("ds").to_view() }),
+        @core.portal_to_id("fp-1", @core.text("in-p")),
+      ]),
+    )
+    frag_host_html = frag_host_res.html
+    assert_eq(
+      frag_host_res.portals.get("fp-1").unwrap().html,
+      "<!--facet:t-->in-p<!--facet:/t--><!--root-->",
+    )
+
+    // Fragment inside Element: flattened with zero <!--fragment start-->
+    frag_el_html = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..child(
+          @core.fragment([
+            @core.text("x"),
+            @core.fragment([@core.span()..text("y").to_view()]),
+            @core.empty(),
+          ]),
+        )
+        .to_view(),
+      ).html
+
+    // StaticArray inside Element vs at Host Slot
+    arr_el_html = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..child(
+          @core.static_array([
+            @core.text("t"),
+            @core.bool_text(false),
+            @core.span()..text("el").to_view(),
+            @core.empty(),
+          ]),
+        )
+        ..child(@core.static_array([]))
+        .to_view(),
+      ).html
+    arr_host_html = @ssr.render_to_string(
+        rt,
+        @core.static_array([
+          @core.text("h"),
+          @core.component(name="ArrComp", fn(_) { @core.text("ac") }),
+        ]),
+      ).html
+
+    // All 10 AtomTextSource variants inside Element and at Host Slot
+    atom_el_html = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..child(@core.atom_text(a_str))
+        ..child(@core.atom_text_opt(a_opt_some))
+        ..child(@core.atom_text_opt(a_opt_none))
+        ..child(@core.computed_text(c_str))
+        ..child(@core.computed_text_opt(c_opt))
+        ..child(@core.atom_int_text(a_int))
+        ..child(@core.computed_int_text(c_int))
+        ..child(@core.atom_bool_text(a_bool))
+        ..child(@core.computed_bool_text(c_bool))
+        ..child(@core.fn_text(fn() { "fs" }))
+        ..child(@core.fn_text_opt(fn() { None }))
+        .to_view(),
+      ).html
+    atom_host_html = @ssr.render_to_string(rt, @core.computed_text(c_str)).html
+
+    // Dynamic (FunctionHost) element-child text/bool/struct vs host-slot text/struct + show()
+    dyn_el_html = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..child(@core.dynamic(fn() { @core.text("fast") }))
+        ..child(@core.dynamic(fn() { @core.text("") }))
+        ..child(@core.dynamic(fn() { @core.bool_text(true) }))
+        ..child(@core.dynamic(fn() { @core.span()..text("box").to_view() }))
+        ..child(@core.show(fn() { false }, fn() { @core.text("no") }))
+        .to_view(),
+      ).html
+    let dyn_host_text = @ssr.render_to_string(
+        rt,
+        @core.dynamic(fn() { @core.text("root-t") }),
+      ).html
+    let dyn_host_struct = @ssr.render_to_string(
+        rt,
+        @core.dynamic(fn() { @core.span()..text("root-s").to_view() }),
+      ).html
+    dyn_host_html = dyn_host_text + "|" + dyn_host_struct
+
+    // Component inside Element vs Host Slot (with Context)
+    comp_el_html = @ssr.render_to_string(
+        rt,
+        theme.provide(
+          "pro",
+          @core.div()
+          ..child(
+            @core.component(name="ChildComp", fn(ctx) {
+              @core.span()..text(ctx.use_context(theme)).to_view()
+            }),
+          )
+          .to_view(),
+        ),
+      ).html
+
+    // Reusable alive (inside Element & Host Slot) & destroyed; SSR never mutates handle.is_mounted()
+    let handle = @core.create_reusable(@core.span()..text("keep").to_view())
+    reuse_el_html = @ssr.render_to_string(
+        rt,
+        @core.div()..child(handle.view()).to_view(),
+      ).html
+    reuse_host_html = @ssr.render_to_string(rt, handle.view()).html
+    assert_eq(handle.is_mounted(), false)
+    assert_eq(handle.is_destroyed(), false)
+    handle.destroy()
+    reuse_destroyed_html = @ssr.render_to_string(
+        rt,
+        @core.div()..child(handle.view()).to_view(),
+      ).html +
+      "|" +
+      @ssr.render_to_string(rt, handle.view()).html
+  })
+
+  assert_eq(
+    frag_host_html, "<!--fragment start--><!--facet:t-->a<!--facet:/t--><!--empty--><!--unhandledChild--><!--facet:t-->s<!--facet:/t--><!--unhandledChild--><!--facet:t-->dt<!--facet:/t--><!--unhandledChild--><span><!--facet:t-->ds<!--facet:/t--></span><!--computed node--><!--unhandledChild--><!--empty--><!--unhandledChild--><!--root-->",
+  )
+  assert_eq(
+    frag_el_html, "<div><!--facet:t-->x<!--facet:/t--><span><!--facet:t-->y<!--facet:/t--></span><!--empty--></div><!--root-->",
+  )
+  assert_eq(
+    arr_el_html, "<div><!--facet:t-->t<!--facet:/t--><!--facet:0--><span><!--facet:t-->el<!--facet:/t--></span><!--array item--><!--empty--><!--array item--><!--unhandledChild--><!--unhandledChild--></div><!--root-->",
+  )
+  assert_eq(
+    arr_host_html, "<!--facet:t-->h<!--facet:/t--><!--facet:t-->ac<!--facet:/t--><!--array item--><!--root-->",
+  )
+  assert_eq(
+    atom_el_html, "<div><!--facet:t-->s<!--facet:/t--><!--facet:t-->os<!--facet:/t--><!--facet:0--><!--facet:t-->c3<!--facet:/t--><!--facet:t-->co<!--facet:/t--><!--facet:t-->42<!--facet:/t--><!--facet:t-->30<!--facet:/t--><!--facet:0--><!--facet:0--><!--facet:t-->fs<!--facet:/t--><!--facet:0--></div><!--root-->",
+  )
+  assert_eq(atom_host_html, "<!--facet:t-->c3<!--facet:/t--><!--root-->")
+  assert_eq(
+    dyn_el_html, "<div><!--facet:t-->fast<!--facet:/t--><!--facet:0--><!--facet:0--><span><!--facet:t-->box<!--facet:/t--></span><!--computed node--><!--facet:0--><!--empty--><!--computed node--><!--facet:0--></div><!--root-->",
+  )
+  assert_eq(
+    dyn_host_html, "<!--facet:t-->root-t<!--facet:/t--><!--root-->|<span><!--facet:t-->root-s<!--facet:/t--></span><!--computed node--><!--root-->",
+  )
+  assert_eq(
+    comp_el_html, "<div><span><!--facet:t-->pro<!--facet:/t--></span><!--unhandledChild--></div><!--root-->",
+  )
+  assert_eq(
+    reuse_el_html, "<div><span><!--facet:t-->keep<!--facet:/t--></span><!--reusable--><!--unhandledChild--></div><!--root-->",
+  )
+  assert_eq(
+    reuse_host_html, "<span><!--facet:t-->keep<!--facet:/t--></span><!--reusable--><!--root-->",
+  )
+  assert_eq(
+    reuse_destroyed_html, "<div><!--empty--><!--unhandledChild--></div><!--root-->|<!--empty--><!--root-->",
+  )
+
+  assert_eq(theme.stack_depth(), 0)
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "SSR M-02 matrix: controlled <input>, <textarea> (value vs RCDATA children), and <title> RCDATA" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let ctx_title : @core.Context[String] = @core.create_context("Site")
+  let mut input_html = ""
+  let mut textarea_html = ""
+  let mut title_html = ""
+
+  scope.with_scope(() => {
+    let text_v = @delta.atom(rt, "init")
+    let text_c = @delta.computed(rt, fn() { text_v.get() + " <\"&>" })
+    text_v.set("hi")
+    let opt_none : @delta.Atom[String?] = @delta.atom(rt, None)
+    let chk = @delta.atom(rt, false)
+    let chk_c = @delta.computed(rt, fn() { !chk.get() })
+    chk.set(true)
+    let rng = @delta.atom(rt, "75")
+
+    input_html = @ssr.render_to_string(
+        rt,
+        @core.form()
+        ..child_el(@core.input()..input_type("text")..rx_value_computed(text_c))
+        ..child_el(@core.input()..input_type("text")..rx_value_opt(opt_none))
+        ..child_el(
+          @core.input()
+          ..input_type("text")
+          ..rx_value_fn(fn() { Some("fn-val") }),
+        )
+        ..child_el(@core.input()..input_type("checkbox")..rx_checked(chk))
+        ..child_el(
+          @core.input()..input_type("checkbox")..rx_checked_computed(chk_c),
+        )
+        ..child_el(
+          @core.input()..input_type("checkbox")..rx_checked_fn(fn() { true }),
+        )
+        ..child_el(
+          @core.input()
+          ..input_type("radio")
+          ..attr("name", "grp")
+          ..value("r1")
+          ..checked(true),
+        )
+        ..child_el(
+          @core.input()
+          ..input_type("range")
+          ..attr("min", "0")
+          ..attr("max", "100")
+          ..attr("step", "5")
+          ..rx_value(rng),
+        )
+        .to_view(),
+      ).html
+
+    // <textarea>: controlled value variants vs explicit RCDATA children (no <!--facet:*--> / <!--empty-->)
+    let ta_v = @delta.atom(rt, "line1 <tag> & line2")
+    let ta_c = @delta.computed(rt, fn() { ta_v.get() + "!" })
+    ta_v.set("A&B</textarea>")
+    textarea_html = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..child_el(@core.textarea()..rx_value_computed(ta_c))
+        ..child_el(@core.textarea()..value_opt(None))
+        ..child_el(@core.textarea()..rx_value_fn(fn() { Some("a<b") }))
+        ..child_el(
+          @core.textarea()
+          ..text("raw ")
+          ..child(@core.atom_text(ta_v))
+          ..child(@core.bool_text(false))
+          ..child(@core.empty())
+          ..child(
+            @core.fragment([@core.dynamic(fn() { @core.text(" & <end>") })]),
+          ),
+        )
+        .to_view(),
+      ).html
+
+    // <title>: RCDATA escaping, zero boundary comments, Context propagation
+    title_html = @ssr.render_to_string(
+        rt,
+        ctx_title.provide(
+          "Docs & <API>",
+          @core.html_el("title")
+          ..child(
+            @core.component(name="TitlePart", fn(ctx) {
+              @core.text(ctx.use_context(ctx_title))
+            }),
+          )
+          ..child(@core.empty())
+          ..child(@core.dynamic(fn() { @core.text(" | v1") }))
+          .to_view(),
+        ),
+      ).html
+  })
+
+  assert_eq(
+    input_html, "<form><input type=\"text\" value=\"hi &lt;&quot;&amp;&gt;\"><input type=\"text\"><input type=\"text\" value=\"fn-val\"><input type=\"checkbox\" checked=\"true\"><input type=\"checkbox\"><input type=\"checkbox\" checked=\"true\"><input type=\"radio\" name=\"grp\" value=\"r1\" checked=\"true\"><input type=\"range\" min=\"0\" max=\"100\" step=\"5\" value=\"75\"></form><!--root-->",
+  )
+  assert_eq(
+    textarea_html, "<div><textarea>A&amp;B&lt;/textarea&gt;!</textarea><textarea></textarea><textarea>a&lt;b</textarea><textarea>raw A&amp;B&lt;/textarea&gt; &amp; &lt;end&gt;</textarea></div><!--root-->",
+  )
+  assert_eq(title_html, "<title>Docs &amp; &lt;API&gt; | v1</title><!--root-->")
+  assert_eq(ctx_title.stack_depth(), 0)
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "SSR M-02 matrix: controlled <select> single/multiple, SelectContext penetration, <option> text fallback, nested <select> reset" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let label_ctx : @core.Context[String] = @core.create_context("Default")
+  let comp_opt_renders = Ref(0)
+  let mut single_html = ""
+  let mut multi_html = ""
+  let mut nested_html = ""
+  let mut uncontrolled_html = ""
+
+  scope.with_scope(() => {
+    // 1. Single controlled <select> with dirty Computed, penetrating <optgroup>, Fragment,
+    // StaticArray, RxList, Component, Dynamic, ContextProvider, Reusable, and <option> implicit text fallback
+    let picked = @delta.atom(rt, "init")
+    let picked_c = @delta.computed(rt, fn() { picked.get() })
+    picked.set("A & B")
+    let dyn_opts = @delta.rx_list(rt, ["rx1", "A & B"])
+    let reusable_opt = @core.create_reusable(
+      @core.option()..text("Reused").to_view(),
+    )
+
+    let single_view = label_ctx.provide(
+      "A & B",
+      @core.select()
+      ..rx_value_computed(picked_c)
+      ..child_el(
+        // Explicit value="other" with selected(true) must have selected removed by SelectContext
+        @core.option()..value("other")..selected(true)..text("A & B"),
+      )
+      ..child_el(
+        // Explicit value="" must NOT fall back to text content
+        @core.option()..value("")..text("A & B"),
+      )
+      ..child_el(
+        // Implicit text fallback from Component (must obey Run-Once: render count == 1)
+        @core.option()..child(
+          @core.component(name="OptLabelComp", fn(ctx) {
+            comp_opt_renders.val = comp_opt_renders.val + 1
+            @core.text(ctx.use_context(label_ctx))
+          }),
+        ),
+      )
+      ..child_el(
+        @core.html_el("optgroup")
+        ..attr("label", "Group")
+        ..child(
+          @core.fragment([
+            @core.option()..value("g1")..text("G1").to_view(),
+            @core.static_array([
+              @core.option()..value("A & B")..text("Match Static").to_view(),
+            ]),
+          ]),
+        )
+        ..rx_list(dyn_opts, fn(item) {
+          @core.option()..value(item)..text(item).to_view()
+        })
+        ..child(
+          @core.dynamic(fn() {
+            @core.option()
+            ..value_opt(None)
+            ..child(@core.fragment([@core.text("A & "), @core.text("B")]))
+            .to_view()
+          }),
+        )
+        ..child(reusable_opt.view()),
+      )
+      .to_view(),
+    )
+    single_html = @ssr.render_to_string(rt, single_view).html
+    assert_eq(comp_opt_renders.val, 1)
+
+    // 2. Multiple controlled <select> via rx_select_values and rx_select_values_fn
+    let multi_vals = @delta.atom(rt, ["apple", "Cherry"])
+    let multi_view = @core.select()
+      ..multiple(true)
+      ..rx_select_values(multi_vals)
+      ..child_el(@core.option()..value("apple")..text("Apple"))
+      ..child_el(
+        @core.option()..value("banana")..selected(true)..text("Banana"),
+      )
+      ..child_el(@core.option()..text("Cherry"))
+      .to_view()
+    multi_html = @ssr.render_to_string(rt, multi_view).html
+
+    // 3. Nested <select> resets outer SelectContext (both uncontrolled inner & controlled inner);
+    // Portal inside <select> also resets SelectContext to None.
+    let nested_res = @ssr.render_to_string(
+      rt,
+      @core.select()
+      ..attr("value", "outer")
+      ..child_el(@core.option()..value("outer")..text("O"))
+      ..child_el(
+        @core.select()
+        ..child_el(@core.option()..value("outer")..text("InnerUncontrolled"))
+        ..child_el(@core.option()..value("keep")..selected(true)..text("Keep")),
+      )
+      ..child_el(
+        @core.select()
+        ..rx_select_values_fn(fn() { ["inner"] })
+        ..child_el(@core.option()..value("outer")..text("NotOuter"))
+        ..child_el(@core.option()..value("inner")..text("InnerMatch")),
+      )
+      ..child(
+        @core.portal_to_id(
+          "sel-portal",
+          @core.option()..value("outer")..text("InPortal").to_view(),
+        ),
+      )
+      .to_view(),
+    )
+    nested_html = nested_res.html
+    assert_eq(
+      nested_res.portals.get("sel-portal").unwrap().html,
+      "<option value=\"outer\"><!--facet:t-->InPortal<!--facet:/t--></option><!--root-->",
+    )
+
+    // 4. Uncontrolled <select> preserves explicit <option selected>
+    uncontrolled_html = @ssr.render_to_string(
+        rt,
+        @core.select()
+        ..child_el(@core.option()..value("x")..selected(true)..text("X"))
+        ..child_el(@core.option()..value("y")..selected(false)..text("Y"))
+        .to_view(),
+      ).html
+  })
+
+  // Assert <select> never emits value="..." attribute and matching options get selected="true"
+  assert_true(!single_html.contains("<select value="))
+  assert_true(
+    single_html.contains(
+      "<option value=\"other\"><!--facet:t-->A &amp; B<!--facet:/t--></option>",
+    ),
+  )
+  assert_true(
+    single_html.contains(
+      "<option value=\"\"><!--facet:t-->A &amp; B<!--facet:/t--></option>",
+    ),
+  )
+  assert_true(
+    single_html.contains(
+      "<option selected=\"true\"><!--facet:t-->A &amp; B<!--facet:/t--><!--unhandledChild--></option>",
+    ),
+  )
+  assert_true(
+    single_html.contains(
+      "<option value=\"A &amp; B\" selected=\"true\"><!--facet:t-->Match Static<!--facet:/t--></option><!--array item--><!--unhandledChild-->",
+    ),
+  )
+  assert_true(
+    single_html.contains(
+      "<option value=\"rx1\"><!--facet:t-->rx1<!--facet:/t--></option><option value=\"A &amp; B\" selected=\"true\"><!--facet:t-->A &amp; B<!--facet:/t--></option><!--rx list-->",
+    ),
+  )
+  assert_true(
+    single_html.contains(
+      "<option selected=\"true\"><!--facet:t-->A &amp; <!--facet:/t--><!--facet:t-->B<!--facet:/t--></option><!--computed node--><!--facet:0-->",
+    ),
+  )
+  assert_true(
+    single_html.contains(
+      "<option><!--facet:t-->Reused<!--facet:/t--></option><!--reusable--><!--unhandledChild-->",
+    ),
+  )
+
+  assert_eq(
+    multi_html, "<select multiple=\"true\"><option value=\"apple\" selected=\"true\"><!--facet:t-->Apple<!--facet:/t--></option><option value=\"banana\"><!--facet:t-->Banana<!--facet:/t--></option><option selected=\"true\"><!--facet:t-->Cherry<!--facet:/t--></option></select><!--root-->",
+  )
+
+  assert_true(
+    nested_html.contains(
+      "<option value=\"outer\" selected=\"true\"><!--facet:t-->O<!--facet:/t--></option>",
+    ),
+  )
+  assert_true(
+    nested_html.contains(
+      "<select><option value=\"outer\"><!--facet:t-->InnerUncontrolled<!--facet:/t--></option><option value=\"keep\" selected=\"true\"><!--facet:t-->Keep<!--facet:/t--></option></select>",
+    ),
+  )
+  assert_true(
+    nested_html.contains(
+      "<select><option value=\"outer\"><!--facet:t-->NotOuter<!--facet:/t--></option><option value=\"inner\" selected=\"true\"><!--facet:t-->InnerMatch<!--facet:/t--></option></select>",
+    ),
+  )
+
+  assert_eq(
+    uncontrolled_html, "<select><option value=\"x\" selected=\"true\"><!--facet:t-->X<!--facet:/t--></option><option value=\"y\"><!--facet:t-->Y<!--facet:/t--></option></select><!--root-->",
+  )
+
+  assert_eq(label_ctx.stack_depth(), 0)
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "SSR M-02 matrix: RAWTEXT all 7 tags, split-child & dangerouslySetInnerHTML terminators, UnsupportedRawTextChild, SVG exemption" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let ctx_raw : @core.Context[String] = @core.create_context("ok")
+  let raw_tags = [
+    "style", "script", "xmp", "iframe", "noembed", "noframes", "noscript",
+  ]
+
+  // 1. All 7 RAWTEXT tags: unescaped < > & ", zero <!--facet:*-->, safe non-terminating closing tag prefix
+  for tag in raw_tags {
+    let payload = "a < b && c > d \"q\" </" + tag + "extra>"
+    let res = @ssr.render_to_string(
+      rt,
+      @core.html_el(tag)
+      ..text(payload)
+      ..child(@core.bool_text(true))
+      ..child(@core.empty())
+      .to_view(),
+    )
+    assert_eq(res.html, "<" + tag + ">" + payload + "</" + tag + "><!--root-->")
+  }
+
+  // 2. All 7 RAWTEXT tags reject mixed-case </TAG followed by >, /, space, \t, \n, \r, \f, or EOF
+  let suffixes = [">", "/", " ", "\t", "\n", "\r", "\f", ""]
+  for tag in raw_tags {
+    for suf in suffixes {
+      let caught = Ref(false)
+      let bad_view = @core.html_el(tag)
+        ..text("prefix </" + tag.to_upper() + suf)
+        .to_view()
+      ignore(
+        @ssr.render_to_string(rt, bad_view) catch {
+          @ssr.SsrError::RawTextTerminator(tag=err_tag, payload_preview=_) => {
+            assert_eq(err_tag, tag)
+            caught.val = true
+            { html: "", styles: "", portals: Map([]), }
+          }
+          _ => abort("expected RawTextTerminator for " + tag)
+        },
+      )
+      assert_eq(caught.val, true)
+    }
+  }
+
+  // 3. Split-child RAWTEXT terminator bypass must be caught across Text / AtomText / Fragment / Dynamic / ContextProvider
+  scope.with_scope(() => {
+    let part2 = @delta.atom(rt, "IPT>")
+    let split_caught = Ref(false)
+    let split_view = ctx_raw.provide(
+      "</SCR",
+      @core.html_el("script")
+      ..child(
+        @core.fragment([
+          @core.dynamic(fn() { @core.text(ctx_raw.get()) }),
+          @core.atom_text(part2),
+        ]),
+      )
+      .to_view(),
+    )
+    ignore(
+      @ssr.render_to_string(rt, split_view) catch {
+        @ssr.SsrError::RawTextTerminator(tag=err_tag, payload_preview=_) => {
+          assert_eq(err_tag, "script")
+          split_caught.val = true
+          { html: "", styles: "", portals: Map([]), }
+        }
+        _ => abort("expected split-child RawTextTerminator")
+      },
+    )
+    assert_eq(split_caught.val, true)
+    assert_eq(ctx_raw.stack_depth(), 0)
+  })
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+
+  // 4. dangerouslySetInnerHTML on RAWTEXT (<style> / <script>) also guarded against terminators
+  let inner_raw_caught = Ref(false)
+  ignore(
+    @ssr.render_to_string(
+      rt,
+      @core.html_el("style")
+      ..attr("dangerouslySetInnerHTML", ".x{content:'</Style>'}")
+      .to_view(),
+    ) catch {
+      @ssr.SsrError::RawTextTerminator(tag=err_tag, payload_preview=_) => {
+        assert_eq(err_tag, "style")
+        inner_raw_caught.val = true
+        { html: "", styles: "", portals: Map([]), }
+      }
+      _ => abort("expected RawTextTerminator on style dangerouslySetInnerHTML")
+    },
+  )
+  assert_eq(inner_raw_caught.val, true)
+
+  // 5. Structural children inside RAWTEXT raise UnsupportedRawTextChild and unwind cleanly
+  let bad_children : Array[@core.ViewNode] = [
+    @core.span()..text("no").to_view(),
+    @core.static_array([@core.text("a")]),
+    @core.component(name="C", fn(_) { @core.text("c") }),
+    @core.dynamic(fn() { @core.div().to_view() }),
+    @core.dynamic(fn() { @core.empty() }),
+    @core.portal_to_id("p-raw", @core.text("x")),
+  ]
+  for bad_child in bad_children {
+    let caught = Ref("")
+    ignore(
+      @ssr.render_to_string(
+        rt,
+        ctx_raw.provide(
+          "deep",
+          @core.html_el("noscript")..child(bad_child).to_view(),
+        ),
+      ) catch {
+        @ssr.SsrError::UnsupportedRawTextChild(tag~) => {
+          caught.val = tag
+          { html: "", styles: "", portals: Map([]), }
+        }
+        _ => abort("expected UnsupportedRawTextChild")
+      },
+    )
+    assert_eq(caught.val, "noscript")
+    assert_eq(ctx_raw.stack_depth(), 0)
+    assert_eq(@core.is_ssr_mode(), false)
+    assert_eq(@core.has_active_ssr_style_sink(), false)
+    assert_true(rt.diagnostics().is_clean())
+  }
+
+  // 6. SVG <style>, <script>, <title> stay Normal mode (escaped with <!--facet:t-->)
+  let svg_res = @ssr.render_to_string(
+    rt,
+    @core.svg()
+    ..child_el(@core.svg_el("title")..text("A & B"))
+    ..child_el(@core.svg_el("style")..text(".a > .b{}"))
+    .to_view(),
+  )
+  assert_eq(
+    svg_res.html,
+    "<svg><title><!--facet:t-->A &amp; B<!--facet:/t--></title><style><!--facet:t-->.a &gt; .b{}<!--facet:/t--></style></svg><!--root-->",
+  )
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "SSR M-02 matrix: RxList compact vs non-element rows, indexed, nested RxList, host-slot RxList, and local row scope cleanup" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let mut empty_el_html = ""
+  let mut empty_root_html = ""
+  let mut indexed_html = ""
+  let mut non_el_rows_html = ""
+  let mut nested_el_list_html = ""
+  let mut nested_direct_list_html = ""
+  let mut host_slot_list_html = ""
+
+  scope.with_scope(() => {
+    let empty_xs : @delta.RxList[String] = @delta.rx_list(rt, [])
+    empty_el_html = @ssr.render_to_string(
+        rt,
+        @core.ul()
+        ..rx_list(empty_xs, fn(x) { @core.li()..text(x).to_view() })
+        .to_view(),
+      ).html
+    empty_root_html = @ssr.render_to_string(
+        rt,
+        @core.rx_list(empty_xs, fn(x) { @core.li()..text(x).to_view() }),
+      ).html
+
+    // Compact single-element indexed rows (zero <!--rx list item-->) + local row atom/computed cleanup
+    let items = @delta.rx_list(rt, ["x", "y"])
+    indexed_html = @ssr.render_to_string(
+        rt,
+        @core.ul()
+        ..rx_list_indexed(items, fn(item, idx) {
+          let row_local = @delta.atom(rt, item)
+          let row_comp = @delta.computed(rt, fn() {
+            idx.get().to_string() + ":" + row_local.get()
+          })
+          @core.li()..rx_text_computed(row_comp).to_view()
+        })
+        .to_view(),
+      ).html
+
+    // Non-element rows (Fragment, Text, Empty, Component, Dynamic) each end with <!--rx list item-->
+    let kind_list = @delta.rx_list(rt, [0, 1, 2, 3, 4])
+    non_el_rows_html = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..rx_list(kind_list, fn(k) {
+          if k == 0 {
+            @core.fragment([
+              @core.text("f1"),
+              @core.span()..text("f2").to_view(),
+            ])
+          } else if k == 1 {
+            @core.text("txt")
+          } else if k == 2 {
+            @core.empty()
+          } else if k == 3 {
+            @core.component(name="RowComp", fn(_) { @core.text("rc") })
+          } else {
+            @core.dynamic(fn() { @core.span()..text("rd").to_view() })
+          }
+        })
+        .to_view(),
+      ).html
+
+    // Nested RxList case 1: RxList inside Element row (both compact -> zero <!--rx list item-->)
+    let g1 = @delta.rx_list(rt, ["a1", "a2"])
+    let g2 = @delta.rx_list(rt, ["b1"])
+    let groups = @delta.rx_list(rt, [g1, g2])
+    nested_el_list_html = @ssr.render_to_string(
+        rt,
+        @core.ul()
+        ..rx_list(groups, fn(sub) {
+          @core.li()
+          ..rx_list(sub, fn(cell) { @core.span()..text(cell).to_view() })
+          .to_view()
+        })
+        .to_view(),
+      ).html
+
+    // Nested RxList case 2: outer RxList directly returns inner RxList (non-element row -> <!--rx list item-->)
+    nested_direct_list_html = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..rx_list(groups, fn(sub) {
+          @core.rx_list(sub, fn(cell) { @core.span()..text(cell).to_view() })
+        })
+        .to_view(),
+      ).html
+
+    // Host-slot RxList (root) via rx_list_views
+    let vlist = @delta.rx_list(rt, [
+      @core.span()..text("v1").to_view(),
+      @core.text("v2"),
+    ])
+    host_slot_list_html = @ssr.render_to_string(rt, @core.rx_list_views(vlist)).html
+  })
+
+  assert_eq(empty_el_html, "<ul><!--rx list--></ul><!--root-->")
+  assert_eq(empty_root_html, "<!--root-->")
+  assert_eq(
+    indexed_html, "<ul><li><!--facet:t-->0:x<!--facet:/t--></li><li><!--facet:t-->1:y<!--facet:/t--></li><!--rx list--></ul><!--root-->",
+  )
+  assert_true(!indexed_html.contains("<!--rx list item-->"))
+  assert_eq(
+    non_el_rows_html, "<div><!--fragment start--><!--facet:t-->f1<!--facet:/t--><span><!--facet:t-->f2<!--facet:/t--></span><!--rx list item--><!--facet:t-->txt<!--facet:/t--><!--rx list item--><!--empty--><!--rx list item--><!--facet:t-->rc<!--facet:/t--><!--rx list item--><span><!--facet:t-->rd<!--facet:/t--></span><!--computed node--><!--rx list item--><!--rx list--></div><!--root-->",
+  )
+  assert_eq(
+    nested_el_list_html, "<ul><li><span><!--facet:t-->a1<!--facet:/t--></span><span><!--facet:t-->a2<!--facet:/t--></span><!--rx list--></li><li><span><!--facet:t-->b1<!--facet:/t--></span><!--rx list--></li><!--rx list--></ul><!--root-->",
+  )
+  assert_true(!nested_el_list_html.contains("<!--rx list item-->"))
+  assert_eq(
+    nested_direct_list_html, "<div><span><!--facet:t-->a1<!--facet:/t--></span><span><!--facet:t-->a2<!--facet:/t--></span><!--rx list item--><span><!--facet:t-->b1<!--facet:/t--></span><!--rx list item--><!--rx list--></div><!--root-->",
+  )
+  assert_eq(
+    host_slot_list_html, "<span><!--facet:t-->v1<!--facet:/t--></span><!--facet:t-->v2<!--facet:/t--><!--rx list item--><!--root-->",
+  )
+
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "SSR M-02 matrix: <table> implicit <tbody> wrapping full branch coverage" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let ctx_tbl : @core.Context[String] = @core.create_context("c")
+
+  // 1. Bare <tr>, uppercase <TABLE>/<TR>, Fragment([tr]), ContextProvider(tr), StaticArray([tr]), Dynamic(tr), RxList(tr), nested ContextProvider(Fragment(RxList))
+  let t_upper = @ssr.render_to_string(
+      rt,
+      @core.html_el("TABLE")
+      ..child_el(@core.html_el("TR")..child_el(@core.td()..text("u")))
+      .to_view(),
+    ).html
+  assert_eq(
+    t_upper, "<TABLE><tbody><TR><td><!--facet:t-->u<!--facet:/t--></td></TR></tbody></TABLE><!--root-->",
+  )
+
+  let t_frag_ctx = @ssr.render_to_string(
+      rt,
+      @core.table()
+      ..child(
+        ctx_tbl.provide(
+          "ok",
+          @core.fragment([@core.tr()..child_el(@core.td()..text("f")).to_view()]),
+        ),
+      )
+      .to_view(),
+    ).html
+  assert_eq(
+    t_frag_ctx, "<table><tbody><tr><td><!--facet:t-->f<!--facet:/t--></td></tr></tbody></table><!--root-->",
+  )
+
+  let t_dyn = @ssr.render_to_string(
+      rt,
+      @core.table()
+      ..child(
+        @core.dynamic(fn() {
+          @core.tr()..child_el(@core.td()..text("d")).to_view()
+        }),
+      )
+      .to_view(),
+    ).html
+  assert_eq(
+    t_dyn, "<table><tbody><tr><td><!--facet:t-->d<!--facet:/t--></td></tr><!--computed node--><!--facet:0--></tbody></table><!--root-->",
+  )
+
+  let t_arr = @ssr.render_to_string(
+      rt,
+      @core.table()
+      ..child(
+        @core.static_array([
+          @core.tr()..child_el(@core.td()..text("a")).to_view(),
+        ]),
+      )
+      .to_view(),
+    ).html
+  assert_eq(
+    t_arr, "<table><tbody><tr><td><!--facet:t-->a<!--facet:/t--></td></tr><!--array item--><!--unhandledChild--></tbody></table><!--root-->",
+  )
+
+  let mut t_rx = ""
+  scope.with_scope(() => {
+    let rows = @delta.rx_list(rt, ["r1", "r2"])
+    t_rx = @ssr.render_to_string(
+        rt,
+        @core.table()
+        ..child(
+          ctx_tbl.provide(
+            "rx",
+            @core.fragment([
+              @core.rx_list(rows, fn(r) {
+                @core.tr()..child_el(@core.td()..text(r)).to_view()
+              }),
+            ]),
+          ),
+        )
+        .to_view(),
+      ).html
+  })
+  assert_eq(
+    t_rx, "<table><tbody><tr><td><!--facet:t-->r1<!--facet:/t--></td></tr><tr><td><!--facet:t-->r2<!--facet:/t--></td></tr><!--rx list--></tbody></table><!--root-->",
+  )
+
+  // 2. Explicit sections (tbody, thead, tfoot, caption, colgroup — including inside Fragment/ContextProvider) must NOT wrap in extra <tbody>
+  for sec in ["tbody", "thead", "tfoot", "caption", "colgroup"] {
+    let html = @ssr.render_to_string(
+        rt,
+        @core.table()
+        ..child(
+          ctx_tbl.provide("s", @core.fragment([@core.html_el(sec).to_view()])),
+        )
+        ..child_el(@core.tr())
+        .to_view(),
+      ).html
+    assert_eq(
+      html,
+      "<table><" + sec + "></" + sec + "><tr></tr></table><!--root-->",
+    )
+  }
+
+  // 3. Empty <table>, Empty-only <table>, and SVG <table/> do NOT wrap in <tbody>
+  assert_eq(
+    @ssr.render_to_string(rt, @core.table().to_view()).html,
+    "<table></table><!--root-->",
+  )
+  assert_eq(
+    @ssr.render_to_string(rt, @core.table()..child(@core.empty()).to_view()).html,
+    "<table><!--empty--></table><!--root-->",
+  )
+  assert_eq(
+    @ssr.render_to_string(
+      rt,
+      @core.svg_el("table")..child_el(@core.tr()).to_view(),
+    ).html,
+    "<table><tr></tr></table><!--root-->",
+  )
+
+  assert_eq(ctx_tbl.stack_depth(), 0)
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "SSR M-02 matrix: LazyComponent / LazyComponentWith zero loader trigger in all nests & deep SsrError unwinding" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let c1 : @core.Context[String] = @core.create_context("c1-def")
+  let c2 : @core.Context[Int32] = @core.create_context(0)
+
+  let loader_no_fb = Ref(0)
+  let lazy_no_fb = @core.lazy_component(name="LazyEmpty", fn(resolve, _) {
+    loader_no_fb.val = loader_no_fb.val + 1
+    resolve(fn(_) { @core.text("never") })
+  })
+
+  let loader_text_fb = Ref(0)
+  let lazy_text_fb = @core.lazy_component(
+    name="LazyText",
+    fn(resolve, _) {
+      loader_text_fb.val = loader_text_fb.val + 1
+      resolve(fn(_) { @core.text("never") })
+    },
+    fallback=fn(_) { @core.text("wait...") },
+  )
+
+  let loader_with = Ref(0)
+  let lazy_with : @core.LazyComponentWith[String] = @core.lazy_component_with(
+    name="LazyWith",
+    fn(resolve, _) {
+      loader_with.val = loader_with.val + 1
+      resolve(fn(p, _) { @core.span()..text(p).to_view() })
+    },
+    fallback=fn(_) {
+      @core.component(name="FbCtx", fn(ctx) {
+        @core.em()..text("fb:" + ctx.use_context(c1)).to_view()
+      })
+    },
+  )
+
+  let mut combined_html = ""
+  let mut portal_lazy_html = ""
+  scope.with_scope(() => {
+    let rows = @delta.rx_list(rt, ["p1", "p2"])
+    let view = c1.provide(
+      "ctx-ok",
+      @core.div()
+      ..child(lazy_no_fb.view())
+      ..child(lazy_text_fb.view())
+      ..child(@core.dynamic(fn() { lazy_with.view("arg") }))
+      ..rx_list(rows, fn(p) { lazy_with.view(p) })
+      ..child(@core.portal_to_id("lazy-p", lazy_with.view("in-portal")))
+      .to_view(),
+    )
+    let res = @ssr.render_to_string(rt, view)
+    combined_html = res.html
+    portal_lazy_html = res.portals.get("lazy-p").unwrap().html
+  })
+
+  assert_eq(loader_no_fb.val, 0)
+  assert_eq(loader_text_fb.val, 0)
+  assert_eq(loader_with.val, 0)
+  assert_eq(lazy_no_fb.is_started(), false)
+  assert_eq(lazy_text_fb.is_started(), false)
+  assert_eq(lazy_with.is_started(), false)
+  assert_eq(lazy_with.is_resolved(), false)
+  assert_eq(lazy_with.error(), None)
+  assert_eq(
+    combined_html, "<div><!--empty--><!--computed node--><!--unhandledChild--><!--facet:t-->wait...<!--facet:/t--><!--unhandledChild--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--computed node--><!--facet:0--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--rx list--><!--empty--></div><!--root-->",
+  )
+  assert_eq(
+    portal_lazy_html, "<em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--root-->",
+  )
+
+  // Deep nested SsrError unwinding across ContextProvider -> Component -> Dynamic -> RxList -> Portal -> inner ContextProvider
+  let deep_err_tags : Array[String] = []
+  scope.with_scope(() => {
+    let list_a = @delta.rx_list(rt, ["row"])
+    let build_deep = fn(leaf : @core.ViewNode) -> @core.ViewNode {
+      c1.provide(
+        "outer-1",
+        @core.component(name="DeepComp", fn(ctx) {
+          let local_a = @delta.atom(ctx.runtime(), 10)
+          let _local_c = @delta.computed(ctx.runtime(), fn() {
+            local_a.get() + 1
+          })
+          @core.dynamic(fn() {
+            let dyn_a = @delta.atom(rt, "dyn")
+            let _ = dyn_a.peek()
+            @core.rx_list(list_a, fn(_r) {
+              let row_a = @delta.atom(rt, 7)
+              let _ = row_a.peek()
+              @core.portal_to_id(
+                "deep-p",
+                c2.provide(
+                  99,
+                  @core.div()..child(lazy_with.view("x"))..child(leaf).to_view(),
+                ),
+              )
+            })
+          })
+        }),
+      )
+    }
+
+    let cases : Array[(@core.ViewNode, String)] = [
+      (@core.portal_to_selector(".bad", @core.text("x")), "InvalidPortalKey"),
+      (@core.portal_to_id("deep-p", @core.text("dup")), "DuplicatePortalKey"),
+      (
+        @core.html_el("script")..text("</scr")..text("ipt>").to_view(),
+        "RawTextTerminator",
+      ),
+      (
+        @core.html_el("style")..child_el(@core.span()).to_view(),
+        "UnsupportedRawTextChild",
+      ),
+    ]
+    for item in cases {
+      let (leaf, expected_kind) = item
+      ignore(
+        @ssr.render_to_string(rt, build_deep(leaf)) catch {
+          @ssr.SsrError::InvalidPortalKey(_) => {
+            deep_err_tags.push("InvalidPortalKey")
+            { html: "", styles: "", portals: Map([]), }
+          }
+          @ssr.SsrError::DuplicatePortalKey(_) => {
+            deep_err_tags.push("DuplicatePortalKey")
+            { html: "", styles: "", portals: Map([]), }
+          }
+          @ssr.SsrError::RawTextTerminator(..) => {
+            deep_err_tags.push("RawTextTerminator")
+            { html: "", styles: "", portals: Map([]), }
+          }
+          @ssr.SsrError::UnsupportedRawTextChild(..) => {
+            deep_err_tags.push("UnsupportedRawTextChild")
+            { html: "", styles: "", portals: Map([]), }
+          }
+        },
+      )
+      assert_eq(deep_err_tags[deep_err_tags.length() - 1], expected_kind)
+      assert_eq(c1.stack_depth(), 0)
+      assert_eq(c2.stack_depth(), 0)
+      assert_eq(@core.is_ssr_mode(), false)
+      assert_eq(@core.has_active_ssr_style_sink(), false)
+    }
+  })
+
+  assert_eq(deep_err_tags.length(), 4)
+  assert_eq(loader_with.val, 0)
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}

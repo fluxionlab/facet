@@ -79,7 +79,13 @@ pub fn assert_no_raw_text_terminator(
         let after = i + 2 + tlen
         if after == plen ||
           is_ascii_whitespace_or_tag_end(payload.code_unit_at(after)) {
-          let preview_end = if i + 40 < plen { i + 40 } else { plen }
+          let mut preview_end = if i + 40 < plen { i + 40 } else { plen }
+          if preview_end > i && preview_end < plen {
+            let last_cu = payload.code_unit_at(preview_end - 1)
+            if last_cu >= 0xD800 && last_cu <= 0xDBFF {
+              preview_end = preview_end + 1
+            }
+          }
           let preview = payload[i:preview_end].to_owned()
           raise SsrError::RawTextTerminator(tag=lower, payload_preview=preview)
         }
@@ -104,17 +110,25 @@ fn escape_html_text(s : String) -> String {
     return s
   }
   let buf = StringBuilder(capacity=len + 16)
+  let mut seg_start = 0
   for i = 0; i < len; i = i + 1 {
     let cu = s.code_unit_at(i)
-    if cu == 38 {
-      buf.write_string("&amp;")
-    } else if cu == 60 {
-      buf.write_string("&lt;")
-    } else if cu == 62 {
-      buf.write_string("&gt;")
-    } else {
-      buf.write_char(cu.to_int().unsafe_to_char())
+    if cu == 38 || cu == 60 || cu == 62 {
+      if i > seg_start {
+        buf.write_stringview(s[seg_start:i])
+      }
+      if cu == 38 {
+        buf.write_string("&amp;")
+      } else if cu == 60 {
+        buf.write_string("&lt;")
+      } else {
+        buf.write_string("&gt;")
+      }
+      seg_start = i + 1
     }
+  }
+  if seg_start < len {
+    buf.write_stringview(s[seg_start:len])
   }
   buf.to_string()
 }
@@ -135,19 +149,27 @@ fn escape_html_attr(s : String) -> String {
     return s
   }
   let buf = StringBuilder(capacity=len + 16)
+  let mut seg_start = 0
   for i = 0; i < len; i = i + 1 {
     let cu = s.code_unit_at(i)
-    if cu == 38 {
-      buf.write_string("&amp;")
-    } else if cu == 60 {
-      buf.write_string("&lt;")
-    } else if cu == 62 {
-      buf.write_string("&gt;")
-    } else if cu == 34 {
-      buf.write_string("&quot;")
-    } else {
-      buf.write_char(cu.to_int().unsafe_to_char())
+    if cu == 38 || cu == 60 || cu == 62 || cu == 34 {
+      if i > seg_start {
+        buf.write_stringview(s[seg_start:i])
+      }
+      if cu == 38 {
+        buf.write_string("&amp;")
+      } else if cu == 60 {
+        buf.write_string("&lt;")
+      } else if cu == 62 {
+        buf.write_string("&gt;")
+      } else {
+        buf.write_string("&quot;")
+      }
+      seg_start = i + 1
     }
+  }
+  if seg_start < len {
+    buf.write_stringview(s[seg_start:len])
   }
   buf.to_string()
 }
@@ -220,50 +242,21 @@ fn StyleBucket::finalize(self : StyleBucket) -> String raise SsrError {
 }
 
 ///|
-priv enum TextMode {
-  Normal
-  Rcdata
-  Rawtext(String)
-}
-
-///|
-fn text_mode_for_element(tag_lower : String, is_svg : Bool) -> TextMode {
-  if is_svg {
-    return TextMode::Normal
-  }
-  match tag_lower {
-    "textarea" | "title" => TextMode::Rcdata
-    "style"
-    | "script"
-    | "xmp"
-    | "iframe"
-    | "noembed"
-    | "noframes"
-    | "noscript" => TextMode::Rawtext(tag_lower)
-    _ => TextMode::Normal
-  }
-}
-
-///|
-fn emit_text_unit(
+fn emit_normal_text_unit(
+  ctx : SsrCtx,
   out : StringBuilder,
   text : String,
-  mode : TextMode,
-) -> Unit raise SsrError {
-  match mode {
-    Normal =>
-      if text == "" {
-        out.write_string("<!--facet:0-->")
-      } else {
-        out.write_string("<!--facet:t-->")
-        out.write_string(escape_html_text(text))
-        out.write_string("<!--facet:/t-->")
-      }
-    Rcdata => out.write_string(escape_html_text(text))
-    Rawtext(tag) => {
-      assert_no_raw_text_terminator(text, tag)
-      out.write_string(text)
-    }
+) -> Unit {
+  match ctx.option_text_capture {
+    Some(cap) => cap.write_string(text)
+    None => ()
+  }
+  if text == "" {
+    out.write_string("<!--facet:0-->")
+  } else {
+    out.write_string("<!--facet:t-->")
+    out.write_string(escape_html_text(text))
+    out.write_string("<!--facet:/t-->")
   }
 }
 
@@ -330,6 +323,7 @@ priv struct SsrCtx {
   rt : @delta.Runtime
   portals : Map[String, PortalSsrPayload]
   seen_portal_keys : Map[String, Bool]
+  mut option_text_capture : StringBuilder?
 }
 
 ///|
@@ -353,34 +347,17 @@ fn eval_atom_text_ssr(
 }
 
 ///|
-fn collect_option_children_text(
-  rt : @delta.Runtime,
-  children : Array[@core.ViewNode],
-  buf : StringBuilder,
-) -> Unit {
-  for child in children {
-    match child {
-      @core.ViewNode::Text(s) => buf.write_string(s)
-      @core.ViewNode::BoolText(b) =>
-        buf.write_string(@dom.normalize_bool_text(b))
-      @core.ViewNode::AtomText(src) =>
-        buf.write_string(eval_atom_text_ssr(rt, src))
-      @core.ViewNode::Fragment(inner) | @core.ViewNode::StaticArray(inner) =>
-        collect_option_children_text(rt, inner, buf)
-      @core.ViewNode::ContextProvider(cp) => {
-        (cp.push)()
-        defer (cp.pop)()
-        collect_option_children_text(rt, [cp.child], buf)
-      }
-      @core.ViewNode::Dynamic(render) => {
-        let eval_scope = rt.create_detached_scope()
-        defer eval_scope.dispose()
-        let v = rt.with_scope(eval_scope, fn() { render() })
-        collect_option_children_text(rt, [v], buf)
-      }
-      _ => ()
+fn ends_with_css_semicolon(s : String) -> Bool {
+  let mut i = s.length() - 1
+  while i >= 0 {
+    let cu = s.code_unit_at(i)
+    if cu == 32 || cu == 9 || cu == 10 || cu == 13 || cu == 12 {
+      i = i - 1
+    } else {
+      return cu == 59
     }
   }
+  false
 }
 
 ///|
@@ -653,8 +630,7 @@ fn serialize_inline_styles_ssr(
   if css_text_base != "" {
     buf.write_string(css_text_base)
     has_any = true
-    ends_with_semi = css_text_base.code_unit_at(css_text_base.length() - 1) ==
-      59
+    ends_with_semi = ends_with_css_semicolon(css_text_base)
   }
   for k in props.keys {
     match props.values.get(k) {
@@ -949,16 +925,34 @@ fn serialize_element(
   }
 
   // Controlled <select> drives descendant <option selected="true"> (D-03.5).
+  // When <option> omits an explicit `value` attribute, serialize its children once
+  // into a buffer while capturing raw unescaped text so Component/Dynamic inside
+  // <option> still obey strict Run-Once semantics.
+  let children_mode = bp.children_mode()
+  let mut pre_serialized_option_children : String? = None
   if !bp.is_svg && tag_lower == "option" {
     match parent_select_ctx {
       Some(sc) => {
         let opt_val = match attrs_out.values.get("value") {
           Some(v) => v
-          None => {
-            let text_buf = StringBuilder()
-            collect_option_children_text(ctx.rt, bp.children, text_buf)
-            text_buf.to_string()
-          }
+          None =>
+            match children_mode {
+              NormalChildren => {
+                let child_html_buf = StringBuilder()
+                let opt_text_buf = StringBuilder()
+                let prev_cap = ctx.option_text_capture
+                ctx.option_text_capture = Some(opt_text_buf)
+                defer {
+                  ctx.option_text_capture = prev_cap
+                }
+                serialize_children(ctx, child_html_buf, bp.children, true, None)
+                pre_serialized_option_children = Some(
+                  child_html_buf.to_string(),
+                )
+                opt_text_buf.to_string()
+              }
+              _ => ""
+            }
         }
         if sc.matches(opt_val) {
           attrs_out.set("selected", "true")
@@ -986,11 +980,17 @@ fn serialize_element(
   }
   out.write_char('>')
 
-  match bp.children_mode() {
+  match children_mode {
     Void => return
     InnerHtmlControlled =>
       match inner_html_override {
-        Some(raw_html) => out.write_string(raw_html)
+        Some(raw_html) => {
+          if @core.element_text_mode(tag_lower, bp.is_svg) ==
+            @core.ElementTextMode::Rawtext {
+            assert_no_raw_text_terminator(raw_html, tag_lower)
+          }
+          out.write_string(raw_html)
+        }
         None => ()
       }
     TextareaValueControlled =>
@@ -998,32 +998,52 @@ fn serialize_element(
         Some(tv) => out.write_string(escape_html_text(tv))
         None => ()
       }
-    NormalChildren => {
-      let child_select_ctx = if !bp.is_svg && tag_lower == "select" {
-        select_ctx_from_el
-      } else if !bp.is_svg && tag_lower == "optgroup" {
-        parent_select_ctx
-      } else {
-        None
+    NormalChildren =>
+      match pre_serialized_option_children {
+        Some(cached_html) => out.write_string(cached_html)
+        None => {
+          let child_select_ctx = if !bp.is_svg && tag_lower == "select" {
+            select_ctx_from_el
+          } else if !bp.is_svg && tag_lower == "optgroup" {
+            parent_select_ctx
+          } else {
+            None
+          }
+          let child_mode = @core.element_text_mode(tag_lower, bp.is_svg)
+          if !bp.is_svg &&
+            tag_lower == "table" &&
+            @core.table_needs_tbody_wrap(bp.children) {
+            out.write_string("<tbody>")
+            serialize_children(ctx, out, bp.children, true, None)
+            out.write_string("</tbody>")
+          } else {
+            match child_mode {
+              @core.ElementTextMode::Rawtext => {
+                let raw_buf = StringBuilder()
+                collect_rawtext_children_ssr(
+                  ctx,
+                  bp.children,
+                  tag_lower,
+                  raw_buf,
+                )
+                let raw_payload = raw_buf.to_string()
+                assert_no_raw_text_terminator(raw_payload, tag_lower)
+                out.write_string(raw_payload)
+              }
+              @core.ElementTextMode::Rcdata =>
+                serialize_rcdata_children_ssr(ctx, out, bp.children)
+              @core.ElementTextMode::Normal =>
+                serialize_children(
+                  ctx,
+                  out,
+                  bp.children,
+                  true,
+                  child_select_ctx,
+                )
+            }
+          }
+        }
       }
-      let child_mode = text_mode_for_element(tag_lower, bp.is_svg)
-      if !bp.is_svg &&
-        tag_lower == "table" &&
-        @core.table_needs_tbody_wrap(bp.children) {
-        out.write_string("<tbody>")
-        serialize_children(ctx, out, bp.children, true, TextMode::Normal, None)
-        out.write_string("</tbody>")
-      } else {
-        serialize_children(
-          ctx,
-          out,
-          bp.children,
-          true,
-          child_mode,
-          child_select_ctx,
-        )
-      }
-    }
   }
 
   out.write_string("</")
@@ -1124,6 +1144,11 @@ fn serialize_portal_ssr(
 
   let portal_out = StringBuilder()
   let portal_styles = StyleBucket::new()
+  let prev_opt_cap = ctx.option_text_capture
+  ctx.option_text_capture = None
+  defer {
+    ctx.option_text_capture = prev_opt_cap
+  }
   let portal_css = @core.with_ssr_style_sink(
     fn(entry) { portal_styles.add(entry) },
     fn() raise SsrError {
@@ -1135,12 +1160,100 @@ fn serialize_portal_ssr(
 }
 
 ///|
+fn collect_rawtext_children_ssr(
+  ctx : SsrCtx,
+  children : Array[@core.ViewNode],
+  raw_tag : String,
+  buf : StringBuilder,
+) -> Unit raise SsrError {
+  for child in children {
+    match child {
+      @core.ViewNode::Text(s) => buf.write_string(s)
+      @core.ViewNode::BoolText(b) =>
+        buf.write_string(@dom.normalize_bool_text(b))
+      @core.ViewNode::AtomText(src) =>
+        buf.write_string(eval_atom_text_ssr(ctx.rt, src))
+      @core.ViewNode::Empty => ()
+      @core.ViewNode::Fragment(inner) =>
+        collect_rawtext_children_ssr(ctx, inner, raw_tag, buf)
+      @core.ViewNode::ContextProvider(cp) => {
+        (cp.push)()
+        defer (cp.pop)()
+        collect_rawtext_children_ssr(ctx, [cp.child], raw_tag, buf)
+      }
+      @core.ViewNode::Dynamic(render) => {
+        let eval_scope = ctx.rt.create_detached_scope()
+        defer eval_scope.dispose()
+        let evaluated = ctx.rt.with_scope(eval_scope, fn() { render() })
+        match evaluated {
+          @core.ViewNode::Text(s) => buf.write_string(s)
+          @core.ViewNode::BoolText(b) =>
+            buf.write_string(@dom.normalize_bool_text(b))
+          _ => raise SsrError::UnsupportedRawTextChild(tag=raw_tag)
+        }
+      }
+      _ => raise SsrError::UnsupportedRawTextChild(tag=raw_tag)
+    }
+  }
+}
+
+///|
+fn serialize_rcdata_children_ssr(
+  ctx : SsrCtx,
+  out : StringBuilder,
+  children : Array[@core.ViewNode],
+) -> Unit raise SsrError {
+  for child in children {
+    match child {
+      @core.ViewNode::Text(s) => out.write_string(escape_html_text(s))
+      @core.ViewNode::BoolText(b) =>
+        out.write_string(escape_html_text(@dom.normalize_bool_text(b)))
+      @core.ViewNode::AtomText(src) =>
+        out.write_string(escape_html_text(eval_atom_text_ssr(ctx.rt, src)))
+      @core.ViewNode::Empty => ()
+      @core.ViewNode::Fragment(inner) | @core.ViewNode::StaticArray(inner) =>
+        serialize_rcdata_children_ssr(ctx, out, inner)
+      @core.ViewNode::ContextProvider(cp) => {
+        (cp.push)()
+        defer (cp.pop)()
+        serialize_rcdata_children_ssr(ctx, out, [cp.child])
+      }
+      @core.ViewNode::Dynamic(render) => {
+        let eval_scope = ctx.rt.create_detached_scope()
+        defer eval_scope.dispose()
+        let evaluated = ctx.rt.with_scope(eval_scope, fn() { render() })
+        serialize_rcdata_children_ssr(ctx, out, [evaluated])
+      }
+      @core.ViewNode::Component(comp_bp) => {
+        let comp_scope = ctx.rt.create_detached_scope()
+        defer comp_scope.dispose()
+        let comp_ctx = @core.ComponentCtx::new(ctx.rt, comp_scope)
+        let body = ctx.rt.with_scope(comp_scope, fn() {
+          (comp_bp.render)(comp_ctx)
+        })
+        serialize_rcdata_children_ssr(ctx, out, [body])
+      }
+      @core.ViewNode::RxList(list_bp) => {
+        let list_scope = ctx.rt.create_detached_scope()
+        defer list_scope.dispose()
+        let views = ctx.rt.with_scope(list_scope, fn() { list_bp.peek_views() })
+        serialize_rcdata_children_ssr(ctx, out, views)
+      }
+      @core.ViewNode::Reusable(handle) =>
+        if !handle.is_destroyed() {
+          serialize_rcdata_children_ssr(ctx, out, [handle.inner_view()])
+        }
+      _ => ()
+    }
+  }
+}
+
+///|
 fn serialize_dynamic_ssr(
   ctx : SsrCtx,
   out : StringBuilder,
   render : () -> @core.ViewNode,
   anchor_label : String?,
-  mode : TextMode,
   select_ctx : SelectContext?,
 ) -> Unit raise SsrError {
   let eval_scope = ctx.rt.create_detached_scope()
@@ -1148,30 +1261,26 @@ fn serialize_dynamic_ssr(
   let evaluated = ctx.rt.with_scope(eval_scope, fn() { render() })
   match evaluated {
     @core.ViewNode::Text(s) => {
-      emit_text_unit(out, s, mode)
+      emit_normal_text_unit(ctx, out, s)
       match anchor_label {
         Some(lbl) => emit_comment(out, lbl)
         None => ()
       }
     }
     @core.ViewNode::BoolText(b) => {
-      emit_text_unit(out, @dom.normalize_bool_text(b), mode)
+      emit_normal_text_unit(ctx, out, @dom.normalize_bool_text(b))
       match anchor_label {
         Some(lbl) => emit_comment(out, lbl)
         None => ()
       }
     }
-    _ =>
-      match mode {
-        Rawtext(tag) => raise SsrError::UnsupportedRawTextChild(tag~)
-        _ => {
-          serialize_host_slot(ctx, out, evaluated, "computed node", select_ctx)
-          match anchor_label {
-            Some(lbl) => emit_comment(out, lbl)
-            None => emit_comment(out, "facet:0")
-          }
-        }
+    _ => {
+      serialize_host_slot(ctx, out, evaluated, "computed node", select_ctx)
+      match anchor_label {
+        Some(lbl) => emit_comment(out, lbl)
+        None => emit_comment(out, "facet:0")
       }
+    }
   }
 }
 
@@ -1200,9 +1309,9 @@ fn serialize_static_array_ssr(
 ) -> Unit raise SsrError {
   for item in items {
     match item {
-      @core.ViewNode::Text(s) => emit_text_unit(out, s, TextMode::Normal)
+      @core.ViewNode::Text(s) => emit_normal_text_unit(ctx, out, s)
       @core.ViewNode::BoolText(b) =>
-        emit_text_unit(out, @dom.normalize_bool_text(b), TextMode::Normal)
+        emit_normal_text_unit(ctx, out, @dom.normalize_bool_text(b))
       _ => serialize_host_slot(ctx, out, item, "array item", select_ctx)
     }
   }
@@ -1236,117 +1345,75 @@ fn serialize_children(
   out : StringBuilder,
   children : Array[@core.ViewNode],
   is_element_parent : Bool,
-  mode : TextMode,
   select_ctx : SelectContext?,
 ) -> Unit raise SsrError {
   for child in children {
-    match mode {
-      Rawtext(tag) =>
-        match child {
-          @core.ViewNode::Text(s) => emit_text_unit(out, s, mode)
-          @core.ViewNode::BoolText(b) =>
-            emit_text_unit(out, @dom.normalize_bool_text(b), mode)
-          @core.ViewNode::AtomText(src) =>
-            emit_text_unit(out, eval_atom_text_ssr(ctx.rt, src), mode)
-          @core.ViewNode::Fragment(inner) =>
-            serialize_children(
-              ctx, out, inner, is_element_parent, mode, select_ctx,
-            )
-          @core.ViewNode::ContextProvider(cp) => {
-            (cp.push)()
-            defer (cp.pop)()
-            serialize_children(
-              ctx,
-              out,
-              [cp.child],
-              is_element_parent,
-              mode,
-              select_ctx,
-            )
-          }
-          @core.ViewNode::Dynamic(render) =>
-            serialize_dynamic_ssr(ctx, out, render, None, mode, select_ctx)
-          @core.ViewNode::Empty => ()
-          _ => raise SsrError::UnsupportedRawTextChild(tag~)
+    match child {
+      @core.ViewNode::Text(s) => emit_normal_text_unit(ctx, out, s)
+      @core.ViewNode::BoolText(b) =>
+        emit_normal_text_unit(ctx, out, @dom.normalize_bool_text(b))
+      @core.ViewNode::Element(child_bp) =>
+        serialize_element(ctx, out, child_bp, select_ctx)
+      @core.ViewNode::Fragment(grand_children) =>
+        serialize_children(
+          ctx, out, grand_children, is_element_parent, select_ctx,
+        )
+      @core.ViewNode::Empty => {
+        emit_comment(out, "empty")
+        if !is_element_parent {
+          emit_comment(out, "unhandledChild")
         }
-      _ =>
-        match child {
-          @core.ViewNode::Text(s) => emit_text_unit(out, s, mode)
-          @core.ViewNode::BoolText(b) =>
-            emit_text_unit(out, @dom.normalize_bool_text(b), mode)
-          @core.ViewNode::Element(child_bp) =>
-            serialize_element(ctx, out, child_bp, select_ctx)
-          @core.ViewNode::Fragment(grand_children) =>
-            serialize_children(
-              ctx, out, grand_children, is_element_parent, mode, select_ctx,
-            )
-          @core.ViewNode::Empty => {
-            emit_comment(out, "empty")
-            if !is_element_parent {
-              emit_comment(out, "unhandledChild")
-            }
-          }
-          @core.ViewNode::AtomText(src) => {
-            emit_text_unit(out, eval_atom_text_ssr(ctx.rt, src), mode)
-            if !is_element_parent {
-              emit_comment(out, "unhandledChild")
-            }
-          }
-          @core.ViewNode::StaticArray(items) =>
-            serialize_static_array_ssr(
-              ctx, out, items, "unhandledChild", select_ctx,
-            )
-          @core.ViewNode::Dynamic(render) =>
-            if is_element_parent {
-              serialize_dynamic_ssr(ctx, out, render, None, mode, select_ctx)
-            } else {
-              serialize_dynamic_ssr(
-                ctx,
-                out,
-                render,
-                Some("unhandledChild"),
-                TextMode::Normal,
-                select_ctx,
-              )
-            }
-          @core.ViewNode::Component(comp_bp) =>
-            serialize_component_ssr(
-              ctx, out, comp_bp, "unhandledChild", select_ctx,
-            )
-          @core.ViewNode::Reusable(handle) =>
-            if handle.is_destroyed() {
-              emit_comment(out, "empty")
-              emit_comment(out, "unhandledChild")
-            } else {
-              serialize_host_slot(
-                ctx,
-                out,
-                handle.inner_view(),
-                "reusable",
-                select_ctx,
-              )
-              emit_comment(out, "unhandledChild")
-            }
-          @core.ViewNode::ContextProvider(cp) => {
-            (cp.push)()
-            defer (cp.pop)()
-            serialize_children(
-              ctx,
-              out,
-              [cp.child],
-              is_element_parent,
-              mode,
-              select_ctx,
-            )
-          }
-          @core.ViewNode::RxList(list_bp) =>
-            serialize_rx_list_ssr(ctx, out, list_bp, "rx list", select_ctx)
-          @core.ViewNode::Portal(portal_bp) =>
-            if is_element_parent {
-              serialize_portal_ssr(ctx, out, portal_bp, None)
-            } else {
-              serialize_portal_ssr(ctx, out, portal_bp, Some("unhandledChild"))
-            }
+      }
+      @core.ViewNode::AtomText(src) => {
+        emit_normal_text_unit(ctx, out, eval_atom_text_ssr(ctx.rt, src))
+        if !is_element_parent {
+          emit_comment(out, "unhandledChild")
+        }
+      }
+      @core.ViewNode::StaticArray(items) =>
+        serialize_static_array_ssr(
+          ctx, out, items, "unhandledChild", select_ctx,
+        )
+      @core.ViewNode::Dynamic(render) =>
+        if is_element_parent {
+          serialize_dynamic_ssr(ctx, out, render, None, select_ctx)
+        } else {
+          serialize_dynamic_ssr(
+            ctx,
+            out,
+            render,
+            Some("unhandledChild"),
+            select_ctx,
+          )
+        }
+      @core.ViewNode::Component(comp_bp) =>
+        serialize_component_ssr(ctx, out, comp_bp, "unhandledChild", select_ctx)
+      @core.ViewNode::Reusable(handle) =>
+        if handle.is_destroyed() {
+          emit_comment(out, "empty")
+          emit_comment(out, "unhandledChild")
+        } else {
+          serialize_host_slot(
+            ctx,
+            out,
+            handle.inner_view(),
+            "reusable",
+            select_ctx,
+          )
+          emit_comment(out, "unhandledChild")
+        }
+      @core.ViewNode::ContextProvider(cp) => {
+        (cp.push)()
+        defer (cp.pop)()
+        serialize_children(ctx, out, [cp.child], is_element_parent, select_ctx)
+      }
+      @core.ViewNode::RxList(list_bp) =>
+        serialize_rx_list_ssr(ctx, out, list_bp, "rx list", select_ctx)
+      @core.ViewNode::Portal(portal_bp) =>
+        if is_element_parent {
+          serialize_portal_ssr(ctx, out, portal_bp, None)
+        } else {
+          serialize_portal_ssr(ctx, out, portal_bp, Some("unhandledChild"))
         }
     }
   }
@@ -1366,11 +1433,11 @@ fn serialize_host_slot(
       emit_comment(out, anchor_label)
     }
     @core.ViewNode::Text(s) => {
-      emit_text_unit(out, s, TextMode::Normal)
+      emit_normal_text_unit(ctx, out, s)
       emit_comment(out, anchor_label)
     }
     @core.ViewNode::BoolText(b) => {
-      emit_text_unit(out, @dom.normalize_bool_text(b), TextMode::Normal)
+      emit_normal_text_unit(ctx, out, @dom.normalize_bool_text(b))
       emit_comment(out, anchor_label)
     }
     @core.ViewNode::Element(bp) => {
@@ -1379,31 +1446,17 @@ fn serialize_host_slot(
     }
     @core.ViewNode::Fragment(children) => {
       emit_comment(out, "fragment start")
-      serialize_children(
-        ctx,
-        out,
-        children,
-        false,
-        TextMode::Normal,
-        select_ctx,
-      )
+      serialize_children(ctx, out, children, false, select_ctx)
       emit_comment(out, anchor_label)
     }
     @core.ViewNode::StaticArray(items) =>
       serialize_static_array_ssr(ctx, out, items, anchor_label, select_ctx)
     @core.ViewNode::AtomText(src) => {
-      emit_text_unit(out, eval_atom_text_ssr(ctx.rt, src), TextMode::Normal)
+      emit_normal_text_unit(ctx, out, eval_atom_text_ssr(ctx.rt, src))
       emit_comment(out, anchor_label)
     }
     @core.ViewNode::Dynamic(render) =>
-      serialize_dynamic_ssr(
-        ctx,
-        out,
-        render,
-        Some(anchor_label),
-        TextMode::Normal,
-        select_ctx,
-      )
+      serialize_dynamic_ssr(ctx, out, render, Some(anchor_label), select_ctx)
     @core.ViewNode::Component(comp_bp) =>
       serialize_component_ssr(ctx, out, comp_bp, anchor_label, select_ctx)
     @core.ViewNode::Reusable(handle) =>
@@ -1450,7 +1503,12 @@ pub fn render_to_string(
   let main_styles = StyleBucket::new()
   let portals : Map[String, PortalSsrPayload] = Map([])
   let seen_portal_keys : Map[String, Bool] = Map([])
-  let ctx : SsrCtx = { rt, portals, seen_portal_keys, }
+  let ctx : SsrCtx = {
+    rt,
+    portals,
+    seen_portal_keys,
+    option_text_capture: None,
+  }
   let styles = rt.untrack(fn() raise SsrError {
     rt.with_scope(root_scope, fn() raise SsrError {
       @core.with_ssr_mode(fn() raise SsrError {

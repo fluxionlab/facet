@@ -1000,6 +1000,38 @@ test "ElementBlueprint::children_mode, canonical_attr_key, and is_static_attr_sh
       @core.ElementChildrenMode::TextareaValueControlled,
     )
   })
+
+  // 4. element_text_mode single source of truth (HTML Normal/Rcdata/Rawtext vs SVG Normal)
+  assert_eq(
+    @core.element_text_mode("div", false),
+    @core.ElementTextMode::Normal,
+  )
+  assert_eq(
+    @core.element_text_mode("textarea", false),
+    @core.ElementTextMode::Rcdata,
+  )
+  assert_eq(
+    @core.element_text_mode("TITLE", false),
+    @core.ElementTextMode::Rcdata,
+  )
+  for
+    raw_tag in [
+      "style", "SCRIPT", "xmp", "Iframe", "noembed", "noframes", "noscript",
+    ] {
+    assert_eq(
+      @core.element_text_mode(raw_tag, false),
+      @core.ElementTextMode::Rawtext,
+    )
+    assert_eq(
+      @core.element_text_mode(raw_tag, true),
+      @core.ElementTextMode::Normal,
+    )
+  }
+  assert_eq(
+    @core.element_text_mode("title", true),
+    @core.ElementTextMode::Normal,
+  )
+
   scope.dispose()
   assert_true(rt.diagnostics().is_clean())
 }

@@ -195,6 +195,40 @@ pub fn table_needs_tbody_wrap(children : Array[ViewNode]) -> Bool {
 }
 
 ///|
+/// Single-source-of-truth HTML5 element text serialization/parsing mode shared
+/// across `src/ssr/` and `src/hydration/`.
+#derive(Eq, Debug)
+pub(all) enum ElementTextMode {
+  /// Normal HTML/SVG elements: emit/claim `<!--facet:t-->...<!--facet:/t-->` and `<!--facet:0-->`.
+  Normal
+  /// HTML RCDATA elements (`textarea`, `title`): escaped text, no `<!--facet:*-->` comments.
+  Rcdata
+  /// HTML RAWTEXT elements (`style`, `script`, `xmp`, `iframe`, `noembed`, `noframes`, `noscript`):
+  /// unescaped raw text guarded against `</<tag>` terminators, no `<!--facet:*-->` comments.
+  Rawtext
+}
+
+///|
+/// Single-source-of-truth HTML5 text mode classifier shared across `src/ssr/`
+/// and `src/hydration/`. SVG elements always use `ElementTextMode::Normal`.
+pub fn element_text_mode(tag : String, is_svg : Bool) -> ElementTextMode {
+  if is_svg {
+    return ElementTextMode::Normal
+  }
+  match ascii_lower_tag(tag) {
+    "textarea" | "title" => ElementTextMode::Rcdata
+    "style"
+    | "script"
+    | "xmp"
+    | "iframe"
+    | "noembed"
+    | "noframes"
+    | "noscript" => ElementTextMode::Rawtext
+    _ => ElementTextMode::Normal
+  }
+}
+
+///|
 /// Single-source-of-truth classification of how an element's children are owned
 /// across SSR (`src/ssr/`) and Hydration (`src/core/` `hydrate_element`).
 #derive(Eq, Debug)
