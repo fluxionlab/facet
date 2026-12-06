@@ -2050,3 +2050,234 @@ fn test_rx_list_dev_diagnostics_all_negative_branches(
   assert_clean_after_destroy(r, "dev_diag_branch5_disabled", rt5, box5, root5)
   cleanup_container(box5)
 }
+
+///|
+fn test_def07_generation_alive_predicate_convergence(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.set_dev_diagnostics_enabled(true)
+
+  // 7A (P1): Preceding RxListHost + sibling Component use_effect calls
+  //          root.destroy(); root.on_error(...); root.render(v2) and mutates the
+  //          shared RxList synchronously before outer Root::render(v1) returns.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt1 = @delta.Runtime::new()
+  let sc1 = rt1.create_scope()
+  let box1 = make_container(app)
+  let root1 = @core.create_root(rt1, box1)
+  sc1.with_scope(() => {
+    let items = @delta.rx_list(rt1, ["a", "b"])
+    let v1_rendered : Array[String] = []
+    let v2_errors : Array[String] = []
+    let v2_ul_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+
+    let v2 = @core.ul()
+      ..id("def07-p1-v2-ul")
+      ..ref_el(v2_ul_ref)
+      ..rx_list(items, fn(s) { @core.li()..text("v2:" + s).to_view() })
+      .to_view()
+
+    let v1 = @core.div()
+      ..child_el(
+        @core.ul()
+        ..id("def07-p1-v1-ul")
+        ..rx_list(items, fn(s) {
+          v1_rendered.push(s)
+          @core.li()..text("v1:" + s).to_view()
+        }),
+      )
+      ..child(
+        @core.component(name="Def07P1Trigger", fn(ctx) {
+          ctx.use_effect(fn() {
+            root1.destroy()
+            ignore(root1.on_error(fn(msg) { v2_errors.push(msg) }))
+            root1.render(v2)
+            // Mutate shared RxList while outer Root::render(v1) is still unwinding!
+            items.push("c")
+            items.swap(0, 2)
+            items.set(1, "B2")
+            items.replace_data(["x", "y"])
+            items.clear()
+            items.push_all(["k0", "k1"])
+            None
+          })
+          @core.span()..text("trigger").to_view()
+        }),
+      )
+      .to_view()
+
+    let err = js_run_catching(fn() { root1.render(v1) })
+    r.check_eq_str("DEF-07 7A(P1): no exception", err, "")
+    r.check_eq_int(
+      "DEF-07 7A(P1): zero spurious dev_diag errors on v2 on_error",
+      v2_errors.length(),
+      0,
+    )
+    r.check_eq_str(
+      "DEF-07 7A(P1): dead v1 RxList rendered zero extra rows",
+      v1_rendered.join(","),
+      "a,b",
+    )
+    r.check_eq_str(
+      "DEF-07 7A(P1): live v2 RxList DOM intact",
+      collect_list_texts(v2_ul_ref.get().unwrap().as_node()).join(","),
+      "v2:k0,v2:k1",
+    )
+    r.check_eq_int(
+      "DEF-07 7A(P1): strictly 1 live subscription (v2 only)",
+      items.patch_channel().subscriber_count(),
+      1,
+    )
+    root1.destroy()
+    r.check_eq_int(
+      "DEF-07 7A(P1): 0 subscribers after root1.destroy()",
+      items.patch_channel().subscriber_count(),
+      0,
+    )
+  })
+  sc1.dispose()
+  assert_clean_after_destroy(
+    r, "def07_7a_p1_rerender_shared_list", rt1, box1, root1,
+  )
+  cleanup_container(box1)
+
+  // 7B (P1b): Preceding RxListHost + sibling Component use_effect calls
+  //           root.destroy() (NO on_error registered) then synchronously mutates
+  //           the RxList (push/swap/set/replace_data/clear) -> zero uncaught abort,
+  //           outer rollback completes cleanly, zero leaked subscriptions & diagnostics.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt2 = @delta.Runtime::new()
+  let sc2 = rt2.create_scope()
+  let box2 = make_container(app)
+  let root2 = @core.create_root(rt2, box2)
+  sc2.with_scope(() => {
+    let items = @delta.rx_list(rt2, ["m0", "m1"])
+    let v1_rendered : Array[String] = []
+    let v1 = @core.div()
+      ..child_el(
+        @core.ul()..rx_list(items, fn(s) {
+          v1_rendered.push(s)
+          @core.li()..text(s).to_view()
+        }),
+      )
+      ..child(
+        @core.component(name="Def07P1bTrigger", fn(ctx) {
+          ctx.use_effect(fn() {
+            root2.destroy()
+            items.push("z")
+            items.swap(0, 2)
+            items.set(0, "Z0")
+            items.replace_data(["r0"])
+            items.clear()
+            None
+          })
+          @core.span()..text("trigger-b").to_view()
+        }),
+      )
+      .to_view()
+
+    let err = js_run_catching(fn() { root2.render(v1) })
+    r.check_eq_str(
+      "DEF-07 7B(P1b): zero uncaught abort on destroy-then-mutate", err, "",
+    )
+    r.check_eq_str(
+      "DEF-07 7B(P1b): dead RxList rendered zero extra rows",
+      v1_rendered.join(","),
+      "m0,m1",
+    )
+    r.check_eq_int(
+      "DEF-07 7B(P1b): container empty after rollback",
+      box2.as_node().child_count(),
+      0,
+    )
+    r.check_eq_int(
+      "DEF-07 7B(P1b): zero subscribers left after rollback",
+      items.patch_channel().subscriber_count(),
+      0,
+    )
+  })
+  sc2.dispose()
+  assert_clean_after_destroy(
+    r, "def07_7b_p1b_destroy_no_abort", rt2, box2, root2,
+  )
+  cleanup_container(box2)
+
+  // 7C (P6): Preceding FunctionHost + dual-use_effect ComponentHost with expose_to
+  //          and use_layout_effect: first use_effect calls root.destroy() & mutates
+  //          FunctionHost signal -> FunctionHost zero recompute, second use_effect
+  //          zero run, expose_to & use_layout_effect zero run, cleanup & diagnostics clean.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt3 = @delta.Runtime::new()
+  let sc3 = rt3.create_scope()
+  let box3 = make_container(app)
+  let root3 = @core.create_root(rt3, box3)
+  sc3.with_scope(() => {
+    let sig = @delta.atom(rt3, "initial")
+    let dyn_evals = Ref(0)
+    let second_effect_ran = Ref(false)
+    let layout_ran = Ref(false)
+    let eff1_cleaned = Ref(false)
+    let exp_ref : @core.Ref[String] = @core.create_ref()
+
+    let v1 = @core.div()
+      ..dynamic(fn() {
+        dyn_evals.val = dyn_evals.val + 1
+        @core.span()..text(sig.get()).to_view()
+      })
+      ..child(
+        @core.component(name="Def07P6DualEffect", fn(ctx) {
+          ctx.expose_to(exp_ref, "dead-handle")
+          ctx.use_effect(fn() {
+            root3.destroy()
+            sig.set("mutated-after-destroy")
+            Some(fn() { eff1_cleaned.val = true })
+          })
+          ctx.use_effect(fn() {
+            second_effect_ran.val = true
+            None
+          })
+          ctx.use_layout_effect(fn() {
+            layout_ran.val = true
+            None
+          })
+          @core.span()..text("dual").to_view()
+        }),
+      )
+      .to_view()
+
+    root3.render(v1)
+    r.check_eq_int(
+      "DEF-07 7C(P6): dead FunctionHost did not recompute after root.destroy()",
+      dyn_evals.val,
+      1,
+    )
+    r.check(
+      "DEF-07 7C(P6): second use_effect did not run after first called root.destroy()",
+      !second_effect_ran.val,
+    )
+    r.check(
+      "DEF-07 7C(P6): expose_to did not attach on dead ComponentHost",
+      exp_ref.get() is None,
+    )
+    r.check(
+      "DEF-07 7C(P6): use_layout_effect did not run on dead ComponentHost",
+      !layout_ran.val,
+    )
+    r.check(
+      "DEF-07 7C(P6): first use_effect returned cleanup ran during rollback",
+      eff1_cleaned.val,
+    )
+    r.check_eq_int(
+      "DEF-07 7C(P6): container empty after rollback",
+      box3.as_node().child_count(),
+      0,
+    )
+  })
+  sc3.dispose()
+  assert_clean_after_destroy(
+    r, "def07_7c_p6_fn_and_comp_dead_gen", rt3, box3, root3,
+  )
+  cleanup_container(box3)
+  @core.set_dev_diagnostics_enabled(false)
+}

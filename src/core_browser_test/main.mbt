@@ -6304,6 +6304,7 @@ fn main {
   test_rx_list_200_step_pure_compact_differential(r, app)
   test_rx_list_200_step_mixed_nested_and_reusable_differential(r, app)
   test_rx_list_dev_diagnostics_all_negative_branches(r, app)
+  test_def07_generation_alive_predicate_convergence(r, app)
   @core.disable_retained_diagnostics()
   r.finish("core_browser_test")
 }

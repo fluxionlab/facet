@@ -1307,17 +1307,26 @@ fn schedule_element_refs(
   ctx : MountCtx,
   refs : Array[AttachedElementRef]?,
 ) -> Array[() -> Unit]? {
+  if !ctx.gen.alive {
+    return None
+  }
   match refs {
     None => None
     Some(entries) => {
       let mut cancels : Array[() -> Unit]? = None
       for entry in entries {
+        if !ctx.gen.alive {
+          break
+        }
         let node = entry.el.as_node()
         if node.is_connected() {
           attach_element_ref(entry)
         } else {
-          let cancel = ctx.gen.defer_until_attached(node, fn() {
-            attach_element_ref(entry)
+          let gen = ctx.gen
+          let cancel = gen.defer_until_attached(node, fn() {
+            if gen.alive {
+              attach_element_ref(entry)
+            }
           })
           match cancels {
             Some(arr) => arr.push(cancel)
@@ -1540,6 +1549,11 @@ pub struct FunctionHost {
 }
 
 ///|
+fn FunctionHost::is_dead(self : FunctionHost) -> Bool {
+  self.destroyed || !self.render_gen.alive
+}
+
+///|
 fn FunctionHost::destroy_inner_host(
   self : FunctionHost,
   parent_handle : Bool,
@@ -1555,7 +1569,7 @@ fn FunctionHost::destroy_inner_host(
 
 ///|
 fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
-  if self.destroyed {
+  if self.is_dead() {
     return
   }
   self.render_version = self.render_version + 1
@@ -1566,7 +1580,7 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
         Some(t) => t.set_data(s)
         None => {
           self.destroy_inner_host(false)
-          if self.destroyed || self.render_version != ver {
+          if self.is_dead() || self.render_version != ver {
             return
           }
           match self.placeholder.as_text() {
@@ -1590,7 +1604,7 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
         Some(t) => t.set_data(s)
         None => {
           self.destroy_inner_host(false)
-          if self.destroyed || self.render_version != ver {
+          if self.is_dead() || self.render_version != ver {
             return
           }
           match self.placeholder.as_text() {
@@ -1623,7 +1637,7 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
     None => ()
   }
   self.destroy_inner_host(false)
-  if self.destroyed || self.render_version != ver {
+  if self.is_dead() || self.render_version != ver {
     return
   }
   let child_ph = @dom.create_comment("computed node").as_node()
@@ -1635,19 +1649,19 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
     context_env: self.context_env,
   }
   let mounted = mount_view(child_ctx, view, child_ph)
-  if self.destroyed || self.render_version != ver {
+  if self.is_dead() || self.render_version != ver {
     mounted.destroy(false)
     return
   }
   self.inner_host = Some(mounted)
-  if self.placeholder.is_connected() {
+  if !self.is_dead() && self.placeholder.is_connected() {
     self.render_gen.flush_attach_queue()
   }
 }
 
 ///|
 fn FunctionHost::recompute(self : FunctionHost) -> Unit {
-  if self.destroyed {
+  if self.is_dead() {
     return
   }
   with_context_env(self.context_env, fn() {
@@ -1685,6 +1699,10 @@ fn mount_function_host(
     render_version: 0,
     destroyed: false,
     diag_epoch,
+  }
+  if host.is_dead() {
+    eval_scope.dispose()
+    return host
   }
   if !deps.is_empty() {
     let handle = ctx.rt.without_owner(fn() {
@@ -1802,6 +1820,7 @@ pub impl Host for FunctionHost with fn destroy(self, parent_handle) {
 ///   -> destroy inner_host & remove DOM.
 pub struct ComponentHost {
   priv rt : @delta.Runtime
+  priv render_gen : RenderGeneration
   priv comp_scope : @delta.OwnerScope
   priv placeholder : @dom.DomNode
   priv mut inner_host : &Host?
@@ -1813,6 +1832,11 @@ pub struct ComponentHost {
   priv mut attach_cancel : (() -> Unit)?
   priv mut destroyed : Bool
   priv diag_epoch : Int32
+}
+
+///|
+fn ComponentHost::is_dead(self : ComponentHost) -> Bool {
+  self.destroyed || !self.render_gen.alive
 }
 
 ///|
@@ -1852,14 +1876,17 @@ fn mount_component_host(
   })
   // Mount inner subtree at the shared placeholder outside comp_scope so child
   // Host-owned bindings & child ComponentHosts manage their own lifetimes cleanly.
-  let inner_host = ctx.rt.without_owner(fn() {
-    mount_view(ctx, body_view, placeholder)
-  })
+  let inner_host : &Host? = if ctx.gen.alive {
+    Some(ctx.rt.without_owner(fn() { mount_view(ctx, body_view, placeholder) }))
+  } else {
+    None
+  }
   let host : ComponentHost = {
     rt: ctx.rt,
+    render_gen: ctx.gen,
     comp_scope,
     placeholder,
-    inner_host: Some(inner_host),
+    inner_host,
     layout_effect_cleanups: None,
     effect_cleanups: None,
     cleanups: comp_ctx.cleanups,
@@ -1875,7 +1902,7 @@ fn mount_component_host(
       ctx.rt.untrack(fn() {
         ctx.rt.with_scope(comp_scope, fn() {
           for eff in effs {
-            if host.destroyed {
+            if host.is_dead() {
               break
             }
             match eff() {
@@ -1890,16 +1917,16 @@ fn mount_component_host(
   // Zero-allocation fast path: skip attach queue when neither expose_to nor use_layout_effect was used.
   let attach_refs = comp_ctx.attach_refs
   let layout_effects = comp_ctx.layout_effects
-  if !host.destroyed && (attach_refs is Some(_) || layout_effects is Some(_)) {
+  if !host.is_dead() && (attach_refs is Some(_) || layout_effects is Some(_)) {
     let run_attach_and_layout = fn() {
-      if host.destroyed {
+      if host.is_dead() {
         return
       }
       host.attach_cancel = None
       match attach_refs {
         Some(refs) =>
           for f in refs {
-            if host.destroyed {
+            if host.is_dead() {
               return
             }
             f()
@@ -1911,7 +1938,7 @@ fn mount_component_host(
           host.rt.untrack(fn() {
             host.rt.with_scope(host.comp_scope, fn() {
               for leff in leffs {
-                if host.destroyed {
+                if host.is_dead() {
                   break
                 }
                 match leff() {

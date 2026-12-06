@@ -576,7 +576,7 @@ fn[T] mount_rx_list_row(
 
 ///|
 /// Single source of truth for mounting a batch of rows into a DocumentFragment
-/// with reentrant `host.destroyed` guard (used by initial mount, `Splice`,
+/// with reentrant `host.is_dead()` guard (used by initial mount, `Splice`,
 /// `SetAt`, and `ReplaceAll`).
 ///
 /// If mounting any row triggers synchronous destruction of `host` (e.g. a row's
@@ -783,7 +783,7 @@ fn[T] apply_splice_patch(
       host.rows = next_rows
     }
     host.destroy_rows_and_dom(deleted_rows, host.rows.is_empty(), false)
-    if host.destroyed {
+    if host.is_dead() {
       return
     }
   }
@@ -835,7 +835,7 @@ fn[T] apply_splice_patch(
   if host.has_index_atoms && ins_len != norm_del {
     host.sync_index_atoms_from(insert_pos + ins_len)
   }
-  if ins_len > 0 && !host.destroyed && host.placeholder.is_connected() {
+  if ins_len > 0 && !host.is_dead() && host.placeholder.is_connected() {
     host.render_gen.flush_attach_queue()
   }
 }
@@ -863,7 +863,7 @@ fn[T] apply_set_at_patch(
   }
   let old_row = host.rows[index]
   old_row.destroy(false)
-  if host.destroyed || index >= host.rows.length() {
+  if host.is_dead() || index >= host.rows.length() {
     return
   }
   match
@@ -877,7 +877,7 @@ fn[T] apply_set_at_patch(
     ) {
     None => return
     Some((frag_node, new_rows)) => {
-      if host.destroyed || index >= host.rows.length() {
+      if host.is_dead() || index >= host.rows.length() {
         for r in new_rows {
           r.destroy(false)
         }
@@ -890,7 +890,7 @@ fn[T] apply_set_at_patch(
       }
       host.rows[index] = new_rows[0]
       insert_node_before_placeholder(frag_node, anchor)
-      if !host.destroyed && host.placeholder.is_connected() {
+      if !host.is_dead() && host.placeholder.is_connected() {
         host.render_gen.flush_attach_queue()
       }
     }
@@ -916,7 +916,7 @@ fn[T] apply_replace_all_patch(
   new_items : Array[T],
 ) -> Unit {
   apply_clear_patch(host)
-  if host.destroyed || new_items.is_empty() {
+  if host.is_dead() || new_items.is_empty() {
     return
   }
   match
@@ -925,7 +925,7 @@ fn[T] apply_replace_all_patch(
     Some((frag_node, new_rows)) => {
       host.rows = new_rows
       insert_node_before_placeholder(frag_node, host.placeholder)
-      if !host.destroyed && host.placeholder.is_connected() {
+      if !host.is_dead() && host.placeholder.is_connected() {
         host.render_gen.flush_attach_queue()
       }
     }
@@ -1035,7 +1035,7 @@ fn[T] handle_rx_list_patches(
   render : (T, @delta.Atom[Int32]?) -> ViewNode,
   patches : Array[@delta.ListPatch[T]],
 ) -> Unit {
-  if host.destroyed || patches.is_empty() {
+  if host.is_dead() || patches.is_empty() {
     return
   }
   let pre_data_len = (host.peek_data_len)()
@@ -1048,7 +1048,7 @@ fn[T] handle_rx_list_patches(
   with_context_env(host.context_env, fn() {
     host.rt.untrack(fn() {
       for patch in patches {
-        if host.destroyed {
+        if host.is_dead() {
           break
         }
         match patch {
@@ -1066,7 +1066,7 @@ fn[T] handle_rx_list_patches(
       }
     })
   })
-  if !host.destroyed && is_dev_diagnostics_enabled() {
+  if !host.is_dead() && is_dev_diagnostics_enabled() {
     // If a cleanup/effect reentrantly mutated the list during this batch, the
     // follow-up patch is already queued on PatchChannel and will re-verify length
     // once delivered; still verify DOM ordering of current rows immediately.
