@@ -944,15 +944,20 @@ priv struct SmokeHydrateAdapter {
   mut finished : Bool
   mut static_attr_checks : Int32
   mut static_class_checks : Int32
+  on_claim_text : ((String) -> Unit)?
 }
 
 ///|
-fn SmokeHydrateAdapter::new(container : @dom.DomElement) -> SmokeHydrateAdapter {
+fn SmokeHydrateAdapter::new(
+  container : @dom.DomElement,
+  on_claim_text? : (String) -> Unit,
+) -> SmokeHydrateAdapter {
   {
     frames: [(container.as_node().child_nodes(), 0)],
     finished: false,
     static_attr_checks: 0,
     static_class_checks: 0,
+    on_claim_text,
   }
 }
 
@@ -1040,10 +1045,32 @@ impl @core.HydrateAdapter for SmokeHydrateAdapter with fn exit_element(self) {
 ///|
 impl @core.HydrateAdapter for SmokeHydrateAdapter with fn claim_text(
   self,
-  _expected,
+  expected,
 ) {
+  match self.on_claim_text {
+    Some(cb) => cb(expected)
+    None => ()
+  }
   let node = self.next_node()
-  node.as_text().unwrap()
+  match node.as_text() {
+    Some(t) => t
+    None =>
+      // Support <!--facet:0--> empty text sentinel replacement in test adapter.
+      match node.as_comment() {
+        Some(c) if c.data() == "facet:0" => {
+          let t = @dom.create_text_node("")
+          match node.parent_node() {
+            Some(p) => {
+              p.insert_before(t.as_node(), Some(node))
+              node.remove()
+            }
+            None => ()
+          }
+          t
+        }
+        _ => node.as_text().unwrap()
+      }
+  }
 }
 
 ///|
@@ -1064,10 +1091,19 @@ impl @core.HydrateAdapter for SmokeHydrateAdapter with fn reconcile_rx_list_tail
 
 ///|
 impl @core.HydrateAdapter for SmokeHydrateAdapter with fn is_at_comment(
-  _self,
-  _expected,
+  self,
+  expected,
 ) {
-  false
+  let idx = self.frames.length() - 1
+  let (nodes, pos) = self.frames[idx]
+  if pos < nodes.length() {
+    match nodes[pos].as_comment() {
+      Some(c) => c.data() == expected
+      None => false
+    }
+  } else {
+    false
+  }
 }
 
 ///|
@@ -1204,6 +1240,416 @@ fn test_hydrate_with_adapter_contract_smoke(r : Runner) -> Unit {
 }
 
 ///|
+fn test_hydrate_def01_function_host_reentrant_updates(r : Runner) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  // Scenario 1a: Host-slot FunctionHost (anchor_label = Some("root")),
+  // initial subtree component use_effect synchronously switches structural branch.
+  app.set_inner_html(
+    "<span id=\"fh-init\">loading</span><!--computed node--><!--root-->",
+  )
+  let loading = @delta.atom(rt, true)
+  let init_cleaned = Ref(false)
+  let root1 = @core.create_root(rt, app)
+  let err1 = js_run_catching(fn() {
+    let adapter = SmokeHydrateAdapter::new(app)
+    root1.hydrate_with(
+      @core.dynamic(fn() {
+        if loading.get() {
+          @core.component(name="LoadingComp", fn(ctx) {
+            ctx.on_cleanup(fn() { init_cleaned.val = true })
+            ctx.use_effect(fn() {
+              loading.set(false)
+              None
+            })
+            @core.span()..id("fh-init")..text("loading").to_view()
+          })
+        } else {
+          @core.span()..id("fh-ready")..text("ready").to_view()
+        }
+      }),
+      adapter,
+    )
+  })
+  r.check_eq_str("def01 1a (host-slot branch switch): no crash", err1, "")
+  r.check_eq_str(
+    "def01 1a: updated DOM to ready",
+    app.as_node().text_content(),
+    "ready",
+  )
+  r.check(
+    "def01 1a: initial component cleaned up",
+    init_cleaned.val && @dom.get_element_by_id("fh-init") is None,
+  )
+  // Subsequent reactive updates after hydration must keep working (deps not dropped!).
+  loading.set(true)
+  // Note: switching back to true triggers LoadingComp use_effect -> sets false again -> ready.
+  r.check_eq_str(
+    "def01 1a: subsequent signal update still subscribed",
+    app.as_node().text_content(),
+    "ready",
+  )
+  root1.destroy()
+  loading.dispose()
+  r.check_eq_int(
+    "def01 1a: container cleared on destroy",
+    app.as_node().child_count(),
+    0,
+  )
+  r.check_clean("def01 1a: diagnostics clean", rt)
+
+  // Scenario 1b: Element-child FunctionHost (anchor_label = None),
+  // structural -> text switch during use_effect, preserving following sibling identity!
+  app.as_node().clear_children()
+  app.set_inner_html(
+    "<div id=\"fh-wrap\"><span id=\"fh-s1\">loading</span><!--computed node--><!--facet:0--><span id=\"fh-sib\">sib</span></div><!--root-->",
+  )
+  let orig_sib = @dom.get_element_by_id("fh-sib").unwrap()
+  let mode = @delta.atom(rt, "loading")
+  let cleaned_1b = Ref(false)
+  let root2 = @core.create_root(rt, app)
+  let err2 = js_run_catching(fn() {
+    let adapter = SmokeHydrateAdapter::new(app)
+    root2.hydrate_with(
+      @core.div()
+      ..id("fh-wrap")
+      ..dynamic(fn() {
+        let m = mode.get()
+        if m == "loading" {
+          @core.component(name="StructToTextComp", fn(ctx) {
+            ctx.on_cleanup(fn() { cleaned_1b.val = true })
+            ctx.use_effect(fn() {
+              mode.set("text-a")
+              None
+            })
+            @core.span()..id("fh-s1")..text("loading").to_view()
+          })
+        } else if m == "struct-b" {
+          @core.em()..text("struct-b").to_view()
+        } else {
+          @core.text(m)
+        }
+      })
+      ..child_el(@core.span()..id("fh-sib")..text("sib"))
+      .to_view(),
+      adapter,
+    )
+  })
+  r.check_eq_str("def01 1b (elem-child struct->text): no crash", err2, "")
+  r.check(
+    "def01 1b: following sibling identity preserved",
+    match @dom.get_element_by_id("fh-sib") {
+      Some(el) => orig_sib.same_element(el)
+      None => false
+    },
+  )
+  r.check("def01 1b: old structural branch cleaned", cleaned_1b.val)
+  r.check_eq_str(
+    "def01 1b: DOM switched to text + sibling",
+    @dom.get_element_by_id("fh-wrap").unwrap().as_node().text_content(),
+    "text-asib",
+  )
+  // Follow-up text -> text and text -> structural updates must work.
+  mode.set("text-b")
+  r.check_eq_str(
+    "def01 1b: follow-up text update",
+    @dom.get_element_by_id("fh-wrap").unwrap().as_node().text_content(),
+    "text-bsib",
+  )
+  mode.set("struct-b")
+  r.check_eq_str(
+    "def01 1b: follow-up text->struct update",
+    @dom.get_element_by_id("fh-wrap").unwrap().as_node().text_content(),
+    "struct-bsib",
+  )
+  root2.destroy()
+  mode.dispose()
+  r.check_clean("def01 1b: diagnostics clean", rt)
+
+  // Scenario 1c: Element-child FunctionHost (anchor_label = None),
+  // text -> structural switch triggered synchronously during claim_text callback!
+  app.as_node().clear_children()
+  app.set_inner_html(
+    "<div id=\"fh-wrap2\">init-text<span id=\"fh-sib2\">sib2</span></div><!--root-->",
+  )
+  let orig_sib2 = @dom.get_element_by_id("fh-sib2").unwrap()
+  let kind = @delta.atom(rt, "text")
+  let fired_1c = Ref(false)
+  let root3 = @core.create_root(rt, app)
+  let err3 = js_run_catching(fn() {
+    let adapter = SmokeHydrateAdapter::new(app, on_claim_text=fn(exp) {
+      if exp == "init-text" && !fired_1c.val {
+        fired_1c.val = true
+        kind.set("struct")
+      }
+    })
+    root3.hydrate_with(
+      @core.div()
+      ..id("fh-wrap2")
+      ..dynamic(fn() {
+        let k = kind.get()
+        if k == "text" {
+          @core.text("init-text")
+        } else {
+          @core.strong()..text("from-" + k).to_view()
+        }
+      })
+      ..child_el(@core.span()..id("fh-sib2")..text("sib2"))
+      .to_view(),
+      adapter,
+    )
+  })
+  r.check_eq_str("def01 1c (elem-child text->struct): no crash", err3, "")
+  r.check(
+    "def01 1c: sibling identity preserved",
+    match @dom.get_element_by_id("fh-sib2") {
+      Some(el) => orig_sib2.same_element(el)
+      None => false
+    },
+  )
+  r.check_eq_str(
+    "def01 1c: DOM switched to struct + sibling",
+    @dom.get_element_by_id("fh-wrap2").unwrap().as_node().text_content(),
+    "from-structsib2",
+  )
+  kind.set("next")
+  r.check_eq_str(
+    "def01 1c: subsequent signal update works",
+    @dom.get_element_by_id("fh-wrap2").unwrap().as_node().text_content(),
+    "from-nextsib2",
+  )
+  root3.destroy()
+  kind.dispose()
+  r.check_clean("def01 1c: diagnostics clean", rt)
+
+  // Scenario 1d: Multiple consecutive synchronous signal updates during use_effect
+  // (step 0 -> 1 -> 2 -> 3) coalesce cleanly and remain subscribed for step 4.
+  app.as_node().clear_children()
+  app.set_inner_html("<span>s0</span><!--computed node--><!--root-->")
+  let step = @delta.atom(rt, 0)
+  let root4 = @core.create_root(rt, app)
+  let err4 = js_run_catching(fn() {
+    let adapter = SmokeHydrateAdapter::new(app)
+    root4.hydrate_with(
+      @core.dynamic(fn() {
+        let v = step.get()
+        if v == 0 {
+          @core.component(name="MultiStep", fn(ctx) {
+            ctx.use_effect(fn() {
+              step.set(1)
+              step.set(2)
+              step.set(3)
+              None
+            })
+            @core.span()..text("s0").to_view()
+          })
+        } else {
+          @core.span()..text("s" + v.to_string()).to_view()
+        }
+      }),
+      adapter,
+    )
+  })
+  r.check_eq_str("def01 1d (multi-update): no crash", err4, "")
+  r.check_eq_str(
+    "def01 1d: coalesced to s3",
+    app.as_node().text_content(),
+    "s3",
+  )
+  step.set(4)
+  r.check_eq_str(
+    "def01 1d: subsequent update to s4",
+    app.as_node().text_content(),
+    "s4",
+  )
+  root4.destroy()
+  step.dispose()
+  r.check_clean("def01 1d: diagnostics clean", rt)
+
+  // Scenario 1e: Synchronous signal mutation + root.destroy() inside use_effect.
+  app.as_node().clear_children()
+  app.set_inner_html("<span>bye</span><!--computed node--><!--root-->")
+  let flag = @delta.atom(rt, true)
+  let root5 = @core.create_root(rt, app)
+  let cleaned_1e = Ref(false)
+  let err5 = js_run_catching(fn() {
+    let adapter = SmokeHydrateAdapter::new(app)
+    root5.hydrate_with(
+      @core.dynamic(fn() {
+        if flag.get() {
+          @core.component(name="SelfKillHydrate", fn(ctx) {
+            ctx.on_cleanup(fn() { cleaned_1e.val = true })
+            ctx.use_effect(fn() {
+              flag.set(false)
+              root5.destroy()
+              None
+            })
+            @core.span()..text("bye").to_view()
+          })
+        } else {
+          @core.span()..text("never").to_view()
+        }
+      }),
+      adapter,
+    )
+  })
+  r.check_eq_str(
+    "def01 1e (reentrant mutate + root.destroy): no crash", err5, "",
+  )
+  r.check("def01 1e: cleanup ran", cleaned_1e.val)
+  r.check_eq_int("def01 1e: container empty", app.as_node().child_count(), 0)
+  flag.dispose()
+  r.check_clean("def01 1e: diagnostics clean", rt)
+
+  // Scenario 1f: Cascaded re-entrant chain (v0 -> v1 -> v2) with ancestor Context[T].
+  app.as_node().clear_children()
+  app.set_inner_html("<span>v0</span><!--computed node--><!--root-->")
+  let theme : @core.Context[String] = @core.create_context("default")
+  let stage = @delta.atom(rt, 0)
+  let c0 = Ref(false)
+  let c1 = Ref(false)
+  let root6 = @core.create_root(rt, app)
+  let err6 = js_run_catching(fn() {
+    let adapter = SmokeHydrateAdapter::new(app)
+    root6.hydrate_with(
+      theme.provide(
+        "pro",
+        @core.dynamic(fn() {
+          let s = stage.get()
+          let t = theme.get()
+          if s == 0 {
+            @core.component(name="Stage0", fn(ctx) {
+              ctx.on_cleanup(fn() { c0.val = true })
+              ctx.use_effect(fn() {
+                stage.set(1)
+                None
+              })
+              @core.span()..text("v0").to_view()
+            })
+          } else if s == 1 {
+            @core.component(name="Stage1", fn(ctx) {
+              ctx.on_cleanup(fn() { c1.val = true })
+              ctx.use_effect(fn() {
+                stage.set(2)
+                None
+              })
+              @core.span()..text("v1-" + t).to_view()
+            })
+          } else {
+            @core.span()..text("v" + s.to_string() + "-" + t).to_view()
+          }
+        }),
+      ),
+      adapter,
+    )
+  })
+  r.check_eq_str("def01 1f (cascaded v0->v1->v2 + context): no crash", err6, "")
+  r.check("def01 1f: stage0 and stage1 cleaned", c0.val && c1.val)
+  r.check_eq_str(
+    "def01 1f: settled at v2-pro",
+    app.as_node().text_content(),
+    "v2-pro",
+  )
+  stage.set(3)
+  r.check_eq_str(
+    "def01 1f: subsequent update to v3-pro",
+    app.as_node().text_content(),
+    "v3-pro",
+  )
+  root6.destroy()
+  stage.dispose()
+  r.check_clean("def01 1f: diagnostics clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
+fn test_hydrate_def01_atom_host_reentrant_updates(r : Runner) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  // Scenario 2a: Element-child AtomHost (anchor_label = None) updated synchronously
+  // during adapter.claim_text callback (v1 -> v2 -> v3).
+  app.set_inner_html("<div id=\"ah-box\">v1</div><!--root-->")
+  let orig_box = @dom.get_element_by_id("ah-box").unwrap()
+  let orig_text = orig_box.as_node().first_child().unwrap()
+  let label = @delta.atom(rt, "v1")
+  let fired = Ref(false)
+  let adapter1 = SmokeHydrateAdapter::new(app, on_claim_text=fn(exp) {
+    if exp == "v1" && !fired.val {
+      fired.val = true
+      label.set("v2")
+      label.set("v3")
+    }
+  })
+  let root1 = @core.create_root(rt, app)
+  root1.hydrate_with(
+    @core.div()..id("ah-box")..rx_text(label).to_view(),
+    adapter1,
+  )
+
+  let after_text = orig_box.as_node().first_child().unwrap()
+  r.check(
+    "def01 2a (AtomHost elem-child): text node identity preserved",
+    orig_text.same_node(after_text),
+  )
+  r.check_eq_str(
+    "def01 2a: text synced to v3 after reentrant update during claim_text",
+    orig_box.as_node().text_content(),
+    "v3",
+  )
+  label.set("v4")
+  r.check_eq_str(
+    "def01 2a: subsequent update synced to v4",
+    orig_box.as_node().text_content(),
+    "v4",
+  )
+  root1.destroy()
+  label.dispose()
+  r.check_clean("def01 2a: diagnostics clean", rt)
+
+  // Scenario 2b: Host-slot AtomHost (Computed, anchor_label = Some("root")) updated
+  // synchronously during adapter.claim_text callback.
+  app.as_node().clear_children()
+  app.set_inner_html("count:1<!--root-->")
+  let orig_root_text = app.as_node().first_child().unwrap()
+  let n = @delta.atom(rt, 1)
+  let derived = @delta.computed(rt, fn() { "count:" + n.get().to_string() })
+  let fired2 = Ref(false)
+  let adapter2 = SmokeHydrateAdapter::new(app, on_claim_text=fn(exp) {
+    if exp == "count:1" && !fired2.val {
+      fired2.val = true
+      n.set(2)
+    }
+  })
+  let root2 = @core.create_root(rt, app)
+  root2.hydrate_with(@core.computed_text(derived), adapter2)
+
+  r.check(
+    "def01 2b (AtomHost host-slot Computed): text identity preserved",
+    orig_root_text.same_node(app.as_node().first_child().unwrap()),
+  )
+  r.check_eq_str(
+    "def01 2b: computed text synced to count:2",
+    app.as_node().text_content(),
+    "count:2",
+  )
+  n.set(3)
+  r.check_eq_str(
+    "def01 2b: subsequent update synced to count:3",
+    app.as_node().text_content(),
+    "count:3",
+  )
+  root2.destroy()
+  derived.dispose()
+  n.dispose()
+  r.check_clean("def01 2b: diagnostics clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
 fn main {
   let r = Runner::new()
   test_portal_element_id_and_selector_targets(r)
@@ -1216,5 +1662,7 @@ fn main {
   test_portal_reentrant_self_destroy(r)
   test_style_sheet_slot_class_composition(r)
   test_hydrate_with_adapter_contract_smoke(r)
+  test_hydrate_def01_function_host_reentrant_updates(r)
+  test_hydrate_def01_atom_host_reentrant_updates(r)
   r.report("ssr_hydration_browser_test")
 }

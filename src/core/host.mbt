@@ -1788,7 +1788,9 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
     return
   }
   self.inner_host = Some(mounted)
-  if !self.is_dead() && self.placeholder.is_connected() {
+  if !self.is_dead() &&
+    self.root.is_attached() &&
+    self.placeholder.is_connected() {
     self.render_gen.flush_attach_queue()
   }
 }
@@ -1902,12 +1904,7 @@ pub impl Host for FunctionHost with fn has_lifecycle_cleanup(self) {
 }
 
 ///|
-pub impl Host for FunctionHost with fn destroy(self, parent_handle) {
-  if self.destroyed {
-    return
-  }
-  self.destroyed = true
-  track_host_destroyed(HostKind::FunctionHost, self.diag_epoch)
+fn FunctionHost::dispose_reactive_tracking(self : FunctionHost) -> Unit {
   match self.effect_handle {
     Some(h) => {
       self.effect_handle = None
@@ -1924,6 +1921,16 @@ pub impl Host for FunctionHost with fn destroy(self, parent_handle) {
     }
     None => ()
   }
+}
+
+///|
+pub impl Host for FunctionHost with fn destroy(self, parent_handle) {
+  if self.destroyed {
+    return
+  }
+  self.destroyed = true
+  track_host_destroyed(HostKind::FunctionHost, self.diag_epoch)
+  self.dispose_reactive_tracking()
   self.destroy_inner_host(parent_handle)
   if !parent_handle {
     match self.text_node {
@@ -2503,15 +2510,23 @@ fn mount_atom_host_hydrate(
 ) -> (AtomHost, @dom.DomNode) {
   let diag_epoch = track_host_created(HostKind::AtomHost)
   let mut text_node_opt : @dom.DomText? = None
-  let mut initial_text = ""
+  let mut latest_text = ""
+  let mut claiming = false
+  let mut updated_during_claim = false
   let binding = bind_atom_text_source(ctx.rt, source, fn(s) {
+    latest_text = s
     match text_node_opt {
       Some(t) => t.set_data(s)
-      None => initial_text = s
+      None => if claiming { updated_during_claim = true }
     }
   })
-  let text_node = adapter.claim_text(initial_text)
+  claiming = true
+  let text_node = adapter.claim_text(latest_text)
+  claiming = false
   text_node_opt = Some(text_node)
+  if updated_during_claim {
+    text_node.set_data(latest_text)
+  }
   let element = text_node.as_node()
   let placeholder = match anchor_label {
     Some(lbl) => adapter.claim_comment(lbl)
@@ -2621,10 +2636,19 @@ fn mount_function_host_hydrate(
     host.placeholder = ph
     return (host, ph)
   }
+  // Defer any synchronous re-entrant recomputations fired while claiming
+  // initial_view and host.placeholder so we never access null_handle or
+  // corrupt the hydration cursor for following siblings.
+  let mut claiming = true
+  let mut pending_recompute = false
   if !deps.is_empty() {
     let handle = ctx.rt.without_owner(fn() {
       ctx.rt.attach_probed_autorun_plain(initial_eval_scope=eval_scope, deps, fn() {
-        host.recompute()
+        if claiming {
+          pending_recompute = true
+        } else {
+          host.recompute()
+        }
       })
     })
     host.effect_handle = Some(handle)
@@ -2634,26 +2658,32 @@ fn mount_function_host_hydrate(
   } else {
     host.static_eval_scope = Some(eval_scope)
   }
-  match initial_view {
+  let ph : @dom.DomNode = match initial_view {
     ViewNode::Text(s) => {
       let t = adapter.claim_text(s)
       host.text_node = Some(t)
-      let ph = match anchor_label {
-        Some(lbl) => adapter.claim_comment(lbl)
+      match anchor_label {
+        Some(lbl) =>
+          if !host.is_dead() || adapter.is_at_comment(lbl) {
+            adapter.claim_comment(lbl)
+          } else {
+            t.as_node()
+          }
         None => t.as_node()
       }
-      host.placeholder = ph
-      (host, ph)
     }
     ViewNode::BoolText(b) => {
       let t = adapter.claim_text(@dom.normalize_bool_text(b))
       host.text_node = Some(t)
-      let ph = match anchor_label {
-        Some(lbl) => adapter.claim_comment(lbl)
+      match anchor_label {
+        Some(lbl) =>
+          if !host.is_dead() || adapter.is_at_comment(lbl) {
+            adapter.claim_comment(lbl)
+          } else {
+            t.as_node()
+          }
         None => t.as_node()
       }
-      host.placeholder = ph
-      (host, ph)
     }
     _ => {
       let (inner, child_ph) = ctx.rt.untrack(fn() {
@@ -2663,18 +2693,69 @@ fn mount_function_host_hydrate(
       })
       if host.is_dead() {
         inner.destroy(false)
-        host.placeholder = child_ph
-        return (host, child_ph)
+        claiming = false
+        let dead_ph = match anchor_label {
+          Some(lbl) =>
+            if adapter.is_at_comment(lbl) {
+              adapter.claim_comment(lbl)
+            } else {
+              child_ph
+            }
+          None =>
+            if adapter.is_at_comment("facet:0") {
+              adapter.claim_comment("facet:0")
+            } else {
+              child_ph
+            }
+        }
+        host.placeholder = dead_ph
+        return (host, dead_ph)
       }
       host.inner_host = Some(inner)
-      let ph = match anchor_label {
+      match anchor_label {
         Some(lbl) => adapter.claim_comment(lbl)
         None => adapter.claim_text("").as_node()
       }
-      host.placeholder = ph
-      (host, ph)
     }
   }
+  host.placeholder = ph
+  claiming = false
+  if pending_recompute && !host.is_dead() {
+    // Re-probe and re-attach a fresh tracked autorun because the deferred
+    // firing during claiming cleared the old effect's tracked dependencies.
+    host.dispose_reactive_tracking()
+    let next_scope = ctx.rt.create_detached_scope()
+    let next_deps : Array[@delta.SignalId] = []
+    let next_view = with_context_env(host.context_env, fn() {
+      ctx.rt.enter_dep_probe(next_deps)
+      let v = ctx.rt.with_scope(next_scope, fn() { source() })
+      ctx.rt.exit_dep_probe()
+      v
+    })
+    if host.is_dead() {
+      next_scope.dispose()
+      return (host, ph)
+    }
+    if !next_deps.is_empty() {
+      let handle = ctx.rt.without_owner(fn() {
+        ctx.rt.attach_probed_autorun_plain(
+          initial_eval_scope=next_scope,
+          next_deps,
+          fn() { host.recompute() },
+        )
+      })
+      host.effect_handle = Some(handle)
+      host.diag_binding_epoch = track_light_binding_created()
+    } else if ctx.rt.is_scope_empty(next_scope.id()) {
+      next_scope.dispose()
+    } else {
+      host.static_eval_scope = Some(next_scope)
+    }
+    ctx.rt.untrack(fn() {
+      ctx.rt.without_owner(fn() { host.apply_view(next_view) })
+    })
+  }
+  (host, ph)
 }
 
 ///|
