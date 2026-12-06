@@ -164,8 +164,8 @@ pub fn Root::render(self : Root, view : ViewNode) -> Unit {
   let frag = @dom.create_document_fragment()
   frag.as_node().append_child(placeholder)
   let ctx : MountCtx = { rt: self.rt, root: self, context_env: None, }
-  let mounted = self.rt.with_scope(scope, fn() {
-    mount_view(ctx, view, placeholder)
+  let mounted = with_context_env(None, fn() {
+    self.rt.with_scope(scope, fn() { mount_view(ctx, view, placeholder) })
   })
   self.host = Some(mounted)
   self.container.as_node().append_child(frag.as_node())

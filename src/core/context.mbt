@@ -43,15 +43,17 @@ pub fn[T] Context::stack_depth(self : Context[T]) -> Int32 {
 
 ///|
 /// Synchronously executes `f` with `value` pushed onto this context's stack,
-/// guaranteeing pop via `defer` on exit.
+/// updating the active `ContextFrame` chain and guaranteeing pop via `defer`.
 pub fn[T, R] Context::with_value(
   self : Context[T],
   value : T,
   f : () -> R raise?,
 ) -> R raise? {
-  self.stack.push(value)
-  defer ignore(self.stack.pop())
-  f()
+  push_context_frame(
+    fn() { self.stack.push(value) },
+    fn() { ignore(self.stack.pop()) },
+    _frame => f(),
+  )
 }
 
 ///|
@@ -97,7 +99,8 @@ pub fn[T] Context::provide_el(
 
 ///|
 /// Immutable linked frame allocated ONLY when mounting a `ContextProvider`
-/// (zero allocation on ordinary elements and components; NOT a `hostPath`).
+/// or calling `Context::with_value` (zero allocation on ordinary elements and
+/// components; NOT a `hostPath`).
 priv struct ContextFrame {
   push : () -> Unit
   pop : () -> Unit
@@ -105,26 +108,83 @@ priv struct ContextFrame {
 }
 
 ///|
-/// Replays a captured `ContextFrame` chain from outermost to innermost before
-/// executing `f`, and pops in exact reverse order via `defer`.
-fn[R] with_context_env(env : ContextFrame?, f : () -> R) -> R {
-  match env {
-    None => f()
-    Some(frame) => {
-      let frames : Array[ContextFrame] = []
-      let mut cur : ContextFrame? = Some(frame)
-      while cur is Some(fr) {
-        frames.push(fr)
-        cur = fr.parent
-      }
-      let len = frames.length()
-      for i = len - 1; i >= 0; i = i - 1 {
-        (frames[i].push)()
-      }
-      defer (for i = 0; i < len; i = i + 1 {
-        (frames[i].pop)()
-      })
-      f()
-    }
+/// Single source of truth for the currently active `ContextFrame` chain on the
+/// call stack. At every instant, all `Context[T].stack` contents are isomorphic
+/// to `active_context_state.current` pushed outermost -> innermost.
+priv struct ActiveContextState {
+  mut current : ContextFrame?
+}
+
+///|
+let active_context_state : ActiveContextState = { current: None, }
+
+///|
+/// Collects a `ContextFrame` chain from innermost to outermost.
+fn collect_context_frames(env : ContextFrame?) -> Array[ContextFrame] {
+  let frames : Array[ContextFrame] = []
+  let mut cur = env
+  while cur is Some(fr) {
+    frames.push(fr)
+    cur = fr.parent
   }
+  frames
+}
+
+///|
+/// Pushes a single `ContextFrame` onto both its `Context[T]` stack and
+/// `active_context_state`, restoring both via `defer` on exit.
+fn[R] push_context_frame(
+  push : () -> Unit,
+  pop : () -> Unit,
+  f : (ContextFrame) -> R raise?,
+) -> R raise? {
+  let prev = active_context_state.current
+  let frame : ContextFrame = { push, pop, parent: prev, }
+  push()
+  active_context_state.current = Some(frame)
+  defer {
+    active_context_state.current = prev
+    pop()
+  }
+  f(frame)
+}
+
+///|
+/// Switches the active `Context` environment strictly to `env` (completely
+/// isolating from any caller `ContextProvider` frames currently on the call
+/// stack), executes `f`, and restores the caller's exact `Context` stack via
+/// `defer`.
+///
+/// Fast path: when both current active env and target `env` are `None`,
+/// executes `f()` directly with zero allocations.
+fn[R] with_context_env(env : ContextFrame?, f : () -> R raise?) -> R raise? {
+  let prev = active_context_state.current
+  if prev is None && env is None {
+    return f()
+  }
+  let prev_frames = collect_context_frames(prev)
+  let plen = prev_frames.length()
+  // Unwind active caller frames innermost -> outermost so no caller Context leaks.
+  for i = 0; i < plen; i = i + 1 {
+    (prev_frames[i].pop)()
+  }
+  let target_frames = collect_context_frames(env)
+  let tlen = target_frames.length()
+  // Replay target frames outermost -> innermost.
+  for i = tlen - 1; i >= 0; i = i - 1 {
+    (target_frames[i].push)()
+  }
+  active_context_state.current = env
+  defer {
+    // Unwind target frames innermost -> outermost.
+    for i = 0; i < tlen; i = i + 1 {
+      (target_frames[i].pop)()
+    }
+    // Restore caller frames outermost -> innermost.
+    for i = plen - 1; i >= 0; i = i - 1 {
+      (prev_frames[i].push)()
+    }
+    active_context_state.current = prev
+  }
+  f()
 }

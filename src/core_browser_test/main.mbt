@@ -2420,6 +2420,581 @@ fn test_m02_1_adversarial_edge_cases(r : Runner, app : @dom.DomElement) -> Unit 
 }
 
 ///|
+fn test_def02_reentrant_context_isolation(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let nested_box = make_container(app)
+  let root = @core.create_root(rt, box)
+  let nested_root = @core.create_root(rt, nested_box)
+  let theme : @core.Context[String] = @core.create_context("light")
+  let level : @core.Context[Int32] = @core.create_context(0)
+
+  scope.with_scope(() => {
+    let trig_effect = @delta.atom(rt, 0)
+    let trig_render = @delta.atom(rt, 0)
+    let trig_partial = @delta.atom(rt, 0)
+    let trig_recompute_src = @delta.atom(rt, 0)
+    let trig_recompute_dst = @delta.atom(rt, 0)
+
+    let tree = @core.div()
+      ..id("def02-root")
+      // Sibling outside any provider (triggered by use_effect inside theme="dark").
+      ..child_el(
+        @core.span()
+        ..id("def02-sib-effect")
+        ..dynamic(fn() {
+          let v = trig_effect.get()
+          @core.text(
+            v.to_string() + ":" + theme.get() + ":" + level.get().to_string(),
+          )
+        }),
+      )
+      // Sibling outside any provider (triggered by Component::render inside theme="dark").
+      ..child_el(
+        @core.span()
+        ..id("def02-sib-render")
+        ..dynamic(fn() {
+          let v = trig_render.get()
+          @core.text(
+            v.to_string() + ":" + theme.get() + ":" + level.get().to_string(),
+          )
+        }),
+      )
+      // Sibling with ONLY level=9 (no theme provider; triggered inside theme="dark" + level=2).
+      ..child(
+        level.provide_el(
+          9,
+          @core.span()
+          ..id("def02-sib-partial")
+          ..dynamic(fn() {
+            let v = trig_partial.get()
+            @core.text(
+              v.to_string() + ":" + theme.get() + ":" + level.get().to_string(),
+            )
+          }),
+        ),
+      )
+      // Sibling with ONLY level=7 (triggered during delayed FunctionHost recompute under theme="amber" + level=4).
+      ..child(
+        level.provide_el(
+          7,
+          @core.span()
+          ..id("def02-sib-recompute")
+          ..dynamic(fn() {
+            let v = trig_recompute_dst.get()
+            @core.text(
+              v.to_string() + ":" + theme.get() + ":" + level.get().to_string(),
+            )
+          }),
+        ),
+      )
+      // Caller branch under theme="dark" + level=2 triggering all re-entrant updates + nested Root::render.
+      ..child(
+        theme.provide(
+          "dark",
+          level.provide(
+            2,
+            @core.fragment([
+              @core.component(name="Def02Trigger", fn(ctx) {
+                // Synchronous trigger during render:
+                trig_render.set(1)
+                // Nested independent Root::render during mount:
+                nested_root.render(
+                  @core.component(name="Def02NestedRootComp", fn(nc) {
+                    @core.span()
+                    ..id("def02-nested-root-val")
+                    ..text(
+                      nc.use_context(theme) +
+                      ":" +
+                      nc.use_context(level).to_string(),
+                    )
+                    .to_view()
+                  }),
+                )
+                // Synchronous triggers during use_effect:
+                ctx.use_effect(fn() {
+                  trig_effect.set(1)
+                  trig_partial.set(1)
+                  None
+                })
+                @core.span()
+                ..id("def02-trigger-self")
+                ..text(
+                  ctx.use_context(theme) +
+                  ":" +
+                  ctx.use_context(level).to_string(),
+                )
+                .to_view()
+              }),
+              // Trailing child in caller branch must still see "dark:2"!
+              @core.component(name="Def02CallerTrailing", fn(ctx) {
+                @core.span()
+                ..id("def02-caller-trailing")
+                ..text(
+                  ctx.use_context(theme) +
+                  ":" +
+                  ctx.use_context(level).to_string(),
+                )
+                .to_view()
+              }),
+            ]),
+          ),
+        ),
+      )
+      // Caller branch that triggers sibling during a delayed FunctionHost recompute!
+      ..child(
+        theme.provide(
+          "amber",
+          level.provide(
+            4,
+            @core.div()
+            ..id("def02-recompute-caller")
+            ..dynamic(fn() {
+              let s = trig_recompute_src.get()
+              if s > 0 {
+                trig_recompute_dst.set(s)
+              }
+              @core.text(
+                s.to_string() +
+                ":" +
+                theme.get() +
+                ":" +
+                level.get().to_string(),
+              )
+            })
+            .to_view(),
+          ),
+        ),
+      )
+      .to_view()
+
+    root.render(tree)
+
+    r.check_eq_str(
+      "DEF-02: sibling outside provider during use_effect reads default light:0",
+      box.query_selector("#def02-sib-effect").unwrap().as_node().text_content(),
+      "1:light:0",
+    )
+    r.check_eq_str(
+      "DEF-02: sibling outside provider during render reads default light:0",
+      box.query_selector("#def02-sib-render").unwrap().as_node().text_content(),
+      "1:light:0",
+    )
+    r.check_eq_str(
+      "DEF-02: sibling with level=9 must NOT leak theme=dark",
+      box.query_selector("#def02-sib-partial").unwrap().as_node().text_content(),
+      "1:light:9",
+    )
+    r.check_eq_str(
+      "DEF-02: nested Root::render during mount reads default light:0",
+      nested_box
+      .query_selector("#def02-nested-root-val")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "light:0",
+    )
+    r.check_eq_str(
+      "DEF-02: caller trailing sibling still reads dark:2 after re-entry",
+      box
+      .query_selector("#def02-caller-trailing")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "dark:2",
+    )
+    r.check_eq_int(
+      "DEF-02: theme stack_depth == 0 after mount",
+      theme.stack_depth(),
+      0,
+    )
+    r.check_eq_int(
+      "DEF-02: level stack_depth == 0 after mount",
+      level.stack_depth(),
+      0,
+    )
+
+    // Trigger cross-branch re-entry during delayed FunctionHost recompute!
+    trig_recompute_src.set(5)
+    r.check_eq_str(
+      "DEF-02: sibling with level=7 during delayed recompute reads light:7",
+      box
+      .query_selector("#def02-sib-recompute")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "5:light:7",
+    )
+    r.check_eq_str(
+      "DEF-02: recomputing caller restores amber:4 after re-entry",
+      box
+      .query_selector("#def02-recompute-caller")
+      .unwrap()
+      .as_node()
+      .text_content(),
+      "5:amber:4",
+    )
+    r.check_eq_int(
+      "DEF-02: theme stack_depth == 0 after delayed recompute",
+      theme.stack_depth(),
+      0,
+    )
+    r.check_eq_int(
+      "DEF-02: level stack_depth == 0 after delayed recompute",
+      level.stack_depth(),
+      0,
+    )
+  })
+
+  nested_root.destroy()
+  root.destroy()
+  scope.dispose()
+  r.check_eq_int(
+    "DEF-02: theme stack_depth == 0 after destroy",
+    theme.stack_depth(),
+    0,
+  )
+  r.check_eq_int(
+    "DEF-02: level stack_depth == 0 after destroy",
+    level.stack_depth(),
+    0,
+  )
+  r.check_eq_int(
+    "DEF-02: nested_box empty",
+    nested_box.as_node().child_count(),
+    0,
+  )
+  assert_clean_after_destroy(
+    r, "def02_reentrant_context_isolation", rt, box, root,
+  )
+  cleanup_container(nested_box)
+  cleanup_container(box)
+}
+
+///|
+fn test_def03_static_array_cleanup_mutation(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  // Scenario A: Root top-level StaticArrayHost where child_hosts[0] ComponentHost
+  // directly returns FunctionHost (so StaticArrayHost.first_node() == FunctionHost.first_node()),
+  // and on_cleanup mutates signal to replace first DOM node (Text("A") -> <span>B</span>).
+  @core.enable_retained_diagnostics(reset=true)
+  let rt1 = @delta.Runtime::new()
+  let sc1 = rt1.create_scope()
+  let box1 = make_container(app)
+  let root1 = @core.create_root(rt1, box1)
+  sc1.with_scope(() => {
+    let mode = @delta.atom(rt1, 0)
+    let cleanup_saw_connected = Ref(false)
+    let cleanup_saw_handle = Ref(false)
+    let href : @core.Ref[String] = @core.create_ref()
+    root1.render(
+      @core.static_array([
+        @core.component(name="Def03FirstComp", fn(ctx) {
+          ctx.expose_to(href, "h1")
+          ctx.on_cleanup(fn() {
+            cleanup_saw_handle.val = href.get() == Some("h1")
+            cleanup_saw_connected.val = box1.as_node().child_count() > 0 &&
+              box1.as_node().first_child().unwrap().is_connected()
+            // Replace first DOM node inside FunctionHost during on_cleanup!
+            mode.set(1)
+          })
+          @core.dynamic(fn() {
+            if mode.get() == 0 {
+              @core.text("A")
+            } else {
+              @core.view(@core.span()..text("B"))
+            }
+          })
+        }),
+        @core.text("|tail"),
+      ]),
+    )
+    r.check_eq_str(
+      "DEF-03A: initial text",
+      box1.as_node().text_content(),
+      "A|tail",
+    )
+    root1.destroy()
+    r.check(
+      "DEF-03A: expose_to ref alive during on_cleanup",
+      cleanup_saw_handle.val,
+    )
+    r.check(
+      "DEF-03A: DOM connected during on_cleanup",
+      cleanup_saw_connected.val,
+    )
+    r.check("DEF-03A: expose_to ref detached after destroy", href.get() is None)
+    r.check_eq_str(
+      "DEF-03A: text empty after destroy",
+      box1.as_node().text_content(),
+      "",
+    )
+    r.check_eq_int(
+      "DEF-03A: zero orphan DOM nodes after destroy",
+      box1.as_node().child_count(),
+      0,
+    )
+  })
+  sc1.dispose()
+  assert_clean_after_destroy(r, "def03_root_on_cleanup", rt1, box1, root1)
+  cleanup_container(box1)
+
+  // Scenario B: Root top-level StaticArrayHost where child_hosts[0] directly returns FunctionHost
+  // and use_layout_effect cleanup + use_effect cleanup replace Element(ref) -> Text -> Element!
+  @core.enable_retained_diagnostics(reset=true)
+  let rt2 = @delta.Runtime::new()
+  let sc2 = rt2.create_scope()
+  let box2 = make_container(app)
+  let root2 = @core.create_root(rt2, box2)
+  sc2.with_scope(() => {
+    let phase = @delta.atom(rt2, 0)
+    let layout_conn = Ref(false)
+    let effect_conn = Ref(false)
+    let el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    root2.render(
+      @core.static_array([
+        @core.component(name="Def03EffectComp", fn(ctx) {
+          ctx.use_layout_effect(fn() {
+            Some(fn() {
+              layout_conn.val = match el_ref.get() {
+                Some(el) => el.as_node().is_connected()
+                None => false
+              }
+              phase.set(1)
+            })
+          })
+          ctx.use_effect(fn() {
+            Some(fn() {
+              effect_conn.val = box2.as_node().child_count() > 0 &&
+                box2.as_node().first_child().unwrap().is_connected()
+              phase.set(2)
+            })
+          })
+          @core.dynamic(fn() {
+            let p = phase.get()
+            if p == 0 {
+              @core.view(@core.em()..ref_el(el_ref)..text("E0"))
+            } else if p == 1 {
+              @core.text("T1")
+            } else {
+              @core.view(@core.strong()..text("E2"))
+            }
+          })
+        }),
+        @core.text("|end"),
+      ]),
+    )
+    r.check_eq_str(
+      "DEF-03B: initial text",
+      box2.as_node().text_content(),
+      "E0|end",
+    )
+    root2.destroy()
+    r.check("DEF-03B: DOM connected in layout_effect cleanup", layout_conn.val)
+    r.check("DEF-03B: DOM connected in use_effect cleanup", effect_conn.val)
+    r.check("DEF-03B: ref detached after destroy", el_ref.get() is None)
+    r.check_eq_str(
+      "DEF-03B: text empty after destroy",
+      box2.as_node().text_content(),
+      "",
+    )
+    r.check_eq_int(
+      "DEF-03B: zero orphan DOM nodes after destroy",
+      box2.as_node().child_count(),
+      0,
+    )
+  })
+  sc2.dispose()
+  assert_clean_after_destroy(r, "def03_root_effect_cleanups", rt2, box2, root2)
+  cleanup_container(box2)
+
+  // Scenario C: StaticArrayHost directly inside FunctionHost (parent_handle == false on branch switch).
+  @core.enable_retained_diagnostics(reset=true)
+  let rt3 = @delta.Runtime::new()
+  let sc3 = rt3.create_scope()
+  let box3 = make_container(app)
+  let root3 = @core.create_root(rt3, box3)
+  sc3.with_scope(() => {
+    let show_arr = @delta.atom(rt3, true)
+    let inner_mode = @delta.atom(rt3, 0)
+    let saw_conn = Ref(false)
+    let r3 : @core.Ref[@dom.DomElement] = @core.create_ref()
+    root3.render(
+      @core.dynamic(fn() {
+        if show_arr.get() {
+          @core.static_array([
+            @core.component(name="Def03InFnComp", fn(ctx) {
+              ctx.on_cleanup(fn() {
+                saw_conn.val = match r3.get() {
+                  Some(el) => el.as_node().is_connected()
+                  None => false
+                }
+                inner_mode.set(1)
+              })
+              @core.dynamic(fn() {
+                if inner_mode.get() == 0 {
+                  @core.view(@core.span()..ref_el(r3)..text("OLD"))
+                } else {
+                  @core.text("SWAPPED")
+                }
+              })
+            }),
+            @core.text("|fn-tail"),
+          ])
+        } else {
+          @core.view(@core.p()..id("def03-replaced")..text("CLEAN"))
+        }
+      }),
+    )
+    r.check_eq_str(
+      "DEF-03C: initial text",
+      box3.as_node().text_content(),
+      "OLD|fn-tail",
+    )
+    show_arr.set(false)
+    r.check(
+      "DEF-03C: DOM connected during FunctionHost-triggered cleanup",
+      saw_conn.val,
+    )
+    r.check("DEF-03C: ref detached after FunctionHost switch", r3.get() is None)
+    r.check_eq_str(
+      "DEF-03C: zero orphan text after FunctionHost branch switch",
+      box3.as_node().text_content(),
+      "CLEAN",
+    )
+    root3.destroy()
+    r.check_eq_str(
+      "DEF-03C: text empty after destroy",
+      box3.as_node().text_content(),
+      "",
+    )
+    r.check_eq_int(
+      "DEF-03C: zero orphan DOM nodes after destroy",
+      box3.as_node().child_count(),
+      0,
+    )
+  })
+  sc3.dispose()
+  assert_clean_after_destroy(r, "def03_in_function_host", rt3, box3, root3)
+  cleanup_container(box3)
+
+  // Scenario D: StaticArrayHost directly returned by ComponentHost at Root top-level (parent_handle == false).
+  @core.enable_retained_diagnostics(reset=true)
+  let rt4 = @delta.Runtime::new()
+  let sc4 = rt4.create_scope()
+  let box4 = make_container(app)
+  let root4 = @core.create_root(rt4, box4)
+  sc4.with_scope(() => {
+    let comp_mode = @delta.atom(rt4, 0)
+    root4.render(
+      @core.component(name="Def03CompWrappingArray", fn(_ctx) {
+        @core.static_array([
+          @core.component(name="Def03NestedArrFirst", fn(c2) {
+            c2.on_cleanup(fn() { comp_mode.set(1) })
+            @core.dynamic(fn() {
+              if comp_mode.get() == 0 {
+                @core.text("C0")
+              } else {
+                @core.view(@core.span()..text("C1"))
+              }
+            })
+          }),
+          @core.text("|c-tail"),
+        ])
+      }),
+    )
+    r.check_eq_str(
+      "DEF-03D: initial text",
+      box4.as_node().text_content(),
+      "C0|c-tail",
+    )
+    root4.destroy()
+    r.check_eq_str(
+      "DEF-03D: text empty after destroy",
+      box4.as_node().text_content(),
+      "",
+    )
+    r.check_eq_int(
+      "DEF-03D: zero orphan DOM nodes after destroy",
+      box4.as_node().child_count(),
+      0,
+    )
+  })
+  sc4.dispose()
+  assert_clean_after_destroy(r, "def03_in_component_host", rt4, box4, root4)
+  cleanup_container(box4)
+
+  // Scenario E: FunctionHost holding StaticArrayHost destroyed directly by root.destroy()
+  // (outside any delta wave, so on_cleanup signal mutation synchronously replaces first DOM node!).
+  @core.enable_retained_diagnostics(reset=true)
+  let rt5 = @delta.Runtime::new()
+  let sc5 = rt5.create_scope()
+  let box5 = make_container(app)
+  let root5 = @core.create_root(rt5, box5)
+  sc5.with_scope(() => {
+    let outer_flag = @delta.atom(rt5, true)
+    let inner_mode = @delta.atom(rt5, 0)
+    let saw_conn = Ref(false)
+    let r5 : @core.Ref[@dom.DomElement] = @core.create_ref()
+    root5.render(
+      @core.dynamic(fn() {
+        if outer_flag.get() {
+          @core.static_array([
+            @core.component(name="Def03FnDestroyComp", fn(ctx) {
+              ctx.on_cleanup(fn() {
+                saw_conn.val = match r5.get() {
+                  Some(el) => el.as_node().is_connected()
+                  None => false
+                }
+                inner_mode.set(1)
+              })
+              @core.dynamic(fn() {
+                if inner_mode.get() == 0 {
+                  @core.view(@core.span()..ref_el(r5)..text("F0"))
+                } else {
+                  @core.text("F1")
+                }
+              })
+            }),
+            @core.text("|f-tail"),
+          ])
+        } else {
+          @core.empty()
+        }
+      }),
+    )
+    r.check_eq_str(
+      "DEF-03E: initial text",
+      box5.as_node().text_content(),
+      "F0|f-tail",
+    )
+    root5.destroy()
+    r.check("DEF-03E: DOM connected during cleanup", saw_conn.val)
+    r.check("DEF-03E: ref detached after destroy", r5.get() is None)
+    r.check_eq_str(
+      "DEF-03E: text empty after destroy",
+      box5.as_node().text_content(),
+      "",
+    )
+    r.check_eq_int(
+      "DEF-03E: zero orphan DOM nodes after destroy",
+      box5.as_node().child_count(),
+      0,
+    )
+  })
+  sc5.dispose()
+  assert_clean_after_destroy(r, "def03_fn_root_destroy", rt5, box5, root5)
+  cleanup_container(box5)
+}
+
+///|
 fn main {
   let r = Runner::new()
   let app = @dom.get_element_by_id("app").unwrap()
@@ -2433,6 +3008,8 @@ fn main {
   test_component_host_lifecycle_and_expose(r, app)
   test_context_provider_and_delayed_replay(r, app)
   test_m02_1_adversarial_edge_cases(r, app)
+  test_def02_reentrant_context_isolation(r, app)
+  test_def03_static_array_cleanup_mutation(r, app)
   @core.disable_retained_diagnostics()
   r.finish("core_browser_test")
 }

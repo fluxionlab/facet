@@ -399,7 +399,10 @@ pub impl Host for StaticArrayHost with fn destroy(self, parent_handle) {
   }
   self.destroyed = true
   track_host_destroyed(HostKind::StaticArrayHost, self.diag_epoch)
-  if !parent_handle && Host::force_handle_element(self) {
+  if !parent_handle {
+    // Destroy each child host with `parent_handle = false` so child cleanups
+    // run while their DOM is still connected AND each child removes its own
+    // current DOM interval (even if cleanup mutated signals to replace first_node).
     for h in self.child_hosts {
       h.destroy(false)
     }
@@ -411,16 +414,10 @@ pub impl Host for StaticArrayHost with fn destroy(self, parent_handle) {
       None => ()
     }
     self.placeholder.remove()
-    return
-  }
-  // Capture range start BEFORE destroying children so child component cleanups
-  // and ref detachments run while the DOM interval is still intact.
-  let range_first = Host::first_node(self)
-  for h in self.child_hosts {
-    h.destroy(!h.force_handle_element())
-  }
-  if !parent_handle {
-    safe_delete_range(range_first, self.placeholder)
+  } else {
+    for h in self.child_hosts {
+      h.destroy(!h.force_handle_element())
+    }
   }
 }
 
@@ -1224,27 +1221,21 @@ fn materialize_children_into(
         let h = mount_component_host(ctx, comp_bp, ph)
         collector.add_child_host(h)
       }
-      ViewNode::ContextProvider(cp_bp) => {
-        let frame : ContextFrame = {
-          push: cp_bp.push,
-          pop: cp_bp.pop,
-          parent: ctx.context_env,
-        }
-        let child_ctx : MountCtx = {
-          rt: ctx.rt,
-          root: ctx.root,
-          context_env: Some(frame),
-        }
-        (cp_bp.push)()
-        defer (cp_bp.pop)()
-        materialize_children_into(
-          child_ctx,
-          parent,
-          [cp_bp.child],
-          is_element_parent,
-          collector,
-        )
-      }
+      ViewNode::ContextProvider(cp_bp) =>
+        push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
+          let child_ctx : MountCtx = {
+            rt: ctx.rt,
+            root: ctx.root,
+            context_env: Some(frame),
+          }
+          materialize_children_into(
+            child_ctx,
+            parent,
+            [cp_bp.child],
+            is_element_parent,
+            collector,
+          )
+        })
     }
   }
 }
@@ -2009,20 +2000,14 @@ fn mount_view(
       mount_function_host(ctx, render, placeholder) as &Host
     ViewNode::Component(comp_bp) =>
       mount_component_host(ctx, comp_bp, placeholder) as &Host
-    ViewNode::ContextProvider(cp_bp) => {
-      let frame : ContextFrame = {
-        push: cp_bp.push,
-        pop: cp_bp.pop,
-        parent: ctx.context_env,
-      }
-      let child_ctx : MountCtx = {
-        rt: ctx.rt,
-        root: ctx.root,
-        context_env: Some(frame),
-      }
-      (cp_bp.push)()
-      defer (cp_bp.pop)()
-      mount_view(child_ctx, cp_bp.child, placeholder)
-    }
+    ViewNode::ContextProvider(cp_bp) =>
+      push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
+        let child_ctx : MountCtx = {
+          rt: ctx.rt,
+          root: ctx.root,
+          context_env: Some(frame),
+        }
+        mount_view(child_ctx, cp_bp.child, placeholder)
+      })
   }
 }
