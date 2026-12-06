@@ -1032,6 +1032,27 @@ test "ElementBlueprint::children_mode, canonical_attr_key, and is_static_attr_sh
     @core.ElementTextMode::Normal,
   )
 
+  // 5. is_controlled_select single source of truth
+  assert_eq(@core.select().blueprint().is_controlled_select(), false)
+  assert_eq(@core.select()..value("a").blueprint().is_controlled_select(), true)
+  assert_eq(
+    @core.select()..select_values(["a", "b"]).blueprint().is_controlled_select(),
+    true,
+  )
+  assert_eq(
+    @core.select()..attr("value", "a").blueprint().is_controlled_select(),
+    true,
+  )
+  assert_eq(
+    @core.html_el("SELECT")..value("x").blueprint().is_controlled_select(),
+    true,
+  )
+  assert_eq(
+    @core.svg_el("select")..value("x").blueprint().is_controlled_select(),
+    false,
+  )
+  assert_eq(@core.div()..value("x").blueprint().is_controlled_select(), false)
+
   scope.dispose()
   assert_true(rt.diagnostics().is_clean())
 }

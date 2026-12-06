@@ -698,46 +698,64 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_text(
   let frame = self.top()
   match frame.text_mode {
     Rcdata | Rawtext =>
-      match frame.next_node {
-        Some(node) =>
-          match node.as_text() {
-            Some(t) =>
-              if t.data() == expected {
-                frame.next_node = node.next_sibling()
-                t
-              } else {
+      if expected == "" {
+        // Empty text contributes 0 characters to HTML5 RCDATA/RAWTEXT text nodes:
+        // insert a fresh empty DomText before `frame.next_node` without consuming
+        // any remaining sibling text.
+        let fresh = @dom.create_text_node("")
+        frame.parent.insert_before(fresh.as_node(), frame.next_node)
+        fresh
+      } else {
+        match frame.next_node {
+          Some(node) =>
+            match node.as_text() {
+              Some(t) => {
+                let actual = t.data()
+                if actual == expected {
+                  frame.next_node = node.next_sibling()
+                  t
+                } else if actual.has_prefix(expected) {
+                  // HTML5 merges adjacent text units inside RCDATA/RAWTEXT into
+                  // a single DomText node: split in place so the first text node
+                  // keeps its DOM identity and subsequent siblings claim the tail.
+                  let tail = actual[expected.length():].to_owned()
+                  t.set_data(expected)
+                  let rem = @dom.create_text_node(tail)
+                  frame.parent.insert_before(rem.as_node(), node.next_sibling())
+                  frame.next_node = Some(rem.as_node())
+                  t
+                } else {
+                  self.report_mismatch(
+                    TextMismatch,
+                    "Text(" + expected + ")",
+                    "Text(" + actual + ")",
+                  )
+                  let after = node.next_sibling()
+                  node.remove()
+                  frame.next_node = after
+                  let fresh = @dom.create_text_node(expected)
+                  frame.parent.insert_before(fresh.as_node(), frame.next_node)
+                  fresh
+                }
+              }
+              None => {
                 self.report_mismatch(
                   TextMismatch,
                   "Text(" + expected + ")",
-                  "Text(" + t.data() + ")",
+                  summarize_node(Some(node)),
                 )
-                let after = node.next_sibling()
-                node.remove()
-                frame.next_node = after
+                drop_mismatched_unit(frame)
                 let fresh = @dom.create_text_node(expected)
                 frame.parent.insert_before(fresh.as_node(), frame.next_node)
                 fresh
               }
-            None => {
-              self.report_mismatch(
-                TextMismatch,
-                "Text(" + expected + ")",
-                summarize_node(Some(node)),
-              )
-              drop_mismatched_unit(frame)
-              let fresh = @dom.create_text_node(expected)
-              frame.parent.insert_before(fresh.as_node(), frame.next_node)
-              fresh
             }
-          }
-        None => {
-          // Empty RCDATA/RAWTEXT elements parse with 0 child nodes in HTML5.
-          if expected != "" {
+          None => {
             self.report_mismatch(TextMismatch, "Text(" + expected + ")", "eof")
+            let fresh = @dom.create_text_node(expected)
+            frame.parent.insert_before(fresh.as_node(), None)
+            fresh
           }
-          let fresh = @dom.create_text_node(expected)
-          frame.parent.insert_before(fresh.as_node(), None)
-          fresh
         }
       }
     Normal =>
@@ -866,11 +884,17 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_comment(
       node
     }
     other => {
-      self.report_mismatch(
-        CommentAnchorMissing,
-        "Comment(<!--" + expected + "-->)",
-        summarize_node(other),
-      )
+      // HTML5 RCDATA/RAWTEXT cannot contain HTML comments in SSR output:
+      // insert the structural anchor comment silently before `frame.next_node`.
+      match frame.text_mode {
+        Normal =>
+          self.report_mismatch(
+            CommentAnchorMissing,
+            "Comment(<!--" + expected + "-->)",
+            summarize_node(other),
+          )
+        Rcdata | Rawtext => ()
+      }
       let fresh = @dom.create_comment(expected).as_node()
       frame.parent.insert_before(fresh, frame.next_node)
       fresh
@@ -918,6 +942,11 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn reconcile_rx_list_tai
   anchor_label,
 ) {
   let frame = self.top()
+  match frame.text_mode {
+    Rcdata | Rawtext =>
+      return @core.HydrateAdapter::claim_comment(self, anchor_label)
+    Normal => ()
+  }
   let mut removed_extra = false
   while frame.next_node is Some(node) {
     if is_comment_with_data(node, anchor_label) {

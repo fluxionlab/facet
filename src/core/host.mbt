@@ -937,6 +937,9 @@ fn apply_element_attrs(
       // Verify effective (non-shadowed) static attributes against pre-hydration
       // SSR DOM BEFORE any attribute/property mutation runs, using the single
       // source of truth `ElementBlueprint::is_static_attr_shadowed`.
+      let is_controlled_option = ctx.in_controlled_select &&
+        !is_svg &&
+        ascii_lower_tag(bp.tag) == "option"
       let alen = attrs.length()
       for i = 0; i < alen; i = i + 1 {
         if bp.is_static_attr_shadowed(i) {
@@ -945,7 +948,10 @@ fn apply_element_attrs(
         match attrs[i] {
           StaticStr(name, v) => ad.verify_static_attr(el, name, Some(v), is_svg)
           StaticOptStr(name, v) => ad.verify_static_attr(el, name, v, is_svg)
-          StaticBool(name, v) => ad.verify_static_bool_attr(el, name, v, is_svg)
+          StaticBool(name, v) =>
+            if !(is_controlled_option && name == "selected") {
+              ad.verify_static_bool_attr(el, name, v, is_svg)
+            }
           _ => ()
         }
       }
@@ -1377,6 +1383,7 @@ fn materialize_children_into(
             gen: ctx.gen,
             context_env: Some(frame),
             hydrate: ctx.hydrate,
+            in_controlled_select: ctx.in_controlled_select,
           }
           materialize_children_into(
             child_ctx,
@@ -1792,6 +1799,7 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
     gen: self.render_gen,
     context_env: self.context_env,
     hydrate: None,
+    in_controlled_select: false,
   }
   let mounted = mount_view(child_ctx, view, child_ph)
   if self.is_dead() || self.render_version != ver {
@@ -2274,6 +2282,7 @@ fn mount_view(
           gen: ctx.gen,
           context_env: Some(frame),
           hydrate: ctx.hydrate,
+          in_controlled_select: ctx.in_controlled_select,
         }
         mount_view(child_ctx, cp_bp.child, placeholder)
       })
@@ -2325,25 +2334,70 @@ fn hydrate_element(
       let tag_lower = ascii_lower_tag(bp.tag)
       match bp.children_mode() {
         Void | InnerHtmlControlled | TextareaValueControlled => ()
-        NormalChildren =>
+        NormalChildren => {
+          let child_in_ctrl_select = if !bp.is_svg && tag_lower == "select" {
+            bp.is_controlled_select()
+          } else if !bp.is_svg && tag_lower == "optgroup" {
+            ctx.in_controlled_select
+          } else {
+            false
+          }
+          let child_ctx : MountCtx = if child_in_ctrl_select ==
+            ctx.in_controlled_select {
+            ctx
+          } else {
+            {
+              rt: ctx.rt,
+              root: ctx.root,
+              gen: ctx.gen,
+              context_env: ctx.context_env,
+              hydrate: ctx.hydrate,
+              in_controlled_select: child_in_ctrl_select,
+            }
+          }
           if !bp.is_svg &&
             tag_lower == "table" &&
             table_needs_tbody_wrap(bp.children) {
             if adapter.enter_table_tbody(el) {
-              hydrate_children_into(ctx, adapter, bp.children, true, collector)
-              adapter.exit_table_tbody()
+              hydrate_children_into(
+                child_ctx,
+                adapter,
+                bp.children,
+                true,
+                collector,
+              )
+              if ctx.gen.alive {
+                adapter.exit_table_tbody()
+              }
             } else {
               adapter.enter_element(el, bp.tag, bp.is_svg)
-              hydrate_children_into(ctx, adapter, bp.children, true, collector)
-              adapter.exit_element()
+              hydrate_children_into(
+                child_ctx,
+                adapter,
+                bp.children,
+                true,
+                collector,
+              )
+              if ctx.gen.alive {
+                adapter.exit_element()
+              }
             }
           } else {
             adapter.enter_element(el, bp.tag, bp.is_svg)
-            hydrate_children_into(ctx, adapter, bp.children, true, collector)
-            adapter.exit_element()
+            hydrate_children_into(
+              child_ctx,
+              adapter,
+              bp.children,
+              true,
+              collector,
+            )
+            if ctx.gen.alive {
+              adapter.exit_element()
+            }
           }
+        }
       }
-      if !bp.is_svg && tag_lower == "select" && !bp.form_bindings.is_empty() {
+      if ctx.gen.alive && !bp.is_svg && tag_lower == "select" {
         el.replay_owner_select_value()
       }
       el
@@ -2355,9 +2409,12 @@ fn hydrate_element(
         gen: ctx.gen,
         context_env: ctx.context_env,
         hydrate: None,
+        in_controlled_select: false,
       }
       let el = materialize_element(csr_ctx, bp, collector)
-      parent.insert_before(el.as_node(), ref_node)
+      if ctx.gen.alive {
+        parent.insert_before(el.as_node(), ref_node)
+      }
       el
     }
   }
@@ -2454,6 +2511,7 @@ fn hydrate_children_into(
             gen: ctx.gen,
             context_env: Some(frame),
             hydrate: ctx.hydrate,
+            in_controlled_select: ctx.in_controlled_select,
           }
           hydrate_children_into(
             child_ctx,
@@ -2510,6 +2568,19 @@ fn mount_atom_host_hydrate(
       None => if claiming { updated_during_claim = true }
     }
   })
+  if !ctx.gen.alive {
+    let dead_ph = @dom.create_comment("dead").as_node()
+    return (
+      {
+        element: dead_ph,
+        placeholder: dead_ph,
+        binding,
+        destroyed: false,
+        diag_epoch,
+      },
+      dead_ph,
+    )
+  }
   claiming = true
   let text_node = adapter.claim_text(latest_text)
   claiming = false
@@ -2986,6 +3057,7 @@ fn mount_view_hydrate(
           gen: ctx.gen,
           context_env: Some(frame),
           hydrate: ctx.hydrate,
+          in_controlled_select: ctx.in_controlled_select,
         }
         mount_view_hydrate(child_ctx, adapter, cp_bp.child, anchor_label)
       })

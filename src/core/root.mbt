@@ -97,6 +97,7 @@ priv struct MountCtx {
   gen : RenderGeneration
   context_env : ContextFrame?
   hydrate : &HydrateAdapter?
+  in_controlled_select : Bool
 }
 
 ///|
@@ -236,6 +237,7 @@ fn Root::render_with_context(
     gen,
     context_env,
     hydrate: None,
+    in_controlled_select: false,
   }
   let mounted = with_context_env(context_env, fn() {
     self.rt.with_scope(scope, fn() { mount_view(ctx, view, placeholder) })
@@ -282,6 +284,7 @@ fn Root::hydrate_with_context(
     gen,
     context_env,
     hydrate: Some(adapter),
+    in_controlled_select: false,
   }
   let (mounted, root_placeholder) = with_context_env(context_env, fn() {
     self.rt.with_scope(scope, fn() {

@@ -325,6 +325,25 @@ fn form_bindings_shadow_attr_key(
 }
 
 ///|
+/// Single-source-of-truth predicate returning `true` when `self` is a non-SVG
+/// HTML `<select>` whose selection is controlled by a `value` or `select_values`
+/// binding in `self.form_bindings` or `self.attrs`.
+pub fn ElementBlueprint::is_controlled_select(self : ElementBlueprint) -> Bool {
+  if self.is_svg || ascii_lower_tag(self.tag) != "select" {
+    return false
+  }
+  if form_bindings_shadow_attr_key(self.form_bindings, "value") {
+    return true
+  }
+  for ab in self.attrs {
+    if attr_binding_is_string_named(ab, "value") {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// Single-source-of-truth derivation determining whether an element's children
 /// are skipped/owned by HTML void semantics, `dangerouslySetInnerHTML`, or
 /// `<textarea>` controlled `value` (from `form_bindings` or `attrs`).

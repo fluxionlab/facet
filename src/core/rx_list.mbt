@@ -1059,6 +1059,7 @@ fn[T] handle_rx_list_patches(
     gen: host.render_gen,
     context_env: host.context_env,
     hydrate: None,
+    in_controlled_select: false,
   }
   with_context_env(host.context_env, fn() {
     host.rt.untrack(fn() {
@@ -1222,6 +1223,7 @@ fn[T] mount_rx_list_typed_hydrate(
     gen: ctx.gen,
     context_env: ctx.context_env,
     hydrate: None,
+    in_controlled_select: ctx.in_controlled_select,
   }
   for i = 0; i < len; i = i + 1 {
     if !ctx.gen.alive {

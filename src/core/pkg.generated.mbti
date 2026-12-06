@@ -336,6 +336,7 @@ pub(all) struct ElementBlueprint {
   children : Array[ViewNode]
 }
 pub fn ElementBlueprint::children_mode(Self) -> ElementChildrenMode
+pub fn ElementBlueprint::is_controlled_select(Self) -> Bool
 pub fn ElementBlueprint::is_static_attr_shadowed(Self, Int32) -> Bool
 
 pub struct ElementBuilder {

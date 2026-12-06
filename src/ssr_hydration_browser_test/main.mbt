@@ -2900,5 +2900,11 @@ fn main {
   test_ssr_hydrate_e2e_root_variants_and_rx_style_sheet(r)
   test_def02_dangerously_set_inner_html_and_textarea_attr_value(r)
   test_def03_style_overlay_canonical_keys_and_cross_binding_shadowing(r)
+  test_m02_controlled_forms_and_rcdata_rawtext(r)
+  test_m02_fragment_static_array_and_function_host(r)
+  test_m02_rx_list_compact_non_element_nested_and_table(r)
+  test_m02_reusable_cross_parent_and_lazy_async(r)
+  test_m02_reentrant_self_destroy_all_hosts(r)
+  test_m02_adversarial_edge_cases(r)
   r.report("ssr_hydration_browser_test")
 }
