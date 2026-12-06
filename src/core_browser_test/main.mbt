@@ -15,15 +15,12 @@ extern "js" fn js_report_summary(
   #|}
 
 ///|
-extern "js" fn js_set_dirty_input_value(
-  el : @dom.DomElement,
-  v : String,
-) -> Unit =
-  #|(el, v) => { el.value = v; }
+extern "js" fn js_set_dirty_input_value_by_id(id : String, v : String) -> Unit =
+  #|(id, v) => { const el = document.getElementById(id); if (el) el.value = v; }
 
 ///|
-extern "js" fn js_set_dirty_checked(el : @dom.DomElement, v : Bool) -> Unit =
-  #|(el, v) => { el.checked = v; }
+extern "js" fn js_set_dirty_checked_by_id(id : String, v : Bool) -> Unit =
+  #|(id, v) => { const el = document.getElementById(id); if (el) el.checked = v; }
 
 ///|
 extern "js" fn js_encode_json_string(s : String) -> String =
@@ -671,7 +668,12 @@ fn test_controlled_forms(r : Runner, app : @dom.DomElement) -> Unit {
     let inp = box.query_selector("#f-text").unwrap()
     let area = box.query_selector("#f-area").unwrap()
     r.check_eq_str("input initial value", inp.get_input_value(), "hello")
-    js_set_dirty_input_value(inp, "user-typed")
+    js_set_dirty_input_value_by_id("f-text", "user-typed")
+    r.check_eq_str(
+      "input genuinely dirtied before sync",
+      inp.get_input_value(),
+      "user-typed",
+    )
     text_val.set(Some("synced"))
     r.check_eq_str(
       "input synced after dirty edit",
@@ -682,7 +684,12 @@ fn test_controlled_forms(r : Runner, app : @dom.DomElement) -> Unit {
     r.check_eq_str("input None clears to ''", inp.get_input_value(), "")
 
     r.check_eq_str("textarea initial value", area.get_input_value(), "line1")
-    js_set_dirty_input_value(area, "dirty-area")
+    js_set_dirty_input_value_by_id("f-area", "dirty-area")
+    r.check_eq_str(
+      "textarea genuinely dirtied before sync",
+      area.get_input_value(),
+      "dirty-area",
+    )
     area_val.set(Some("line2"))
     r.check_eq_str(
       "textarea synced after dirty edit",
@@ -695,7 +702,8 @@ fn test_controlled_forms(r : Runner, app : @dom.DomElement) -> Unit {
     // 2. Controlled checkbox surviving dirty user toggle.
     let chk = box.query_selector("#f-check").unwrap()
     r.check("checkbox initial checked", chk.get_checked())
-    js_set_dirty_checked(chk, false)
+    js_set_dirty_checked_by_id("f-check", false)
+    r.check("checkbox genuinely dirtied false before sync", !chk.get_checked())
     checked_val.set(false)
     checked_val.set(true)
     r.check("checkbox re-synced true after dirty edit", chk.get_checked())
@@ -6293,6 +6301,9 @@ fn main {
   test_def04_rx_list_reentrant_destroy_during_mount(r, app)
   test_def05_rx_list_cleanup_connectedness_and_zero_orphans(r, app)
   test_def06_reentrant_destroy_and_rerender_isolation(r, app)
+  test_rx_list_200_step_pure_compact_differential(r, app)
+  test_rx_list_200_step_mixed_nested_and_reusable_differential(r, app)
+  test_rx_list_dev_diagnostics_all_negative_branches(r, app)
   @core.disable_retained_diagnostics()
   r.finish("core_browser_test")
 }
