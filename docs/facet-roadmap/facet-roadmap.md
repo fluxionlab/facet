@@ -113,14 +113,14 @@ ${范围}，深度求证其中指出的所有问题，如果问题存在就进�
 
 ## 队列
 
-来源：对照本机原版 TypeScript 前端框架 `/Users/camus/Work/axii/axii/src/`、`docs/ssr-support/` 与 `__tests__/`（严格只读语义参考；**明确砍掉原版 Component AOP 与 `PathContext` 祖先路径链表机制**），基于已完成的 `fluxionlab/delta`（`@delta`）在 MoonBit 1.0 下重写 `fluxionlab/facet`（全局静态级联构建器 DSL 与显式插槽/`Modifier` 组合、扁平化 Run-Once 全家族 Host 与 `RxListHost` 增量挂载、同构无 DOM SSR 与客户端游标认领 Hydration + `Portal`、无路径耦合的轻量内容寻址样式引擎 `css(...)`、`RxDOM` 几何交互状态与 `Form`、可重放双轨差分 Fuzz 与 1,000 行真实浏览器性能/零泄漏基准）。
+来源：对照本机原版 TypeScript 前端框架 `/Users/camus/Work/axii/axii/src/`、`docs/ssr-support/` 与 `__tests__/`（严格只读语义参考；**明确砍掉原版 Component AOP、`PathContext` 祖先路径链表机制与内置弱类型 `Form` 组件**），基于已完成的 `fluxionlab/delta`（`@delta`）在 MoonBit 1.0 下重写 `fluxionlab/facet`（全局静态级联构建器 DSL 与显式插槽/`Modifier` 组合、扁平化 Run-Once 全家族 Host 与 `RxListHost` 增量挂载、同构无 DOM SSR 与客户端游标认领 Hydration + `Portal`、无路径耦合的轻量内容寻址样式引擎 `css(...)`、`RxDOM` 几何交互状态封装、可重放双轨差分 Fuzz 与 1,000 行真实浏览器性能/零泄漏基准）。
 
 | id | 优先级 | 状态 | 类型 | 任务名 | 依赖 | 隔离 | 范围 |
 |---|---|---|---|---|---|---|---|
 | Q-01 | P0 | 未修复 | 编排 | facet-core-spine | 无 | main | 阅读本文 Q-01 正文 |
 | Q-02 | P0 | 未修复 | 编排 | facet-ssr-hydration | Q-01 | main | 阅读本文 Q-02 正文 |
 | Q-03 | P1 | 未修复 | 编排 | facet-content-style | Q-02 | worktree | 阅读本文 Q-03 正文 |
-| Q-04 | P1 | 未修复 | 编排 | facet-form-and-dom-state | Q-02 | worktree | 阅读本文 Q-04 正文 |
+| Q-04 | P1 | 未修复 | 编排 | facet-dom-state | Q-02 | worktree | 阅读本文 Q-04 正文 |
 | Q-05 | P2 | 未修复 | 编排 | facet-diagnostics-and-fuzz | Q-02 | worktree | 阅读本文 Q-05 正文 |
 | Q-06 | P2 | 未修复 | 编排 | facet-facade-and-benchmark | Q-03, Q-04, Q-05 | main | 阅读本文 Q-06 正文 |
 
@@ -149,7 +149,7 @@ ${范围}，深度求证其中指出的所有问题，如果问题存在就进�
    - 实现直接订阅 `@delta.RxList::on_change` 的 `RxListHost`（不产生中间派生 `RxList`）：完整处理 `Splice`、`SetAt`、`Reorder`（含 `Swap`/`Reposition`/`Sort`）、`Clear`、`ReplaceAll` 的 DOM 区间插入/移除/原位移动与行级子 `OwnerScope` 回收，并在开发诊断开启时校验 DOM 节点顺序与源列表一致。
    - 实现 `facet` 自身的 `RetainedDiagnostics` 并与 `@delta.Runtime::diagnostics()` 联动。
 3. 在 `src/core_browser_test/`（真实 Headless Chromium）验证：组件仅执行 1 次、显式插槽与 `Modifier` 闭包零开销定制组件、`Atom`/`Computed` 局部属性与文本更新不重建父元素、`ReusableHost` 移动保留 DOM 引用与输入框状态、`Context` 透传、确定性种子驱动的 200 步 `RxListHost` 随机混合增删改重排差分测试，以及 `clear()` 与 `root.destroy()` 后 `facet` 与 `@delta` 全部存活诊断计数严格归零。
-边界：只新增和修改 `src/dom/`、`src/core/`、`src/core_browser_test/`；明确不实现任何 Component AOP（`as`、`$xxx:`、`PathContext`）；不做 SSR 与 `hydrate_root`（归 Q-02）、内容寻址样式表（归 Q-03）、`RxDOMRect` 与 `Form`（归 Q-04）。
+边界：只新增和修改 `src/dom/`、`src/core/`、`src/core_browser_test/`；明确不实现任何 Component AOP（`as`、`$xxx:`、`PathContext`）与 `Form` 聚合器（原生 `<input>`/`<textarea>`/`<select>` 的 `value`/`checked`/`selected` 响应式属性绑定正常包含在本项内）；不做 SSR 与 `hydrate_root`（归 Q-02）、内容寻址样式表（归 Q-03）、`RxDOM` 几何状态（归 Q-04）。
 验收约束：`bash scripts/ci.sh` 全绿；真实 Chromium 套件覆盖上述全部契约与零泄漏断言。
 价值判断：A 类确定性契约；组件重复执行、DOM 顺序错位及销毁后存活残留容忍均为 `0`；付费上限 `0 美元`。
 
@@ -184,10 +184,8 @@ ${范围}，深度求证其中指出的所有问题，如果问题存在就进�
 1. 在独立子包 `src/dom_state/` 对照 `axii/src/reactiveDOMState.ts` 与 `reactiveState.spec.tsx` 实现绑定 `@delta.OwnerScope` 自动生命周期的响应式 DOM 几何与交互状态工具集：
    - 实现通用基座（支持将 `ref` 回调绑定到元素，且当 `ref` 从一个非空元素直接切换到另一个非空元素而不经过 `None` 时，必须先解绑旧元素的监听器/Observer 再绑定新元素，杜绝监听器泄漏与脏写）。
    - 实现 `RxDOMRect`、`RxDOMSize`（基于 `ResizeObserver`）、`RxDOMScroll`、`RxDOMFocus`、`RxDOMHover`、`RxDOMIntersection`（支持 `requestAnimationFrame`、指定事件触发、`@delta.Atom` 信号触发与手动刷新策略）。
-2. 在独立子包 `src/form/` 对照 `axii/src/Form.tsx` 与 `form.spec.tsx` 实现基于 `Context` + `@delta.RxMap` / `@delta.RxList` 的声明式 `Form` 模块：
-   - 支持表单字段实例 `register` / `unregister`、多值字段（`multiple=true`）初始值自动收敛为 `@delta.RxList`、聚合 `on_change`、`submit`、`reset`（恢复初始快照）、`clear`（清空全部注册字段）。
-3. 在 `src/form_dom_state_browser_test/`（真实 Headless Chromium）验证真实布局尺寸变化触发 `RxDOMSize`/`RxDOMRect` 更新、滚动位置同步、元素直接切换 `ref` 零旧监听残留、表单单值/多值联动重置清空，以及卸载后全部 Observer/监听器与 `@delta` 诊断计数归零。
-边界（并行 worktree 强隔离）：**只允许新建与修改 `src/dom_state/`、`src/form/`、`src/form_dom_state_browser_test/` 及 `docs/facet-form-and-dom-state/`**；严禁修改 `src/dom/`、`src/core/`、`src/ssr/`、`src/hydration/`、`src/moon.pkg` 或其它子包，确保与并行运行的 Q-03、Q-05 合并零冲突。
+2. 在 `src/dom_state_browser_test/`（真实 Headless Chromium）验证真实布局尺寸变化触发 `RxDOMSize`/`RxDOMRect` 更新、滚动位置同步、焦点与悬停状态翻转、元素直接切换 `ref` 零旧监听残留，以及卸载后全部 Observer/监听器与 `@delta` 诊断计数归零。
+边界（并行 worktree 强隔离）：**只允许新建与修改 `src/dom_state/`、`src/dom_state_browser_test/` 及 `docs/facet-dom-state/`**；严禁修改 `src/dom/`、`src/core/`、`src/ssr/`、`src/hydration/`、`src/moon.pkg` 或其它子包，确保与并行运行的 Q-03、Q-05 合并零冲突；明确不内置 `Form` 组件。
 验收约束：`bash scripts/ci.sh` 全绿；真实 Chromium 套件覆盖上述全部场景与零泄漏断言；完成 PR 合入 `main` 并在干净克隆核验通过。
 价值判断：A 类确定性契约；监听器/Observer 泄漏容忍 `0`；付费上限 `0 美元`。
 
@@ -198,16 +196,16 @@ ${范围}，深度求证其中指出的所有问题，如果问题存在就进�
    - 覆盖多层复合结构：`RxListHost` 嵌套 `RxListHost`、`RxListHost` 行内含 `FunctionHost`（动态在空、纯文本、单元素、Fragment、嵌套列表之间切换）、`AtomHost`、`ReusableHost` 跨列表行搬移、`Portal` 动态挂载卸载。
    - **CSR × SSR/Hydrate 双轨差分校验**：对随机生成的初始状态树同时执行 ① 直接 `create_root` 渲染与 ② `render_to_string` + `hydrate_root` 激活，随后施加相同的 50~100 步随机序列变更（`push`/`pop`/`shift`/`unshift`/`splice`/`set`/`reorder`/`swap`/`reposition`/`sort_self`/`clear`/`replace_data` 及行内 `Atom` 翻转），每一步断言两条轨道的真实 DOM 序列化结构与参考模型 100% 一致；任意一步失败时输出精确 `seed / step / op` 复现信息；每轮结束后销毁根容器并断言 `facet` 与 `@delta` 存活诊断全归零。
    - 验证开发诊断开关关闭时零额外校验状态驻留，开启时能精准捕获人为构造的非法 DOM 篡改或回调异常并保持后续会话可恢复。
-边界（并行 worktree 强隔离）：**默认只新建与修改 `src/fuzz/`、`src/fuzz_browser_test/` 及 `docs/facet-diagnostics-and-fuzz/`**，严禁触碰 Q-03（`src/style/`、`src/style_dom/`）与 Q-04（`src/dom_state/`、`src/form/`）目录；若 Fuzz 真实打出了 `src/core/`、`src/ssr/` 或 `src/hydration/` 的深水区边界 Bug，允许在附带先红后绿最小回归测试的前提下做最小根因修复（因 Q-03、Q-04 均不改这几个基础包，不会引发合并冲突）。
+边界（并行 worktree 强隔离）：**默认只新建与修改 `src/fuzz/`、`src/fuzz_browser_test/` 及 `docs/facet-diagnostics-and-fuzz/`**，严禁触碰 Q-03（`src/style/`、`src/style_dom/`）与 Q-04（`src/dom_state/`）目录；若 Fuzz 真实打出了 `src/core/`、`src/ssr/` 或 `src/hydration/` 的深水区边界 Bug，允许在附带先红后绿最小回归测试的前提下做最小根因修复（因 Q-03、Q-04 均不改这几个基础包，不会引发合并冲突）。
 验收约束：`bash scripts/ci.sh` 全绿，真实 Chromium 下至少 30 个不同确定性种子的复合差分 Fuzz 全量通过且每轮卸载零残留；完成 PR 合入 `main` 并在干净克隆核验通过。
 价值判断：A 类确定性契约；双轨 DOM 结构不一致容忍 `0`、存活残留容忍 `0`；付费上限 `0 美元`。
 
 ### Q-06 正文
 
 目标：
-1. 在根包 `src/`（`fluxionlab/facet`）构建统一、简洁的对外门面（Facade）：聚合重导出 `core`、`ssr`、`hydration`、`style`、`style_dom`、`dom_state`、`form` 的核心公开类型、全局静态视图构建器与渲染入口，使业务方仅需导入 `fluxionlab/facet`（`@facet`）与 `fluxionlab/delta`（`@delta`）即可编写完整同构 Web 应用；同步完善 `README.mbt.md` 快速上手、响应式列表、显式插槽/`Modifier` 组件定制、内容寻址 `css(...)` 样式与 SSR/Hydrate 可执行示例。
+1. 在根包 `src/`（`fluxionlab/facet`）构建统一、简洁的对外门面（Facade）：聚合重导出 `core`、`ssr`、`hydration`、`style`、`style_dom`、`dom_state` 的核心公开类型、全局静态视图构建器与渲染入口，使业务方仅需导入 `fluxionlab/facet`（`@facet`）与 `fluxionlab/delta`（`@delta`）即可编写完整同构 Web 应用；同步完善 `README.mbt.md` 快速上手、响应式列表、强类型受控表单绑定、显式插槽/`Modifier` 组件定制、内容寻址 `css(...)` 样式与 SSR/Hydrate 可执行示例。
 2. 在 `src/integration_browser_test/` 建立全模块联动集成与 `js-framework-benchmark` 标准场景基准验证套件（真实 Headless Chromium）：
-   - 全链路同构联调：在单个应用中同时使用纯函数组件（具名插槽 + `Modifier` 扩展）、内容寻址 `css(...)` 伪类与媒体查询样式、`Portal`、`Context`、`Form`、`RxDOMSize` 与 `@delta.create_single_selection`，跑通 `render_to_string`（导出 `html` + `styles` + `portals`）→ 注入真实 DOM → `hydrate_root` 原位零重建激活 → 交互更新 → 完整卸载零残留。
+   - 全链路同构联调：在单个应用中同时使用纯函数组件（具名插槽 + `Modifier` 扩展）、内容寻址 `css(...)` 伪类与媒体查询样式、`Portal`、`Context`、原生 `<input>`/`<select>` 强类型 `@delta.Atom` 双向绑定、`RxDOMSize` 与 `@delta.create_single_selection`，跑通 `render_to_string`（导出 `html` + `styles` + `portals`）→ 注入真实 DOM → `hydrate_root` 原位零重建激活 → 交互更新 → 完整卸载零残留。
    - 性能与内存压力门禁：跑通 1,000 行创建（验证单元素行 100% 落入无注释 `CompactElementHost`）、每 10 行局部文本更新、首尾行交换（`swap`）、追加 1,000 行、单行高亮切换（验证 $O(1)$ 仅 2 行重算）、整表 `clear()` 与 `root.destroy()`，输出各阶段耗时摘要并刚性断言清空与销毁后 `facet` 及 `@delta` 所有存活计数器严格归零。
 边界：允许整理根包 `src/`、`README.mbt.md`、新增 `src/integration_browser_test/` 及对各子包公开可见性做必要重导出微调；不新增首期非目标特性。
 验收约束：`bash scripts/ci.sh` 与 `moon test --target js --release ./src` 全部零警告通过，顶层 `src/pkg.generated.mbti` 干净清晰、无内部私有辅助类型泄漏。

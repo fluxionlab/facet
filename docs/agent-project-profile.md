@@ -32,13 +32,13 @@
 4. **与组件路径完全解耦的内容寻址样式引擎（`css(...)`）**：
    - `src/style/`：**零 DOM 依赖、与组件层级路径零耦合**的内容寻址样式规则序列化器（53 位确定性哈希类名 `axs-...`、数值单位自动补全、`&` 嵌套伪类/子选择器展开如 `&:hover`、`@media` 媒体查询、`@keyframes` 动画、确定性级联排序），解决内联 `el.style` 无法表达伪类与媒体查询的问题。
    - `src/style_dom/`：浏览器端轻量 `<style>` 标签引用计数注入、动态响应式样式更新，以及 SSR `<style data-facet-ssr>` 在 Hydrate 阶段的无闪烁认领移交。
-5. **响应式 DOM 几何/交互状态与声明式表单**：
+5. **响应式 DOM 几何与交互状态封装**：
    - `src/dom_state/`：绑定 `@delta.OwnerScope` 自动清理的 `RxDOMRect`、`RxDOMSize`（`ResizeObserver`）、`RxDOMScroll`、`RxDOMFocus`、`RxDOMHover`、`RxDOMIntersection`（含 `ref` 在两个非空元素间直接切换时先解绑旧元素的防泄漏保护）。
-   - `src/form/`：基于 `Context` 与 `@delta.RxMap` / `@delta.RxList` 的声明式 `Form` 与表单项注册、多值字段自动收敛 `RxList`、`on_change` / `submit` / `reset` / `clear` 联动。
 
 ### 明确的非目标（首期边界）
 
 - **明确废弃原版 `axii` 的 Component AOP 切面机制**：不实现 `as="name"` 内部节点命名、`$child:$inner:prop` / `_use` 字符串键值穿透覆写、`prop:` / `$self:` 前缀属性拆分、每组件 `createElement` 闭包劫持或 `PathContext` 组件路径选择器。组件定制一律通过显式具名可选参数、视图插槽与类型安全的 Builder `Modifier` 闭包完成。
+- **不内置 `Form` 表单聚合组件**：原版 `Form.tsx` 基于弱类型 `RxMap<string, any>` 且无任何内核特权；在 MoonBit 下表单状态由用户态强类型 `struct`（`Atom` / `Computed` / `RxList`）直接配合原生 HTML `<form>` / `<input>` / `<textarea>` / `<select>` 的响应式 `value` / `checked` / `selected` 属性绑定表达（或由外部库基于公开 `create_context` + `OwnerScope::on_cleanup` 自行构建）。
 - 首期不实现流式分块 SSR（`render_to_stream`）与应用业务状态自动脱水/注水协议。
 - 不内置路由库、异步请求管理库或具体视觉主题组件库；不引入 JSX 编译器或自定义 AST 宏。
 
@@ -66,7 +66,6 @@
 - `src/style/`（`fluxionlab/facet/style`）：**纯 MoonBit 无 DOM 依赖（三后端同构）**的内容寻址样式规则序列化（53 位确定性哈希、`&` 伪类/子选择器、`@media`、`@keyframes`、单位补全与稳定排序）；严禁包含 `extern "js"`。
 - `src/style_dom/`（`fluxionlab/facet/style_dom`）：`--target js` 浏览器端 `<style>` 标签引用计数挂载卸载、响应式动态样式类切换与 Hydrate 阶段 `<style data-facet-ssr>` 无闪烁认领移交。
 - `src/dom_state/`（`fluxionlab/facet/dom_state`）：`RxDOMRect`、`RxDOMSize`、`RxDOMScroll`、`RxDOMFocus`、`RxDOMHover`、`RxDOMIntersection` 响应式几何与交互状态封装。
-- `src/form/`（`fluxionlab/facet/form`）：声明式 `Form` 上下文与受控/多值字段双向聚合管理。
 - `src/fuzz/`（`fluxionlab/facet/fuzz`）与 `src/*_browser_test/`（`pkgtype(kind: "executable")`）：随机差分 Fuzz 生成器与在真实 Headless Chromium 中执行的端到端测试套件。
 - `src/`（根包 `fluxionlab/facet`）：统一对外门面（Facade），重导出子包核心类型与 DSL 构建函数。
 - `scripts/ensure-deps.sh`、`scripts/browser-test.mjs`、`scripts/ci.sh`：工作区依赖链接、Headless Chromium 测试运行器与一键全量门禁。
@@ -87,9 +86,9 @@
   - `/Users/camus/Work/fluxionlab/delta/src/list/pkg.generated.mbti` 与 `/Users/camus/Work/fluxionlab/delta/src/patch/pkg.generated.mbti`（`RxList::on_change`、`ListPatch`、`ReorderInfo`）
 - **原版 `axii` 行为语义参考（严格只读；忽略其中与已废弃 Component AOP / `PathContext` 相关的逻辑）**：
   - `/Users/camus/Work/axii/axii/AGENTS.md`（性能热路径、内存诊断与 Fuzz 纪律）
-  - `/Users/camus/Work/axii/axii/src/`：`createHost.ts`、`StaticHost.ts`、`RxListHost.ts`、`ComponentHost.ts`（仅参考生命周期、`ReusableHost` 与惰性槽位，忽略 `$` AOP 解析）、`FunctionHost.ts`、`AtomHost.ts`、`LightBindingEffect.ts`、`DOM.ts`、`ssr.ts`、`hydration.ts`、`Portal.tsx`、`styleSerialize.ts`（仅参考规则展开、单位补全与 53 位内容哈希，忽略组件路径选择器）、`styleCascade.ts`、`reactiveDOMState.ts`、`Form.tsx`、`retainedObjectDiagnostics.ts`
+  - `/Users/camus/Work/axii/axii/src/`：`createHost.ts`、`StaticHost.ts`、`RxListHost.ts`、`ComponentHost.ts`（仅参考生命周期、`ReusableHost` 与惰性槽位，忽略 `$` AOP 解析）、`FunctionHost.ts`、`AtomHost.ts`、`LightBindingEffect.ts`、`DOM.ts`、`ssr.ts`、`hydration.ts`、`Portal.tsx`、`styleSerialize.ts`（仅参考规则展开、单位补全与 53 位内容哈希，忽略组件路径选择器）、`styleCascade.ts`、`reactiveDOMState.ts`、`retainedObjectDiagnostics.ts`
   - `/Users/camus/Work/axii/axii/docs/ssr-support/`（SSR 与游标认领 Hydration 设计契约）
-  - `/Users/camus/Work/axii/axii/__tests__/`（重点参考 `render.spec.tsx`、`rxListHost.spec.tsx`、`rxListFuzz.spec.tsx`、`component.spec.tsx`、`contentAddressedStyles.spec.tsx`、`portal.spec.tsx`、`form.spec.tsx`、`reactiveState.spec.tsx`、`ssrAdjudication*.spec.tsx`、`fatalBugs*.spec.tsx`）
+  - `/Users/camus/Work/axii/axii/__tests__/`（重点参考 `render.spec.tsx`、`rxListHost.spec.tsx`、`rxListFuzz.spec.tsx`、`component.spec.tsx`、`contentAddressedStyles.spec.tsx`、`portal.spec.tsx`、`reactiveState.spec.tsx`、`ssrAdjudication*.spec.tsx`、`fatalBugs*.spec.tsx`）
 
 ## 7. 测试与运行环境
 
