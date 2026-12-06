@@ -1,0 +1,45 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "fluxionlab/facet/hydration"
+
+import {
+  "fluxionlab/facet/dom",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn hydrate_root(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ViewNode, options? : HydrateOptions) -> @fluxionlab/facet/core.Root
+
+pub fn hydrate_root_el(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ElementBuilder, options? : HydrateOptions) -> @fluxionlab/facet/core.Root
+
+// Errors
+
+// Types and methods
+pub struct HydrateOptions {
+  portals : Map[String, @dom.DomElement]?
+  on_mismatch : ((HydrationMismatch) -> Unit)?
+}
+pub fn HydrateOptions::new(portals? : Map[String, @dom.DomElement], on_mismatch? : (HydrationMismatch) -> Unit) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HydrationMismatch {
+  kind : HydrationMismatchKind
+  expected : String
+  actual : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HydrationMismatchKind {
+  TextMismatch
+  EmptySentinelMissing
+  TagMismatch
+  AttrDrift
+  CommentAnchorMissing
+  OrphanNode
+  ListLengthMismatch
+  PortalTargetMissing
+}
+pub fn HydrationMismatchKind::name(Self) -> String
+
+// Type aliases
+
+// Traits

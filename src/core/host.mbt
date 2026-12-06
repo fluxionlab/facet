@@ -922,6 +922,54 @@ fn apply_element_classes(
 }
 
 ///|
+fn attr_binding_name(ab : AttrBinding) -> String {
+  match ab {
+    StaticStr(n, _)
+    | StaticOptStr(n, _)
+    | StaticBool(n, _)
+    | RxStr(n, _)
+    | RxStrComputed(n, _)
+    | RxOptStr(n, _)
+    | RxOptStrComputed(n, _)
+    | RxStrFn(n, _)
+    | RxBool(n, _)
+    | RxBoolComputed(n, _)
+    | RxBoolFn(n, _) => n
+  }
+}
+
+///|
+fn is_attr_overridden_later(
+  attrs : Array[AttrBinding],
+  index : Int32,
+  name : String,
+  is_svg : Bool,
+) -> Bool {
+  let norm_target = if @dom.is_class_attr(name) {
+    "class"
+  } else if is_svg {
+    @dom.normalize_svg_attr_name(name)
+  } else {
+    name
+  }
+  let len = attrs.length()
+  for j = index + 1; j < len; j = j + 1 {
+    let other = attr_binding_name(attrs[j])
+    let norm_other = if @dom.is_class_attr(other) {
+      "class"
+    } else if is_svg {
+      @dom.normalize_svg_attr_name(other)
+    } else {
+      other
+    }
+    if norm_other == norm_target {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn apply_element_attrs(
   ctx : MountCtx,
   el : @dom.DomElement,
@@ -931,15 +979,38 @@ fn apply_element_attrs(
   collector : StaticResourceCollector,
   adapter : &HydrateAdapter?,
 ) -> Unit {
+  match adapter {
+    Some(ad) => {
+      // Verify effective (non-shadowed) static attributes against pre-hydration
+      // SSR DOM BEFORE any attribute/property mutation runs.
+      let alen = attrs.length()
+      for i = 0; i < alen; i = i + 1 {
+        match attrs[i] {
+          StaticStr(name, v) =>
+            if !(skip_class_attrs && @dom.is_class_attr(name)) &&
+              !is_attr_overridden_later(attrs, i, name, is_svg) {
+              ad.verify_static_attr(el, name, Some(v), is_svg)
+            }
+          StaticOptStr(name, v) =>
+            if !(skip_class_attrs && @dom.is_class_attr(name)) &&
+              !is_attr_overridden_later(attrs, i, name, is_svg) {
+              ad.verify_static_attr(el, name, v, is_svg)
+            }
+          StaticBool(name, v) =>
+            if !is_attr_overridden_later(attrs, i, name, is_svg) {
+              ad.verify_static_bool_attr(el, name, v, is_svg)
+            }
+          _ => ()
+        }
+      }
+    }
+    None => ()
+  }
   for ab in attrs {
     match ab {
       StaticStr(name, v) => {
         if skip_class_attrs && @dom.is_class_attr(name) {
           continue
-        }
-        match adapter {
-          Some(ad) => ad.verify_static_attr(el, name, Some(v), is_svg)
-          None => ()
         }
         el.set_smart_attribute(name, Some(v), is_svg)
       }
@@ -947,19 +1018,9 @@ fn apply_element_attrs(
         if skip_class_attrs && @dom.is_class_attr(name) {
           continue
         }
-        match adapter {
-          Some(ad) => ad.verify_static_attr(el, name, v, is_svg)
-          None => ()
-        }
         el.set_smart_attribute(name, v, is_svg)
       }
-      StaticBool(name, v) => {
-        match adapter {
-          Some(ad) => ad.verify_static_bool_attr(el, name, v, is_svg)
-          None => ()
-        }
-        el.set_bool_attribute(name, v, is_svg)
-      }
+      StaticBool(name, v) => el.set_bool_attribute(name, v, is_svg)
       RxStr(name, a) => {
         if skip_class_attrs && @dom.is_class_attr(name) {
           continue
@@ -2100,7 +2161,7 @@ fn mount_component_host(
         None => ()
       }
     }
-    if placeholder.is_connected() {
+    if ctx.root.is_attached() && placeholder.is_connected() {
       run_attach_and_layout()
     } else {
       let cancel = ctx.gen.defer_until_attached(

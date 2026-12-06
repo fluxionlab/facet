@@ -2,6 +2,8 @@ import {
   "fluxionlab/delta",
   "fluxionlab/facet/dom",
   "fluxionlab/facet/core",
+  "fluxionlab/facet/ssr",
+  "fluxionlab/facet/hydration",
 }
 
 pkgtype(kind: "executable")

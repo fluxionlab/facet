@@ -1650,6 +1650,798 @@ fn test_hydrate_def01_atom_host_reentrant_updates(r : Runner) -> Unit {
 }
 
 ///|
+fn has_residual_facet_marker_comments(node : @dom.DomNode) -> Bool {
+  match node.as_comment() {
+    Some(c) => {
+      let d = c.data()
+      if d == "facet:t" || d == "facet:/t" || d == "facet:0" {
+        return true
+      }
+    }
+    None => ()
+  }
+  for child in node.child_nodes() {
+    if has_residual_facet_marker_comments(child) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn test_ssr_hydrate_e2e_identity_and_events(r : Runner) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  let theme : @core.Context[String] = @core.create_context("light")
+  let count = @delta.atom(rt, 1)
+  let label = @delta.computed(rt, fn() { "count=" + count.get().to_string() })
+  let active = @delta.atom(rt, true)
+  let color = @delta.atom(rt, "red")
+  let input_val = @delta.atom(rt, "init")
+  let clicks = Ref(0)
+  let input_events = Ref(0)
+  let effect_runs = Ref(0)
+  let layout_runs = Ref(0)
+  let cleanup_runs = Ref(0)
+  let btn_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+  let svg_rx_ref : @core.RxRef[@dom.DomElement] = @core.create_rx_ref(rt)
+  let exposed_ref : @core.Ref[String] = @core.create_ref()
+
+  let card_sheet = @core.StyleSheetEntry::new(
+    "axs-card",
+    ".axs-card{display:block}",
+    order_tier=1,
+  )
+
+  let build_view = fn() {
+    theme.provide(
+      "midnight",
+      @core.component(name="HydrateApp", fn(ctx) {
+        ctx.expose_to(exposed_ref, "api-ready")
+        ctx.use_effect(fn() {
+          effect_runs.val = effect_runs.val + 1
+          Some(fn() { cleanup_runs.val = cleanup_runs.val + 1 })
+        })
+        ctx.use_layout_effect(fn() {
+          layout_runs.val = layout_runs.val + 1
+          Some(fn() { cleanup_runs.val = cleanup_runs.val + 1 })
+        })
+        ctx.on_cleanup(fn() { cleanup_runs.val = cleanup_runs.val + 1 })
+        let cur_theme = ctx.use_context(theme)
+        @core.div()
+        ..id("e2e-root")
+        ..class("card")
+        ..style_sheet(card_sheet)
+        ..rx_class_toggle("is-active", active)
+        ..attr("data-theme", cur_theme)
+        ..attr("data-role", "default")
+        ..apply(Some(fn(b) { b.attr("data-role", "overridden") }))
+        ..bool_attr("aria-hidden", false)
+        ..bool_attr("data-ready", true)
+        ..style("color", "black")
+        ..rx_style_prop("color", color)
+        ..child_el(
+          @core.h1()
+          ..id("e2e-title")
+          ..text("Hello <Facet> & ")
+          ..rx_text_computed(label),
+        )
+        ..child_el(
+          @core.button()
+          ..id("e2e-btn")
+          ..ref_el(btn_ref)
+          ..on_click(fn(_e) {
+            clicks.val = clicks.val + 1
+            count.set(count.peek() + 1)
+            active.set(!active.peek())
+            color.set("green")
+          })
+          ..text("Inc"),
+        )
+        ..child_el(
+          @core.input()
+          ..id("e2e-input")
+          ..input_type("text")
+          ..rx_value(input_val)
+          ..on_input(fn(_e) { input_events.val = input_events.val + 1 }),
+        )
+        ..child_el(@core.br())
+        ..child_el(
+          @core.svg()
+          ..id("e2e-svg")
+          ..rx_ref_el(svg_rx_ref)
+          ..attr("viewBox", "0 0 10 10")
+          ..child_el(
+            @core.circle()
+            ..id("e2e-circle")
+            ..attr("r", "4")
+            ..attr("strokeWidth", "2")
+            ..attr("xlink:href", "#dot"),
+          ),
+        )
+        ..child(@core.empty())
+        .to_view()
+      }),
+    )
+  }
+
+  // 1. SSR produces deterministic HTML + styles with zero hook execution & clean runtime.
+  let ssr_res = @ssr.render_to_string(rt, build_view()) catch {
+    _ => abort("unexpected SsrError in e2e identity test")
+  }
+  r.check_eq_str(
+    "ssr->hydrate e2e: SSR styles collected",
+    ssr_res.styles,
+    ".axs-card{display:block}",
+  )
+  r.check_eq_int(
+    "ssr->hydrate e2e: SSR did not run use_effect",
+    effect_runs.val,
+    0,
+  )
+  r.check_eq_int(
+    "ssr->hydrate e2e: SSR did not run use_layout_effect",
+    layout_runs.val,
+    0,
+  )
+  r.check_eq_int(
+    "ssr->hydrate e2e: SSR context stack clean",
+    theme.stack_depth(),
+    0,
+  )
+
+  // 2. Write SSR HTML into real Chromium DOM and snapshot node identities BEFORE hydrate_root.
+  app.set_inner_html(ssr_res.html)
+  let orig_root = @dom.get_element_by_id("e2e-root").unwrap()
+  let orig_title = @dom.get_element_by_id("e2e-title").unwrap()
+  let orig_btn = @dom.get_element_by_id("e2e-btn").unwrap()
+  let orig_input = @dom.get_element_by_id("e2e-input").unwrap()
+  let orig_svg = @dom.get_element_by_id("e2e-svg").unwrap()
+  let orig_circle = @dom.get_element_by_id("e2e-circle").unwrap()
+
+  // Snapshot text nodes inside <h1>: <!--facet:t-->Hello <Facet> & <!--facet:/t--><!--facet:t-->count=1<!--facet:/t-->
+  let h1_kids = orig_title.as_node().child_nodes()
+  let orig_static_text = h1_kids[1]
+  let orig_computed_text = h1_kids[4]
+  r.check_eq_str(
+    "ssr->hydrate e2e: pre-hydrate static text snapshot",
+    orig_static_text.node_value(),
+    "Hello <Facet> & ",
+  )
+  r.check_eq_str(
+    "ssr->hydrate e2e: pre-hydrate computed text snapshot",
+    orig_computed_text.node_value(),
+    "count=1",
+  )
+
+  // 3. Hydrate in place.
+  let mismatches : Array[@hydration.HydrationMismatch] = []
+  let root = @hydration.hydrate_root(
+    rt,
+    app,
+    build_view(),
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) {
+      mismatches.push(m)
+    }),
+  )
+
+  // 4. Assert 0 mismatches, 100% node identity preservation, 0 residual facet:* comments.
+  let mismatch_summary = if mismatches.is_empty() {
+    ""
+  } else {
+    mismatches[0].kind.name() +
+    ": expected=" +
+    mismatches[0].expected +
+    " actual=" +
+    mismatches[0].actual
+  }
+  r.check_eq_str("ssr->hydrate e2e: zero mismatches", mismatch_summary, "")
+  r.check(
+    "ssr->hydrate e2e: no residual facet:* marker comments",
+    !has_residual_facet_marker_comments(app.as_node()),
+  )
+  r.check(
+    "ssr->hydrate e2e: root div identity preserved",
+    orig_root.same_element(@dom.get_element_by_id("e2e-root").unwrap()),
+  )
+  r.check(
+    "ssr->hydrate e2e: h1 identity preserved",
+    orig_title.same_element(@dom.get_element_by_id("e2e-title").unwrap()),
+  )
+  r.check(
+    "ssr->hydrate e2e: button identity preserved",
+    orig_btn.same_element(@dom.get_element_by_id("e2e-btn").unwrap()),
+  )
+  r.check(
+    "ssr->hydrate e2e: input identity preserved",
+    orig_input.same_element(@dom.get_element_by_id("e2e-input").unwrap()),
+  )
+  r.check(
+    "ssr->hydrate e2e: svg identity preserved",
+    orig_svg.same_element(@dom.get_element_by_id("e2e-svg").unwrap()),
+  )
+  r.check(
+    "ssr->hydrate e2e: circle identity preserved",
+    orig_circle.same_element(@dom.get_element_by_id("e2e-circle").unwrap()),
+  )
+  let h1_after = orig_title.as_node().child_nodes()
+  r.check_eq_int(
+    "ssr->hydrate e2e: h1 has exactly 2 text children after stripping comments",
+    h1_after.length(),
+    2,
+  )
+  r.check(
+    "ssr->hydrate e2e: static text node identity preserved",
+    orig_static_text.same_node(h1_after[0]),
+  )
+  r.check(
+    "ssr->hydrate e2e: computed text node identity preserved",
+    orig_computed_text.same_node(h1_after[1]),
+  )
+
+  // Refs, expose_to, use_effect, use_layout_effect all wired cleanly.
+  r.check(
+    "ssr->hydrate e2e: btn_ref points to claimed button",
+    match btn_ref.get() {
+      Some(el) => el.same_element(orig_btn)
+      None => false
+    },
+  )
+  r.check(
+    "ssr->hydrate e2e: svg_rx_ref points to claimed svg",
+    match svg_rx_ref.peek() {
+      Some(el) => el.same_element(orig_svg)
+      None => false
+    },
+  )
+  r.check_eq_str(
+    "ssr->hydrate e2e: expose_to attached",
+    match exposed_ref.get() {
+      Some(s) => s
+      None => ""
+    },
+    "api-ready",
+  )
+  r.check_eq_int("ssr->hydrate e2e: use_effect ran once", effect_runs.val, 1)
+  r.check_eq_int(
+    "ssr->hydrate e2e: use_layout_effect ran once",
+    layout_runs.val,
+    1,
+  )
+  r.check_eq_str(
+    "ssr->hydrate e2e: modifier overridden attr synced",
+    match orig_root.get_attribute("data-role") {
+      Some(v) => v
+      None => ""
+    },
+    "overridden",
+  )
+
+  // 5. Post-hydration interaction: click + Atom/Computed/class/style + input event.
+  orig_btn.click()
+  r.check_eq_int("ssr->hydrate e2e: click handler fired", clicks.val, 1)
+  r.check_eq_str(
+    "ssr->hydrate e2e: computed text updated in place",
+    orig_computed_text.node_value(),
+    "count=2",
+  )
+  r.check(
+    "ssr->hydrate e2e: computed text node identity preserved after update",
+    orig_computed_text.same_node(orig_title.as_node().child_nodes()[1]),
+  )
+  r.check_eq_str(
+    "ssr->hydrate e2e: toggled class updated",
+    orig_root.get_class_name(),
+    "card axs-card",
+  )
+  r.check_eq_str(
+    "ssr->hydrate e2e: inline style updated",
+    orig_root.get_style_property("color"),
+    "green",
+  )
+  ignore(orig_input.dispatch_simple_event("input", bubbles=true))
+  r.check_eq_int("ssr->hydrate e2e: input event fired", input_events.val, 1)
+  input_val.set("updated")
+  r.check_eq_str(
+    "ssr->hydrate e2e: reactive input value updated",
+    orig_input.get_input_value(),
+    "updated",
+  )
+
+  // 6. Destroy & assert dual-layer RetainedDiagnostics strictly clean.
+  root.destroy()
+  r.check_eq_int(
+    "ssr->hydrate e2e: all 3 cleanups ran on destroy",
+    cleanup_runs.val,
+    3,
+  )
+  r.check("ssr->hydrate e2e: btn_ref detached", btn_ref.get() is None)
+  r.check("ssr->hydrate e2e: svg_rx_ref detached", svg_rx_ref.peek() is None)
+  r.check("ssr->hydrate e2e: exposed_ref detached", exposed_ref.get() is None)
+  r.check_eq_int(
+    "ssr->hydrate e2e: container empty after destroy",
+    app.as_node().child_count(),
+    0,
+  )
+  svg_rx_ref.dispose()
+  label.dispose()
+  count.dispose()
+  active.dispose()
+  color.dispose()
+  input_val.dispose()
+  r.check_clean("ssr->hydrate e2e: dual diagnostics strictly clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
+fn test_ssr_hydrate_e2e_portals_and_options_priority(r : Runner) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, portal_root) = fresh_host_pair()
+
+  // Create two dedicated portal containers in document.body.
+  let portal_by_id = @dom.create_html_element("div")
+  portal_by_id.set_attribute("id", "ssr-portal-by-id")
+  portal_root.as_node().append_child(portal_by_id.as_node())
+
+  let portal_by_opt = @dom.create_html_element("div")
+  portal_by_opt.set_attribute("id", "ssr-portal-opt-dom")
+  portal_root.as_node().append_child(portal_by_opt.as_node())
+
+  let theme : @core.Context[String] = @core.create_context("base")
+  let modal_msg = @delta.atom(rt, "open")
+  let toast_count = @delta.atom(rt, 0)
+  let modal_sheet = @core.StyleSheetEntry::new(
+    "axs-modal", ".axs-modal{position:fixed}",
+  )
+  let main_sheet = @core.StyleSheetEntry::new(
+    "axs-shell", ".axs-shell{margin:0}",
+  )
+
+  let build_view = fn() {
+    theme.provide(
+      "pro",
+      @core.div()
+      ..id("portal-shell")
+      ..style_sheet(main_sheet)
+      ..text("main-shell")
+      ..child(
+        @core.portal_to_id(
+          "ssr-portal-by-id",
+          @core.component(name="ModalComp", fn(ctx) {
+            @core.div()
+            ..id("modal-box")
+            ..style_sheet(modal_sheet)
+            ..attr("data-ctx", ctx.use_context(theme))
+            ..rx_text(modal_msg)
+            ..child_el(
+              @core.button()
+              ..id("modal-btn")
+              ..on_click(fn(_e) { modal_msg.set("confirmed") })
+              ..text("OK"),
+            )
+            .to_view()
+          }),
+        ),
+      )
+      ..child(
+        @core.portal_to_selector(
+          ".non-matching-selector",
+          @core.div()
+          ..id("toast-box")
+          ..rx_text_int(toast_count)
+          ..child_el(
+            @core.button()
+            ..id("toast-btn")
+            ..on_click(fn(_e) { toast_count.set(toast_count.peek() + 1) })
+            ..text("+1"),
+          )
+          .to_view(),
+          portal_key="opt-toast",
+        ),
+      )
+      .to_view(),
+    )
+  }
+
+  let ssr_res = @ssr.render_to_string(rt, build_view()) catch {
+    _ => abort("unexpected SsrError in portal test")
+  }
+  r.check_eq_int(
+    "ssr->hydrate portals: 2 portal buckets exported",
+    ssr_res.portals.length(),
+    2,
+  )
+  r.check_eq_str(
+    "ssr->hydrate portals: main styles isolated",
+    ssr_res.styles,
+    ".axs-shell{margin:0}",
+  )
+  let p1_payload = ssr_res.portals.get("ssr-portal-by-id").unwrap()
+  let p2_payload = ssr_res.portals.get("opt-toast").unwrap()
+  r.check_eq_str(
+    "ssr->hydrate portals: modal portal styles isolated",
+    p1_payload.styles,
+    ".axs-modal{position:fixed}",
+  )
+
+  // Hydrate pre-filled main + both portal containers.
+  app.set_inner_html(ssr_res.html)
+  portal_by_id.set_inner_html(p1_payload.html)
+  portal_by_opt.set_inner_html(p2_payload.html)
+
+  let orig_shell = @dom.get_element_by_id("portal-shell").unwrap()
+  let orig_modal = @dom.get_element_by_id("modal-box").unwrap()
+  let orig_modal_btn = @dom.get_element_by_id("modal-btn").unwrap()
+  let orig_modal_text = orig_modal.as_node().child_nodes()[1]
+  let orig_toast = @dom.get_element_by_id("toast-box").unwrap()
+  let orig_toast_btn = @dom.get_element_by_id("toast-btn").unwrap()
+
+  let mismatches : Array[@hydration.HydrationMismatch] = []
+  let portal_map : Map[String, @dom.DomElement] = Map([
+    ("opt-toast", portal_by_opt),
+  ])
+  let root = @hydration.hydrate_root(
+    rt,
+    app,
+    build_view(),
+    options=@hydration.HydrateOptions::new(portals=portal_map, on_mismatch=fn(
+      m,
+    ) {
+      mismatches.push(m)
+    }),
+  )
+
+  r.check_eq_int(
+    "ssr->hydrate portals: zero mismatches",
+    mismatches.length(),
+    0,
+  )
+  r.check(
+    "ssr->hydrate portals: no residual facet:* comments in main or portals",
+    !has_residual_facet_marker_comments(app.as_node()) &&
+    !has_residual_facet_marker_comments(portal_by_id.as_node()) &&
+    !has_residual_facet_marker_comments(portal_by_opt.as_node()),
+  )
+  r.check(
+    "ssr->hydrate portals: main shell identity preserved",
+    orig_shell.same_element(@dom.get_element_by_id("portal-shell").unwrap()),
+  )
+  r.check(
+    "ssr->hydrate portals: getElementById portal element identity preserved",
+    orig_modal.same_element(@dom.get_element_by_id("modal-box").unwrap()),
+  )
+  r.check(
+    "ssr->hydrate portals: modal text identity preserved",
+    orig_modal_text.same_node(orig_modal.as_node().first_child().unwrap()),
+  )
+  r.check(
+    "ssr->hydrate portals: options.portals element identity preserved",
+    orig_toast.same_element(@dom.get_element_by_id("toast-box").unwrap()),
+  )
+  r.check_eq_str(
+    "ssr->hydrate portals: Context propagated into hydrated portal",
+    match orig_modal.get_attribute("data-ctx") {
+      Some(v) => v
+      None => ""
+    },
+    "pro",
+  )
+
+  // Interact with both portals.
+  orig_modal_btn.click()
+  r.check_eq_str(
+    "ssr->hydrate portals: modal click updated text in place",
+    orig_modal_text.node_value(),
+    "confirmed",
+  )
+  orig_toast_btn.click()
+  r.check_eq_str(
+    "ssr->hydrate portals: toast click updated int text",
+    orig_toast.as_node().first_child().unwrap().node_value(),
+    "1",
+  )
+
+  root.destroy()
+  r.check_eq_int(
+    "ssr->hydrate portals: main container cleared",
+    app.as_node().child_count(),
+    0,
+  )
+  r.check_eq_int(
+    "ssr->hydrate portals: portal_by_id cleared on destroy",
+    portal_by_id.as_node().child_count(),
+    0,
+  )
+  r.check_eq_int(
+    "ssr->hydrate portals: portal_by_opt cleared on destroy",
+    portal_by_opt.as_node().child_count(),
+    0,
+  )
+  modal_msg.dispose()
+  toast_count.dispose()
+  r.check_clean("ssr->hydrate portals: dual diagnostics strictly clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
+fn test_ssr_hydrate_e2e_empty_sentinel_and_ssr_style_preservation(
+  r : Runner,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  let empty_atom = @delta.atom(rt, "")
+  let view = @core.div()
+    ..id("sentinel-box")
+    ..rx_text(empty_atom)
+    ..child(@core.bool_text(false))
+    .to_view()
+
+  let ssr_res = @ssr.render_to_string(rt, view) catch {
+    _ => abort("unexpected SsrError in sentinel test")
+  }
+  r.check_eq_str(
+    "ssr->hydrate sentinel: SSR emits <!--facet:0--> sentinels",
+    ssr_res.html,
+    "<div id=\"sentinel-box\"><!--facet:0--><!--facet:0--></div><!--root-->",
+  )
+
+  // Prepend a <style data-facet-ssr> before the SSR HTML inside container (Q-03 contract).
+  app.set_inner_html(
+    "<style data-facet-ssr id=\"ssr-style-tag\">.x{color:red}</style>" +
+    ssr_res.html,
+  )
+  let orig_style = @dom.get_element_by_id("ssr-style-tag").unwrap()
+  let orig_box = @dom.get_element_by_id("sentinel-box").unwrap()
+
+  let mismatches : Array[@hydration.HydrationMismatch] = []
+  let root = @hydration.hydrate_root(
+    rt,
+    app,
+    view,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) {
+      mismatches.push(m)
+    }),
+  )
+
+  r.check_eq_int(
+    "ssr->hydrate sentinel: zero mismatches with <style data-facet-ssr>",
+    mismatches.length(),
+    0,
+  )
+  r.check(
+    "ssr->hydrate sentinel: no residual <!--facet:0--> comments",
+    !has_residual_facet_marker_comments(app.as_node()),
+  )
+  r.check(
+    "ssr->hydrate sentinel: <style data-facet-ssr> preserved with identity",
+    orig_style.same_element(@dom.get_element_by_id("ssr-style-tag").unwrap()),
+  )
+  r.check(
+    "ssr->hydrate sentinel: div#sentinel-box identity preserved",
+    orig_box.same_element(@dom.get_element_by_id("sentinel-box").unwrap()),
+  )
+
+  // Updating previously-empty Atom updates the bound DomText live!
+  empty_atom.set("hydrated-live")
+  r.check_eq_str(
+    "ssr->hydrate sentinel: empty atom became live DomText",
+    orig_box.as_node().text_content(),
+    "hydrated-live",
+  )
+
+  root.destroy()
+  // <style data-facet-ssr> remains (unowned by root), while root DOM interval is removed.
+  r.check(
+    "ssr->hydrate sentinel: <style data-facet-ssr> untouched on destroy",
+    @dom.get_element_by_id("ssr-style-tag") is Some(_),
+  )
+  r.check(
+    "ssr->hydrate sentinel: app root removed on destroy",
+    @dom.get_element_by_id("sentinel-box") is None,
+  )
+  empty_atom.dispose()
+  r.check_clean("ssr->hydrate sentinel: dual diagnostics clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
+fn test_ssr_hydrate_e2e_basic_drift_local_self_heal(r : Runner) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  // Server HTML has drifted text & drifted tag for first child, but matching second sibling!
+  app.set_inner_html(
+    "<div id=\"drift-parent\"><p>wrong-tag</p><span id=\"good-sib\"><!--facet:t-->ok<!--facet:/t--></span></div><!--root-->",
+  )
+  let orig_parent = @dom.get_element_by_id("drift-parent").unwrap()
+  let orig_sib = @dom.get_element_by_id("good-sib").unwrap()
+  let msg = @delta.atom(rt, "rebuilt")
+
+  let mismatches : Array[@hydration.HydrationMismatch] = []
+  let root = @hydration.hydrate_root(
+    rt,
+    app,
+    @core.div()
+    ..id("drift-parent")
+    ..child_el(@core.strong()..id("fixed-first")..rx_text(msg))
+    ..child_el(@core.span()..id("good-sib")..text("ok"))
+    .to_view(),
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) {
+      mismatches.push(m)
+    }),
+  )
+
+  r.check_eq_int(
+    "ssr->hydrate drift smoke: 1 TagMismatch reported",
+    mismatches.length(),
+    1,
+  )
+  r.check(
+    "ssr->hydrate drift smoke: kind is TagMismatch",
+    mismatches[0].kind == @hydration.HydrationMismatchKind::TagMismatch,
+  )
+  r.check(
+    "ssr->hydrate drift smoke: parent identity preserved",
+    orig_parent.same_element(@dom.get_element_by_id("drift-parent").unwrap()),
+  )
+  r.check(
+    "ssr->hydrate drift smoke: untouched sibling identity preserved",
+    orig_sib.same_element(@dom.get_element_by_id("good-sib").unwrap()),
+  )
+  r.check_eq_str(
+    "ssr->hydrate drift smoke: rebuilt subtree active",
+    @dom.get_element_by_id("fixed-first").unwrap().as_node().text_content(),
+    "rebuilt",
+  )
+  msg.set("rebuilt-2")
+  r.check_eq_str(
+    "ssr->hydrate drift smoke: rebuilt subtree reactive after heal",
+    @dom.get_element_by_id("fixed-first").unwrap().as_node().text_content(),
+    "rebuilt-2",
+  )
+
+  root.destroy()
+  msg.dispose()
+  r.check_clean("ssr->hydrate drift smoke: dual diagnostics clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
+fn test_ssr_hydrate_e2e_root_variants_and_rx_style_sheet(r : Runner) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, portal_root) = fresh_host_pair()
+
+  // 1. Root-level AtomText + update in place (identity preserved).
+  let msg = @delta.atom(rt, "root-msg")
+  let res1 = @ssr.render_to_string(rt, @core.atom_text(msg)) catch {
+    _ => abort("unexpected SsrError in root AtomText test")
+  }
+  app.set_inner_html(res1.html)
+  let orig_text = app.as_node().child_nodes()[1]
+  let m1 : Array[@hydration.HydrationMismatch] = []
+  let root1 = @hydration.hydrate_root(
+    rt,
+    app,
+    @core.atom_text(msg),
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m1.push(m) }),
+  )
+  r.check_eq_int("ssr->hydrate root AtomText: 0 mismatches", m1.length(), 0)
+  r.check(
+    "ssr->hydrate root AtomText: text identity preserved",
+    orig_text.same_node(app.as_node().first_child().unwrap()),
+  )
+  msg.set("root-msg-2")
+  r.check_eq_str(
+    "ssr->hydrate root AtomText: live update",
+    orig_text.node_value(),
+    "root-msg-2",
+  )
+  root1.destroy()
+  msg.dispose()
+  r.check_clean("ssr->hydrate root AtomText: clean", rt)
+
+  // 2. Root-level EmptyHost.
+  let res2 = @ssr.render_to_string(rt, @core.empty()) catch {
+    _ => abort("unexpected SsrError in root Empty test")
+  }
+  app.set_inner_html(res2.html)
+  let orig_empty = app.as_node().first_child().unwrap()
+  let m2 : Array[@hydration.HydrationMismatch] = []
+  let root2 = @hydration.hydrate_root(
+    rt,
+    app,
+    @core.empty(),
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m2.push(m) }),
+  )
+  r.check_eq_int("ssr->hydrate root Empty: 0 mismatches", m2.length(), 0)
+  r.check(
+    "ssr->hydrate root Empty: comment identity preserved",
+    orig_empty.same_node(app.as_node().first_child().unwrap()),
+  )
+  root2.destroy()
+  r.check_clean("ssr->hydrate root Empty: clean", rt)
+
+  // 3. Root-level Portal + reactive StyleSheetBinding.
+  let root_portal_el = @dom.create_html_element("div")
+  root_portal_el.set_attribute("id", "root-portal-box")
+  portal_root.as_node().append_child(root_portal_el.as_node())
+
+  let s1 = @core.StyleSheetEntry::new("axs-v1", ".axs-v1{opacity:1}")
+  let s2 = @core.StyleSheetEntry::new("axs-v2", ".axs-v2{opacity:0.5}")
+  let active_sheet : @delta.Atom[@core.StyleSheetEntry?] = @delta.atom(
+    rt,
+    Some(s1),
+  )
+  let portal_view = @core.portal_to_id(
+    "root-portal-box",
+    @core.div()
+    ..id("rp-inner")
+    ..class("base")
+    ..rx_style_sheet_atom(active_sheet)
+    ..text("inside-root-portal")
+    .to_view(),
+  )
+  let res3 = @ssr.render_to_string(rt, portal_view) catch {
+    _ => abort("unexpected SsrError in root Portal test")
+  }
+  r.check_eq_str(
+    "ssr->hydrate root Portal: main HTML is <!--empty--><!--root-->",
+    res3.html,
+    "<!--empty--><!--root-->",
+  )
+  app.set_inner_html(res3.html)
+  root_portal_el.set_inner_html(
+    res3.portals.get("root-portal-box").unwrap().html,
+  )
+  let orig_rp = @dom.get_element_by_id("rp-inner").unwrap()
+
+  let m3 : Array[@hydration.HydrationMismatch] = []
+  let root3 = @hydration.hydrate_root(
+    rt,
+    app,
+    portal_view,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m3.push(m) }),
+  )
+  r.check_eq_int("ssr->hydrate root Portal: 0 mismatches", m3.length(), 0)
+  r.check(
+    "ssr->hydrate root Portal: inner element identity preserved",
+    orig_rp.same_element(@dom.get_element_by_id("rp-inner").unwrap()),
+  )
+  r.check_eq_str(
+    "ssr->hydrate root Portal: initial rx_style_sheet class",
+    orig_rp.get_class_name(),
+    "base axs-v1",
+  )
+  active_sheet.set(Some(s2))
+  r.check_eq_str(
+    "ssr->hydrate root Portal: updated rx_style_sheet class",
+    orig_rp.get_class_name(),
+    "base axs-v2",
+  )
+  root3.destroy()
+  active_sheet.dispose()
+  r.check_eq_int(
+    "ssr->hydrate root Portal: container cleared",
+    app.as_node().child_count(),
+    0,
+  )
+  r.check_eq_int(
+    "ssr->hydrate root Portal: portal cleared",
+    root_portal_el.as_node().child_count(),
+    0,
+  )
+  r.check_clean("ssr->hydrate root Portal: clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
 fn main {
   let r = Runner::new()
   test_portal_element_id_and_selector_targets(r)
@@ -1664,5 +2456,10 @@ fn main {
   test_hydrate_with_adapter_contract_smoke(r)
   test_hydrate_def01_function_host_reentrant_updates(r)
   test_hydrate_def01_atom_host_reentrant_updates(r)
+  test_ssr_hydrate_e2e_identity_and_events(r)
+  test_ssr_hydrate_e2e_portals_and_options_priority(r)
+  test_ssr_hydrate_e2e_empty_sentinel_and_ssr_style_preservation(r)
+  test_ssr_hydrate_e2e_basic_drift_local_self_heal(r)
+  test_ssr_hydrate_e2e_root_variants_and_rx_style_sheet(r)
   r.report("ssr_hydration_browser_test")
 }

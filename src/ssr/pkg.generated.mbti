@@ -1,0 +1,42 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "fluxionlab/facet/ssr"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn assert_no_raw_text_terminator(String, String) -> Unit raise SsrError
+
+pub fn render_to_string(@fluxionlab/delta/core.Runtime, @fluxionlab/facet/core.ViewNode) -> SsrResult raise SsrError
+
+pub fn render_to_string_el(@fluxionlab/delta/core.Runtime, @fluxionlab/facet/core.ElementBuilder) -> SsrResult raise SsrError
+
+pub fn render_to_string_stateless(@fluxionlab/facet/core.ViewNode) -> SsrResult raise SsrError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror SsrError {
+  InvalidPortalKey(String)
+  DuplicatePortalKey(String)
+  RawTextTerminator(tag~ : String, payload_preview~ : String)
+  UnsupportedRawTextChild(tag~ : String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct PortalSsrPayload {
+  html : String
+  styles : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SsrResult {
+  html : String
+  styles : String
+  portals : Map[String, PortalSsrPayload]
+}
+
+// Type aliases
+
+// Traits
