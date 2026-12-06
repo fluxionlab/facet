@@ -1,0 +1,465 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "fluxionlab/facet/core"
+
+import {
+  "fluxionlab/facet/dom",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn a() -> ElementBuilder
+
+pub fn article() -> ElementBuilder
+
+pub fn aside() -> ElementBuilder
+
+pub fn atom_bool_text(@fluxionlab/delta/core.Atom[Bool]) -> ViewNode
+
+pub fn atom_int_text(@fluxionlab/delta/core.Atom[Int32]) -> ViewNode
+
+pub fn atom_text(@fluxionlab/delta/core.Atom[String]) -> ViewNode
+
+pub fn atom_text_opt(@fluxionlab/delta/core.Atom[String?]) -> ViewNode
+
+pub fn bool_text(Bool) -> ViewNode
+
+pub fn br() -> ElementBuilder
+
+pub fn button() -> ElementBuilder
+
+pub fn circle() -> ElementBuilder
+
+pub fn code() -> ElementBuilder
+
+pub fn computed_bool_text(@fluxionlab/delta/core.Computed[Bool]) -> ViewNode
+
+pub fn computed_int_text(@fluxionlab/delta/core.Computed[Int32]) -> ViewNode
+
+pub fn computed_text(@fluxionlab/delta/core.Computed[String]) -> ViewNode
+
+pub fn computed_text_opt(@fluxionlab/delta/core.Computed[String?]) -> ViewNode
+
+pub fn[T] create_ref() -> Ref[T]
+
+pub fn create_root(@fluxionlab/delta/core.Runtime, @dom.DomElement) -> Root
+
+pub fn[T] create_rx_ref(@fluxionlab/delta/core.Runtime) -> RxRef[T]
+
+pub fn disable_retained_diagnostics() -> Unit
+
+pub fn div() -> ElementBuilder
+
+pub fn el(String) -> ElementBuilder
+
+pub fn em() -> ElementBuilder
+
+pub fn empty() -> ViewNode
+
+pub fn enable_retained_diagnostics(reset? : Bool) -> Unit
+
+pub fn fn_text(() -> String) -> ViewNode
+
+pub fn fn_text_opt(() -> String?) -> ViewNode
+
+pub fn footer() -> ElementBuilder
+
+pub fn form() -> ElementBuilder
+
+pub fn fragment(Array[ViewNode]) -> ViewNode
+
+pub fn g() -> ElementBuilder
+
+pub fn get_retained_diagnostics(@fluxionlab/delta/core.Runtime) -> RetainedDiagnosticsSnapshot
+
+pub fn h1() -> ElementBuilder
+
+pub fn h2() -> ElementBuilder
+
+pub fn h3() -> ElementBuilder
+
+pub fn h4() -> ElementBuilder
+
+pub fn h5() -> ElementBuilder
+
+pub fn h6() -> ElementBuilder
+
+pub fn header() -> ElementBuilder
+
+pub fn hr() -> ElementBuilder
+
+pub fn html_el(String) -> ElementBuilder
+
+pub fn img() -> ElementBuilder
+
+pub fn input() -> ElementBuilder
+
+pub fn is_dev_diagnostics_enabled() -> Bool
+
+pub fn is_diagnostics_enabled() -> Bool
+
+pub fn label() -> ElementBuilder
+
+pub fn li() -> ElementBuilder
+
+pub fn line() -> ElementBuilder
+
+pub fn main_el() -> ElementBuilder
+
+pub fn nav() -> ElementBuilder
+
+pub fn ol() -> ElementBuilder
+
+pub fn optgroup() -> ElementBuilder
+
+pub fn option() -> ElementBuilder
+
+pub fn p() -> ElementBuilder
+
+pub fn path() -> ElementBuilder
+
+pub fn polygon() -> ElementBuilder
+
+pub fn polyline() -> ElementBuilder
+
+pub fn pre() -> ElementBuilder
+
+pub fn rect() -> ElementBuilder
+
+pub fn reset_retained_diagnostics() -> Unit
+
+pub fn section() -> ElementBuilder
+
+pub fn select() -> ElementBuilder
+
+pub fn set_dev_diagnostics_enabled(Bool) -> Unit
+
+pub fn set_diagnostics_enabled(Bool) -> Unit
+
+pub fn span() -> ElementBuilder
+
+pub fn static_array(Array[ViewNode]) -> ViewNode
+
+pub fn strong() -> ElementBuilder
+
+pub fn svg() -> ElementBuilder
+
+pub fn svg_el(String) -> ElementBuilder
+
+pub fn svg_text() -> ElementBuilder
+
+pub fn table() -> ElementBuilder
+
+pub fn tbody() -> ElementBuilder
+
+pub fn td() -> ElementBuilder
+
+pub fn text(String) -> ViewNode
+
+pub fn textarea() -> ElementBuilder
+
+pub fn th() -> ElementBuilder
+
+pub fn thead() -> ElementBuilder
+
+pub fn tr() -> ElementBuilder
+
+pub fn ul() -> ElementBuilder
+
+pub fn view(ElementBuilder) -> ViewNode
+
+// Errors
+
+// Types and methods
+pub struct AtomHost {
+  // private fields
+}
+pub impl Host for AtomHost
+
+pub(all) enum AtomTextSource {
+  StrAtom(@fluxionlab/delta/core.Atom[String])
+  OptStrAtom(@fluxionlab/delta/core.Atom[String?])
+  StrComputed(@fluxionlab/delta/core.Computed[String])
+  OptStrComputed(@fluxionlab/delta/core.Computed[String?])
+  IntAtom(@fluxionlab/delta/core.Atom[Int32])
+  IntComputed(@fluxionlab/delta/core.Computed[Int32])
+  BoolAtom(@fluxionlab/delta/core.Atom[Bool])
+  BoolComputed(@fluxionlab/delta/core.Computed[Bool])
+  FnStr(() -> String)
+  FnOptStr(() -> String?)
+}
+pub fn AtomTextSource::peek_text(Self) -> String
+
+pub(all) enum AttrBinding {
+  StaticStr(String, String)
+  StaticOptStr(String, String?)
+  StaticBool(String, Bool)
+  RxStr(String, @fluxionlab/delta/core.Atom[String])
+  RxStrComputed(String, @fluxionlab/delta/core.Computed[String])
+  RxOptStr(String, @fluxionlab/delta/core.Atom[String?])
+  RxOptStrComputed(String, @fluxionlab/delta/core.Computed[String?])
+  RxStrFn(String, () -> String?)
+  RxBool(String, @fluxionlab/delta/core.Atom[Bool])
+  RxBoolComputed(String, @fluxionlab/delta/core.Computed[Bool])
+  RxBoolFn(String, () -> Bool)
+}
+
+pub(all) enum ClassBinding {
+  StaticClass(String)
+  RxClassAtom(@fluxionlab/delta/core.Atom[String])
+  RxClassOptAtom(@fluxionlab/delta/core.Atom[String?])
+  RxClassComputed(@fluxionlab/delta/core.Computed[String])
+  RxClassFn(() -> String)
+  RxClassToggle(String, @fluxionlab/delta/core.Atom[Bool])
+  RxClassToggleComputed(String, @fluxionlab/delta/core.Computed[Bool])
+  RxClassToggleFn(String, () -> Bool)
+}
+
+pub(all) struct ElementBlueprint {
+  tag : String
+  is_svg : Bool
+  attrs : Array[AttrBinding]
+  classes : Array[ClassBinding]
+  styles : Array[StyleBinding]
+  form_bindings : Array[FormBinding]
+  events : Array[EventBinding]
+  refs : Array[ElementRefBinding]
+  children : Array[ViewNode]
+}
+
+pub struct ElementBuilder {
+  // private fields
+}
+pub fn ElementBuilder::apply(Self, ((Self) -> Unit)?) -> Unit
+pub fn ElementBuilder::apply_fn(Self, (Self) -> Unit) -> Unit
+pub fn ElementBuilder::attr(Self, String, String) -> Unit
+pub fn ElementBuilder::attr_opt(Self, String, String?) -> Unit
+pub fn ElementBuilder::blueprint(Self) -> ElementBlueprint
+pub fn ElementBuilder::bool_attr(Self, String, Bool) -> Unit
+pub fn ElementBuilder::bool_text(Self, Bool) -> Unit
+pub fn ElementBuilder::checked(Self, Bool) -> Unit
+pub fn ElementBuilder::child(Self, ViewNode) -> Unit
+pub fn ElementBuilder::child_el(Self, Self) -> Unit
+pub fn ElementBuilder::child_opt(Self, ViewNode?) -> Unit
+pub fn ElementBuilder::children(Self, Array[ViewNode]) -> Unit
+pub fn ElementBuilder::class(Self, String) -> Unit
+pub fn ElementBuilder::disabled(Self, Bool) -> Unit
+pub fn ElementBuilder::id(Self, String) -> Unit
+pub fn ElementBuilder::input_type(Self, String) -> Unit
+pub fn ElementBuilder::multiple(Self, Bool) -> Unit
+pub fn ElementBuilder::on(Self, String, (@dom.DomEvent) -> Unit, capture? : Bool) -> Unit
+pub fn ElementBuilder::on_blur(Self, (@dom.DomEvent) -> Unit, capture? : Bool) -> Unit
+pub fn ElementBuilder::on_change(Self, (@dom.DomEvent) -> Unit, capture? : Bool) -> Unit
+pub fn ElementBuilder::on_click(Self, (@dom.DomEvent) -> Unit, capture? : Bool) -> Unit
+pub fn ElementBuilder::on_dblclick(Self, (@dom.DomEvent) -> Unit, capture? : Bool) -> Unit
+pub fn ElementBuilder::on_focus(Self, (@dom.DomEvent) -> Unit, capture? : Bool) -> Unit
+pub fn ElementBuilder::on_input(Self, (@dom.DomEvent) -> Unit, capture? : Bool) -> Unit
+pub fn ElementBuilder::on_keydown(Self, (@dom.DomEvent) -> Unit, capture? : Bool) -> Unit
+pub fn ElementBuilder::on_submit(Self, (@dom.DomEvent) -> Unit, capture? : Bool) -> Unit
+pub fn ElementBuilder::ref_el(Self, Ref[@dom.DomElement]) -> Unit
+pub fn ElementBuilder::rx_attr(Self, String, @fluxionlab/delta/core.Atom[String]) -> Unit
+pub fn ElementBuilder::rx_attr_computed(Self, String, @fluxionlab/delta/core.Computed[String]) -> Unit
+pub fn ElementBuilder::rx_attr_fn(Self, String, () -> String?) -> Unit
+pub fn ElementBuilder::rx_attr_opt(Self, String, @fluxionlab/delta/core.Atom[String?]) -> Unit
+pub fn ElementBuilder::rx_attr_opt_computed(Self, String, @fluxionlab/delta/core.Computed[String?]) -> Unit
+pub fn ElementBuilder::rx_bool_attr(Self, String, @fluxionlab/delta/core.Atom[Bool]) -> Unit
+pub fn ElementBuilder::rx_bool_attr_computed(Self, String, @fluxionlab/delta/core.Computed[Bool]) -> Unit
+pub fn ElementBuilder::rx_bool_attr_fn(Self, String, () -> Bool) -> Unit
+pub fn ElementBuilder::rx_checked(Self, @fluxionlab/delta/core.Atom[Bool]) -> Unit
+pub fn ElementBuilder::rx_checked_computed(Self, @fluxionlab/delta/core.Computed[Bool]) -> Unit
+pub fn ElementBuilder::rx_checked_fn(Self, () -> Bool) -> Unit
+pub fn ElementBuilder::rx_class(Self, @fluxionlab/delta/core.Atom[String]) -> Unit
+pub fn ElementBuilder::rx_class_computed(Self, @fluxionlab/delta/core.Computed[String]) -> Unit
+pub fn ElementBuilder::rx_class_fn(Self, () -> String) -> Unit
+pub fn ElementBuilder::rx_class_opt(Self, @fluxionlab/delta/core.Atom[String?]) -> Unit
+pub fn ElementBuilder::rx_class_toggle(Self, String, @fluxionlab/delta/core.Atom[Bool]) -> Unit
+pub fn ElementBuilder::rx_class_toggle_computed(Self, String, @fluxionlab/delta/core.Computed[Bool]) -> Unit
+pub fn ElementBuilder::rx_class_toggle_fn(Self, String, () -> Bool) -> Unit
+pub fn ElementBuilder::rx_disabled(Self, @fluxionlab/delta/core.Atom[Bool]) -> Unit
+pub fn ElementBuilder::rx_ref_el(Self, RxRef[@dom.DomElement]) -> Unit
+pub fn ElementBuilder::rx_select_values(Self, @fluxionlab/delta/core.Atom[Array[String]]) -> Unit
+pub fn ElementBuilder::rx_select_values_fn(Self, () -> Array[String]) -> Unit
+pub fn ElementBuilder::rx_selected(Self, @fluxionlab/delta/core.Atom[Bool]) -> Unit
+pub fn ElementBuilder::rx_selected_computed(Self, @fluxionlab/delta/core.Computed[Bool]) -> Unit
+pub fn ElementBuilder::rx_selected_fn(Self, () -> Bool) -> Unit
+pub fn ElementBuilder::rx_style(Self, @fluxionlab/delta/core.Atom[Array[(String, String)]]) -> Unit
+pub fn ElementBuilder::rx_style_fn(Self, () -> Array[(String, String)]) -> Unit
+pub fn ElementBuilder::rx_style_prop(Self, String, @fluxionlab/delta/core.Atom[String]) -> Unit
+pub fn ElementBuilder::rx_style_prop_computed(Self, String, @fluxionlab/delta/core.Computed[String]) -> Unit
+pub fn ElementBuilder::rx_style_prop_fn(Self, String, () -> String?) -> Unit
+pub fn ElementBuilder::rx_style_prop_opt(Self, String, @fluxionlab/delta/core.Atom[String?]) -> Unit
+pub fn ElementBuilder::rx_style_text(Self, @fluxionlab/delta/core.Atom[String]) -> Unit
+pub fn ElementBuilder::rx_style_text_fn(Self, () -> String) -> Unit
+pub fn ElementBuilder::rx_text(Self, @fluxionlab/delta/core.Atom[String]) -> Unit
+pub fn ElementBuilder::rx_text_bool(Self, @fluxionlab/delta/core.Atom[Bool]) -> Unit
+pub fn ElementBuilder::rx_text_computed(Self, @fluxionlab/delta/core.Computed[String]) -> Unit
+pub fn ElementBuilder::rx_text_fn(Self, () -> String) -> Unit
+pub fn ElementBuilder::rx_text_int(Self, @fluxionlab/delta/core.Atom[Int32]) -> Unit
+pub fn ElementBuilder::rx_text_int_computed(Self, @fluxionlab/delta/core.Computed[Int32]) -> Unit
+pub fn ElementBuilder::rx_text_opt(Self, @fluxionlab/delta/core.Atom[String?]) -> Unit
+pub fn ElementBuilder::rx_text_opt_fn(Self, () -> String?) -> Unit
+pub fn ElementBuilder::rx_value(Self, @fluxionlab/delta/core.Atom[String]) -> Unit
+pub fn ElementBuilder::rx_value_computed(Self, @fluxionlab/delta/core.Computed[String]) -> Unit
+pub fn ElementBuilder::rx_value_fn(Self, () -> String?) -> Unit
+pub fn ElementBuilder::rx_value_opt(Self, @fluxionlab/delta/core.Atom[String?]) -> Unit
+pub fn ElementBuilder::select_values(Self, Array[String]) -> Unit
+pub fn ElementBuilder::selected(Self, Bool) -> Unit
+pub fn ElementBuilder::style(Self, String, String) -> Unit
+pub fn ElementBuilder::style_int(Self, String, Int32, unit? : String) -> Unit
+pub fn ElementBuilder::style_num(Self, String, Double, unit? : String) -> Unit
+pub fn ElementBuilder::style_text(Self, String) -> Unit
+pub fn ElementBuilder::text(Self, String) -> Unit
+pub fn ElementBuilder::to_view(Self) -> ViewNode
+pub fn ElementBuilder::value(Self, String) -> Unit
+pub fn ElementBuilder::value_opt(Self, String?) -> Unit
+
+pub(all) enum ElementRefBinding {
+  Plain(Ref[@dom.DomElement])
+  Reactive(RxRef[@dom.DomElement])
+}
+
+pub struct EmptyHost {
+  // private fields
+}
+pub impl Host for EmptyHost
+
+pub(all) struct EventBinding {
+  spec : @dom.EventSpec
+  handler : (@dom.DomEvent) -> Unit
+}
+
+pub(all) enum FormBinding {
+  StaticValue(String?)
+  RxValueAtom(@fluxionlab/delta/core.Atom[String])
+  RxValueOptAtom(@fluxionlab/delta/core.Atom[String?])
+  RxValueComputed(@fluxionlab/delta/core.Computed[String])
+  RxValueFn(() -> String?)
+  StaticSelectValues(Array[String])
+  RxSelectValuesAtom(@fluxionlab/delta/core.Atom[Array[String]])
+  RxSelectValuesFn(() -> Array[String])
+  StaticChecked(Bool)
+  RxCheckedAtom(@fluxionlab/delta/core.Atom[Bool])
+  RxCheckedComputed(@fluxionlab/delta/core.Computed[Bool])
+  RxCheckedFn(() -> Bool)
+  StaticSelected(Bool)
+  RxSelectedAtom(@fluxionlab/delta/core.Atom[Bool])
+  RxSelectedComputed(@fluxionlab/delta/core.Computed[Bool])
+  RxSelectedFn(() -> Bool)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HostKind {
+  StaticHost
+  CompactElementHost
+  PrimitiveHost
+  EmptyHost
+  StaticArrayHost
+  AtomHost
+  FunctionHost
+  ComponentHost
+  ReusableHost
+  RxListHost
+}
+pub fn HostKind::name(Self) -> String
+
+pub struct LightBindingEffect {
+  // private fields
+}
+pub fn[T] LightBindingEffect::bind_atom(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.Atom[T], (T) -> Unit) -> Self?
+pub fn[T] LightBindingEffect::bind_computed(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.Computed[T], (T) -> Unit) -> Self
+pub fn[T] LightBindingEffect::bind_fn(@fluxionlab/delta/core.Runtime, () -> T, (T) -> Unit) -> Self?
+pub fn LightBindingEffect::bind_signal(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.SignalId, () -> Unit) -> Self
+pub fn LightBindingEffect::dispose(Self) -> Unit
+pub fn LightBindingEffect::is_alive(Self) -> Bool
+
+pub struct PrimitiveHost {
+  // private fields
+}
+pub impl Host for PrimitiveHost
+
+pub struct Ref[T] {
+  mut current : T?
+}
+pub fn[T] Ref::get(Self[T]) -> T?
+pub fn[T] Ref::set(Self[T], T?) -> Unit
+
+pub(all) struct RetainedDiagnosticsSnapshot {
+  enabled : Bool
+  total_active_hosts : Int32
+  hosts_created : Map[String, Int32]
+  hosts_destroyed : Map[String, Int32]
+  hosts_active : Map[String, Int32]
+  compact_hosts_active : Int32
+  light_bindings_created : Int32
+  light_bindings_destroyed : Int32
+  total_active_light_bindings : Int32
+  dom_listeners_created : Int32
+  dom_listeners_destroyed : Int32
+  dom_listeners_active : Int32
+  delta : @fluxionlab/delta/core.RetainedDiagnostics
+}
+pub fn RetainedDiagnosticsSnapshot::active_hosts_of(Self, HostKind) -> Int32
+pub fn RetainedDiagnosticsSnapshot::is_clean(Self) -> Bool
+
+pub struct Root {
+  // private fields
+}
+pub fn Root::container(Self) -> @dom.DomElement
+pub fn Root::destroy(Self) -> Unit
+pub fn Root::dispatch_error(Self, String) -> Bool
+pub fn Root::is_attached(Self) -> Bool
+pub fn Root::notify_attach(Self) -> Unit
+pub fn Root::on_error(Self, (String) -> Unit) -> () -> Unit
+pub fn Root::render(Self, ViewNode) -> Unit
+pub fn Root::render_el(Self, ElementBuilder) -> Unit
+pub fn Root::runtime(Self) -> @fluxionlab/delta/core.Runtime
+
+pub struct RxRef[T] {
+  atom : @fluxionlab/delta/core.Atom[T?]
+}
+pub fn[T] RxRef::dispose(Self[T]) -> Unit
+pub fn[T] RxRef::get(Self[T]) -> T?
+pub fn[T] RxRef::peek(Self[T]) -> T?
+pub fn[T] RxRef::set(Self[T], T?) -> Unit
+
+pub struct StaticArrayHost {
+  // private fields
+}
+pub impl Host for StaticArrayHost
+
+pub struct StaticHost {
+  // private fields
+}
+pub impl Host for StaticHost
+
+pub(all) enum StyleBinding {
+  StaticProp(String, String)
+  StaticCssText(String)
+  RxPropAtom(String, @fluxionlab/delta/core.Atom[String])
+  RxPropOptAtom(String, @fluxionlab/delta/core.Atom[String?])
+  RxPropComputed(String, @fluxionlab/delta/core.Computed[String])
+  RxPropFn(String, () -> String?)
+  RxStyleMapAtom(@fluxionlab/delta/core.Atom[Array[(String, String)]])
+  RxStyleMapFn(() -> Array[(String, String)])
+  RxCssTextAtom(@fluxionlab/delta/core.Atom[String])
+  RxCssTextFn(() -> String)
+}
+
+pub(all) enum ViewNode {
+  Empty
+  Text(String)
+  BoolText(Bool)
+  Element(ElementBlueprint)
+  Fragment(Array[ViewNode])
+  StaticArray(Array[ViewNode])
+  AtomText(AtomTextSource)
+}
+
+// Type aliases
+
+// Traits
+pub(open) trait Host {
+  fn first_node(Self) -> @dom.DomNode
+  fn last_node(Self) -> @dom.DomNode
+  fn force_handle_element(Self) -> Bool
+  fn destroy(Self, Bool) -> Unit
+}
