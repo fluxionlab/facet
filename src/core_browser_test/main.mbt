@@ -5993,6 +5993,281 @@ fn test_def05_rx_list_cleanup_connectedness_and_zero_orphans(
 }
 
 ///|
+fn test_def06_reentrant_destroy_and_rerender_isolation(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.set_dev_diagnostics_enabled(true)
+
+  // 6A. Initial Root::render(RxList) where row 0's use_effect calls root.destroy(); root.on_error(...); root.render(view2).
+  @core.enable_retained_diagnostics(reset=true)
+  let rt1 = @delta.Runtime::new()
+  let sc1 = rt1.create_scope()
+  let box1 = make_container(app)
+  let root1 = @core.create_root(rt1, box1)
+  sc1.with_scope(() => {
+    let items = @delta.rx_list(rt1, ["rerender", "never-mounted"])
+    let v1_mounted : Array[String] = []
+    let v2_reusable = @core.create_reusable(
+      @core.span()..id("def06-a-r2")..text("REUSE2").to_view(),
+    )
+    let v2_el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let v2_layout_ran = Ref(false)
+    let v2_scope_cleaned = Ref(false)
+    let v2_errors : Array[String] = []
+
+    let make_view2 = fn() -> @core.ViewNode {
+      @core.component(name="Def06AView2", fn(ctx2) {
+        ctx2.use_layout_effect(fn() {
+          v2_layout_ran.val = match v2_el_ref.get() {
+            Some(el) => el.as_node().is_connected()
+            None => false
+          }
+          None
+        })
+        @core.div()
+        ..id("def06-a-v2")
+        ..ref_el(v2_el_ref)
+        ..text("VIEW2:")
+        ..child(v2_reusable.view())
+        .to_view()
+      })
+    }
+
+    root1.render(
+      @core.ul()
+      ..rx_list(items, fn(key) {
+        v1_mounted.push(key)
+        if key == "rerender" {
+          @core.component(name="Def06ARow0", fn(ctx) {
+            ctx.use_effect(fn() {
+              root1.destroy()
+              ignore(root1.on_error(fn(msg) { v2_errors.push(msg) }))
+              // Register a cleanup DIRECTLY on view2's root_scope during Root::render(view2).
+              root1.render(
+                @core.ViewNode::ContextProvider({
+                  push: fn() {
+                    rt1.on_cleanup(fn() { v2_scope_cleaned.val = true })
+                  },
+                  pop: fn() { () },
+                  child: make_view2(),
+                }),
+              )
+              None
+            })
+            @core.li()..text(key).to_view()
+          })
+        } else {
+          @core.li()..text(key).to_view()
+        }
+      })
+      .to_view(),
+    )
+
+    // After outer root1.render(view1) returns: view2 must be 100% intact!
+    r.check_eq_str(
+      "DEF-06 6A view1 stopped after row 0",
+      v1_mounted.join(","),
+      "rerender",
+    )
+    r.check_eq_str(
+      "DEF-06 6A view2 DOM text intact",
+      box1.as_node().text_content(),
+      "VIEW2:REUSE2",
+    )
+    r.check("DEF-06 6A v2_reusable still mounted", v2_reusable.is_mounted())
+    r.check(
+      "DEF-06 6A v2_reusable DOM connected",
+      match box1.query_selector("#def06-a-r2") {
+        Some(el) => el.as_node().is_connected()
+        None => false
+      },
+    )
+    r.check("DEF-06 6A view2 ref_el populated", v2_el_ref.get() is Some(_))
+    r.check(
+      "DEF-06 6A view2 use_layout_effect ran connected",
+      v2_layout_ran.val,
+    )
+    r.check(
+      "DEF-06 6A view2 root_scope cleanup not prematurely fired",
+      !v2_scope_cleaned.val,
+    )
+    r.check("DEF-06 6A root1.is_attached() == true", root1.is_attached())
+    r.check(
+      "DEF-06 6A view2 on_error handler preserved",
+      root1.dispatch_error("ping-v2") && v2_errors.join(",") == "ping-v2",
+    )
+
+    // Explicit destroy of view2 cleans up everything cleanly.
+    root1.destroy()
+    r.check(
+      "DEF-06 6A view2 root_scope cleanup fired on destroy",
+      v2_scope_cleaned.val,
+    )
+    r.check(
+      "DEF-06 6A v2_reusable destroyed after root1.destroy()",
+      v2_reusable.is_destroyed(),
+    )
+  })
+  sc1.dispose()
+  assert_clean_after_destroy(r, "def06_6a_rxlist_rerender", rt1, box1, root1)
+  cleanup_container(box1)
+
+  // 6B. StaticHost div([comp_rerender, v1_reusable]) AND div([v1_reusable, comp_rerender]):
+  //     sibling v1_reusable must be destroyed while v2_reusable & view2 stay 100% alive!
+  let orders : Array[String] = ["v1_after", "v1_before"]
+  for ord in orders {
+    @core.enable_retained_diagnostics(reset=true)
+    let rt2 = @delta.Runtime::new()
+    let sc2 = rt2.create_scope()
+    let box2 = make_container(app)
+    let root2 = @core.create_root(rt2, box2)
+    sc2.with_scope(() => {
+      let v1_reusable = @core.create_reusable(
+        @core.span()..id("def06-b-r1")..text("R1").to_view(),
+      )
+      let v2_reusable = @core.create_reusable(
+        @core.span()..id("def06-b-r2")..text("R2").to_view(),
+      )
+      let v2_el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+      let v2_layout_ran = Ref(false)
+      let v2_scope_cleaned = Ref(false)
+      let v2_errors : Array[String] = []
+
+      let comp_rerender = @core.component(name="Def06BComp_" + ord, fn(ctx) {
+        ctx.use_effect(fn() {
+          root2.destroy()
+          ignore(root2.on_error(fn(msg) { v2_errors.push(msg) }))
+          root2.render(
+            @core.component(name="Def06BView2", fn(ctx2) {
+              ctx2.use_layout_effect(fn() {
+                v2_layout_ran.val = match v2_el_ref.get() {
+                  Some(el) => el.as_node().is_connected()
+                  None => false
+                }
+                None
+              })
+              ctx2.on_cleanup(fn() { v2_scope_cleaned.val = true })
+              @core.div()
+              ..id("def06-b-v2")
+              ..ref_el(v2_el_ref)
+              ..text("V2:")
+              ..child(v2_reusable.view())
+              .to_view()
+            }),
+          )
+          None
+        })
+        @core.span()..text("V1").to_view()
+      })
+
+      let view1 = if ord == "v1_after" {
+        @core.div()..child(comp_rerender)..child(v1_reusable.view()).to_view()
+      } else {
+        @core.div()..child(v1_reusable.view())..child(comp_rerender).to_view()
+      }
+
+      root2.render(view1)
+
+      r.check_eq_str(
+        "DEF-06 6B(" + ord + ") view2 DOM text intact",
+        box2.as_node().text_content(),
+        "V2:R2",
+      )
+      r.check(
+        "DEF-06 6B(" + ord + ") v1_reusable destroyed",
+        v1_reusable.is_destroyed(),
+      )
+      r.check(
+        "DEF-06 6B(" + ord + ") v2_reusable still mounted",
+        v2_reusable.is_mounted(),
+      )
+      r.check(
+        "DEF-06 6B(" + ord + ") v2_reusable DOM connected",
+        match box2.query_selector("#def06-b-r2") {
+          Some(el) => el.as_node().is_connected()
+          None => false
+        },
+      )
+      r.check(
+        "DEF-06 6B(" + ord + ") view2 ref_el populated",
+        v2_el_ref.get() is Some(_),
+      )
+      r.check(
+        "DEF-06 6B(" + ord + ") view2 use_layout_effect ran connected",
+        v2_layout_ran.val,
+      )
+      r.check(
+        "DEF-06 6B(" + ord + ") view2 cleanup not prematurely fired",
+        !v2_scope_cleaned.val,
+      )
+      r.check(
+        "DEF-06 6B(" + ord + ") root2.is_attached() == true",
+        root2.is_attached(),
+      )
+      r.check(
+        "DEF-06 6B(" + ord + ") view2 on_error handler preserved",
+        root2.dispatch_error("err-" + ord) &&
+        v2_errors.join(",") == "err-" + ord,
+      )
+
+      root2.destroy()
+      r.check(
+        "DEF-06 6B(" + ord + ") view2 cleanup fired on destroy",
+        v2_scope_cleaned.val,
+      )
+      r.check(
+        "DEF-06 6B(" + ord + ") v2_reusable destroyed on root2.destroy()",
+        v2_reusable.is_destroyed(),
+      )
+    })
+    sc2.dispose()
+    assert_clean_after_destroy(r, "def06_6b_" + ord, rt2, box2, root2)
+    cleanup_container(box2)
+  }
+
+  // 6C. Initial root.render(div([comp_destroy_only, v1_reusable])) with NO subsequent root.render.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt3 = @delta.Runtime::new()
+  let sc3 = rt3.create_scope()
+  let box3 = make_container(app)
+  let root3 = @core.create_root(rt3, box3)
+  sc3.with_scope(() => {
+    let v1_reusable = @core.create_reusable(
+      @core.span()..id("def06-c-r1")..text("R1-ONLY").to_view(),
+    )
+    root3.render(
+      @core.div()
+      ..child(
+        @core.component(name="Def06CDestroyOnly", fn(ctx) {
+          ctx.use_effect(fn() {
+            root3.destroy()
+            None
+          })
+          @core.span()..text("V1-ONLY").to_view()
+        }),
+      )
+      ..child(v1_reusable.view())
+      .to_view(),
+    )
+    r.check_eq_int(
+      "DEF-06 6C container empty after destroy-only",
+      box3.as_node().child_count(),
+      0,
+    )
+    r.check(
+      "DEF-06 6C sibling v1_reusable destroyed",
+      v1_reusable.is_destroyed(),
+    )
+    r.check("DEF-06 6C root3.is_attached() == false", !root3.is_attached())
+  })
+  sc3.dispose()
+  assert_clean_after_destroy(r, "def06_6c_destroy_only", rt3, box3, root3)
+  cleanup_container(box3)
+  @core.set_dev_diagnostics_enabled(false)
+}
+
+///|
 fn main {
   let r = Runner::new()
   let app = @dom.get_element_by_id("app").unwrap()
@@ -6017,6 +6292,7 @@ fn main {
   test_rx_list_dev_diagnostics_invariant_check(r, app)
   test_def04_rx_list_reentrant_destroy_during_mount(r, app)
   test_def05_rx_list_cleanup_connectedness_and_zero_orphans(r, app)
+  test_def06_reentrant_destroy_and_rerender_isolation(r, app)
   @core.disable_retained_diagnostics()
   r.finish("core_browser_test")
 }

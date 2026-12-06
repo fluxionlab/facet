@@ -355,7 +355,7 @@ fn mount_static_array_host(
   }
   insert_node_before_placeholder(frag.as_node(), placeholder)
   if placeholder.is_connected() {
-    ctx.root.flush_attach_queue()
+    ctx.gen.flush_attach_queue()
   }
   {
     placeholder,
@@ -1248,6 +1248,7 @@ fn materialize_children_into(
           let child_ctx : MountCtx = {
             rt: ctx.rt,
             root: ctx.root,
+            gen: ctx.gen,
             context_env: Some(frame),
           }
           materialize_children_into(
@@ -1315,7 +1316,7 @@ fn schedule_element_refs(
         if node.is_connected() {
           attach_element_ref(entry)
         } else {
-          let cancel = ctx.root.defer_until_attached(node, fn() {
+          let cancel = ctx.gen.defer_until_attached(node, fn() {
             attach_element_ref(entry)
           })
           match cancels {
@@ -1342,7 +1343,7 @@ fn mount_static_element_host(
   insert_node_before_placeholder(first, placeholder)
   let attach_cancels = schedule_element_refs(ctx, collector.refs)
   if placeholder.is_connected() {
-    ctx.root.flush_attach_queue()
+    ctx.gen.flush_attach_queue()
   }
   {
     first,
@@ -1374,7 +1375,7 @@ fn mount_static_fragment_host(
   insert_node_before_placeholder(frag.as_node(), placeholder)
   let attach_cancels = schedule_element_refs(ctx, collector.refs)
   if placeholder.is_connected() {
-    ctx.root.flush_attach_queue()
+    ctx.gen.flush_attach_queue()
   }
   {
     first: frag_start,
@@ -1524,6 +1525,7 @@ pub impl Host for StaticHost with fn destroy(self, parent_handle) {
 pub struct FunctionHost {
   priv rt : @delta.Runtime
   priv root : Root
+  priv render_gen : RenderGeneration
   priv source : () -> ViewNode
   priv placeholder : @dom.DomNode
   priv context_env : ContextFrame?
@@ -1629,6 +1631,7 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
   let child_ctx : MountCtx = {
     rt: self.rt,
     root: self.root,
+    gen: self.render_gen,
     context_env: self.context_env,
   }
   let mounted = mount_view(child_ctx, view, child_ph)
@@ -1638,7 +1641,7 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
   }
   self.inner_host = Some(mounted)
   if self.placeholder.is_connected() {
-    self.root.flush_attach_queue()
+    self.render_gen.flush_attach_queue()
   }
 }
 
@@ -1670,6 +1673,7 @@ fn mount_function_host(
   let host : FunctionHost = {
     rt: ctx.rt,
     root: ctx.root,
+    render_gen: ctx.gen,
     source,
     placeholder,
     context_env: ctx.context_env,
@@ -1923,7 +1927,7 @@ fn mount_component_host(
     if placeholder.is_connected() {
       run_attach_and_layout()
     } else {
-      let cancel = ctx.root.defer_until_attached(
+      let cancel = ctx.gen.defer_until_attached(
         placeholder, run_attach_and_layout,
       )
       host.attach_cancel = Some(cancel)
@@ -2077,6 +2081,7 @@ fn mount_view(
         let child_ctx : MountCtx = {
           rt: ctx.rt,
           root: ctx.root,
+          gen: ctx.gen,
           context_env: Some(frame),
         }
         mount_view(child_ctx, cp_bp.child, placeholder)

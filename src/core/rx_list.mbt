@@ -358,7 +358,7 @@ fn RxListRow::destroy(self : RxListRow, parent_handle : Bool) -> Unit {
 pub struct RxListHost {
   priv rt : @delta.Runtime
   priv root : Root
-  priv root_epoch : Int32
+  priv render_gen : RenderGeneration
   priv placeholder : @dom.DomNode
   priv context_env : ContextFrame?
   priv has_index_atoms : Bool
@@ -371,7 +371,7 @@ pub struct RxListHost {
 
 ///|
 fn RxListHost::is_dead(self : RxListHost) -> Bool {
-  self.destroyed || !self.root.is_render_alive(self.root_epoch)
+  self.destroyed || !self.render_gen.alive
 }
 
 ///|
@@ -836,7 +836,7 @@ fn[T] apply_splice_patch(
     host.sync_index_atoms_from(insert_pos + ins_len)
   }
   if ins_len > 0 && !host.destroyed && host.placeholder.is_connected() {
-    host.root.flush_attach_queue()
+    host.render_gen.flush_attach_queue()
   }
 }
 
@@ -891,7 +891,7 @@ fn[T] apply_set_at_patch(
       host.rows[index] = new_rows[0]
       insert_node_before_placeholder(frag_node, anchor)
       if !host.destroyed && host.placeholder.is_connected() {
-        host.root.flush_attach_queue()
+        host.render_gen.flush_attach_queue()
       }
     }
   }
@@ -926,7 +926,7 @@ fn[T] apply_replace_all_patch(
       host.rows = new_rows
       insert_node_before_placeholder(frag_node, host.placeholder)
       if !host.destroyed && host.placeholder.is_connected() {
-        host.root.flush_attach_queue()
+        host.render_gen.flush_attach_queue()
       }
     }
   }
@@ -1042,6 +1042,7 @@ fn[T] handle_rx_list_patches(
   let row_ctx : MountCtx = {
     rt: host.rt,
     root: host.root,
+    gen: host.render_gen,
     context_env: host.context_env,
   }
   with_context_env(host.context_env, fn() {
@@ -1088,7 +1089,7 @@ fn[T] mount_rx_list_typed(
   let host : RxListHost = {
     rt: ctx.rt,
     root: ctx.root,
-    root_epoch: ctx.root.render_epoch,
+    render_gen: ctx.gen,
     placeholder,
     context_env: ctx.context_env,
     has_index_atoms: indexed,
@@ -1117,7 +1118,7 @@ fn[T] mount_rx_list_typed(
     })
     host.subscription = Some(sub)
     if !host.is_dead() && len > 0 && placeholder.is_connected() {
-      ctx.root.flush_attach_queue()
+      ctx.gen.flush_attach_queue()
     }
   }
   host

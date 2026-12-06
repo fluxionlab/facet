@@ -282,7 +282,7 @@ fn mount_reusable_host(
     Some(existing) => {
       let mount_id = existing.move_to(placeholder)
       if placeholder.is_connected() {
-        ctx.root.flush_attach_queue()
+        ctx.gen.flush_attach_queue()
       }
       let slot : ReusableMountSlot = {
         host: existing,
@@ -295,7 +295,7 @@ fn mount_reusable_host(
     None => {
       if !handle.owned_by_component && !handle.registered_on_root {
         handle.registered_on_root = true
-        ctx.root.register_reusable(handle)
+        ctx.gen.register_reusable(handle)
       }
       let diag_epoch = track_host_created(HostKind::ReusableHost)
       let inner_placeholder = @dom.create_comment("reusable").as_node()
@@ -318,7 +318,7 @@ fn mount_reusable_host(
       }
       handle.host = Some(reusable_host)
       if placeholder.is_connected() {
-        ctx.root.flush_attach_queue()
+        ctx.gen.flush_attach_queue()
       }
       let slot : ReusableMountSlot = {
         host: reusable_host,
