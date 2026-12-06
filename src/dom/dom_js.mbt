@@ -277,8 +277,10 @@ extern "js" fn raw_insert_range_before(
   ref_node : RawDomNode,
 ) -> Unit =
   #|(first, last, refNode) => {
+  #|  if (!first || !last || !refNode) return;
   #|  const parent = refNode.parentNode;
   #|  if (!parent) return;
+  #|  if (first === refNode || last.nextSibling === refNode) return;
   #|  let current = first;
   #|  while (current) {
   #|    const next = current === last ? null : current.nextSibling;
@@ -306,6 +308,7 @@ extern "js" fn raw_move_range_to_fragment(
   fragment : RawDomFragment,
 ) -> Unit =
   #|(first, last, fragment) => {
+  #|  if (!first || !last || !fragment) return;
   #|  let current = first;
   #|  while (current) {
   #|    const next = current === last ? null : current.nextSibling;

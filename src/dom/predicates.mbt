@@ -19,6 +19,73 @@ pub(all) struct EventSpec {
 }
 
 ///|
+/// Single-source-of-truth attribute dispatch plan produced by `resolve_smart_attr_action`
+/// and executed by `DomElement::set_smart_attribute`.
+#derive(Eq, Debug)
+pub(all) enum SmartAttrAction {
+  SetClass(String, Bool)
+  RemoveSvgClass
+  SetAttrNS(String, String, String)
+  RemoveAttrNS(String, String)
+  SetAttr(String, String)
+  RemoveAttr(String)
+  SetAttrOnlyProp(String, String)
+  SetInputValue(String?)
+  SetInnerHtml(String)
+  SetHtmlPropOrAttr(String, String)
+  RemoveHtmlPropOrAttr(String)
+}
+
+///|
+/// Pure, target-independent attribute routing table shared across HTML and SVG elements.
+pub fn resolve_smart_attr_action(
+  name : String,
+  value : String?,
+  is_svg : Bool,
+) -> SmartAttrAction {
+  if is_class_attr(name) {
+    if is_svg {
+      match value {
+        Some(v) => return SetClass(v, true)
+        None => return RemoveSvgClass
+      }
+    } else {
+      return SetClass(normalize_optional_text(value), false)
+    }
+  }
+  if is_svg {
+    match strip_xlink_prefix(name) {
+      Some(local_name) =>
+        match value {
+          Some(v) => SetAttrNS(XLINK_NAMESPACE, local_name, v)
+          None => RemoveAttrNS(XLINK_NAMESPACE, local_name)
+        }
+      None => {
+        let attr_name = normalize_svg_attr_name(name)
+        match value {
+          Some(v) => SetAttr(attr_name, v)
+          None => RemoveAttr(attr_name)
+        }
+      }
+    }
+  } else if name == "value" {
+    SetInputValue(value)
+  } else if name == "dangerouslySetInnerHTML" {
+    SetInnerHtml(normalize_optional_text(value))
+  } else if is_attr_only_prop(name) {
+    match value {
+      Some(v) => SetAttrOnlyProp(name, v)
+      None => RemoveAttr(name)
+    }
+  } else {
+    match value {
+      Some(v) => SetHtmlPropOrAttr(name, v)
+      None => RemoveHtmlPropOrAttr(name)
+    }
+  }
+}
+
+///|
 fn is_ascii_upper(cu : UInt16) -> Bool {
   cu >= 65 && cu <= 90
 }

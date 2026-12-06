@@ -511,10 +511,11 @@ pub fn DomElement::remove_attribute_ns(
 }
 
 ///|
-/// Sets or removes an attribute/property according to single-source-of-truth HTML/SVG rules:
+/// Sets or removes an attribute/property according to single-source-of-truth HTML/SVG rules
+/// (`resolve_smart_attr_action`):
+/// - `class` / `className` routes through `set_class_name` on both HTML and SVG (`None` removes `"class"` on SVG and clears `className` on HTML)
 /// - SVG `xlink:*` attributes use `XLINK_NAMESPACE`
 /// - SVG dash presentation attributes normalize (`strokeWidth` -> `stroke-width`)
-/// - `class` / `className` routes through `set_class_name`
 /// - `value` routes through controlled `set_input_value`
 /// - `list` / `type` / `form` always use attribute APIs (replaying `<input>` value on `type` flip)
 /// - Other HTML properties write DOM properties with attribute fallback
@@ -524,45 +525,21 @@ pub fn DomElement::set_smart_attribute(
   value : String?,
   is_svg : Bool,
 ) -> Unit {
-  if is_svg {
-    match strip_xlink_prefix(name) {
-      Some(local_name) =>
-        match value {
-          Some(v) => self.set_attribute_ns(XLINK_NAMESPACE, local_name, v)
-          None => self.remove_attribute_ns(XLINK_NAMESPACE, local_name)
-        }
-      None => {
-        let attr_name = normalize_svg_attr_name(name)
-        match value {
-          Some(v) => self.set_attribute(attr_name, v)
-          None => self.remove_attribute(attr_name)
-        }
-      }
-    }
-    return
-  }
-  if is_class_attr(name) {
-    self.set_class_name(normalize_optional_text(value), false)
-    return
-  }
-  if name == "value" {
-    self.set_input_value(value)
-    return
-  }
-  if name == "dangerouslySetInnerHTML" {
-    self.set_inner_html(normalize_optional_text(value))
-    return
-  }
-  if is_attr_only_prop(name) {
-    match value {
-      Some(v) => raw_set_attr_only_prop(self.raw, name, v)
-      None => self.remove_attribute(name)
-    }
-    return
-  }
-  match value {
-    Some(v) => raw_set_html_prop_or_attr(self.raw, name, v)
-    None => raw_remove_html_prop_or_attr(self.raw, name)
+  match resolve_smart_attr_action(name, value, is_svg) {
+    SetClass(v, svg_flag) => self.set_class_name(v, svg_flag)
+    RemoveSvgClass => self.remove_attribute("class")
+    SetAttrNS(ns, local_name, v) => self.set_attribute_ns(ns, local_name, v)
+    RemoveAttrNS(ns, local_name) => self.remove_attribute_ns(ns, local_name)
+    SetAttr(attr_name, v) => self.set_attribute(attr_name, v)
+    RemoveAttr(attr_name) => self.remove_attribute(attr_name)
+    SetAttrOnlyProp(attr_name, v) =>
+      raw_set_attr_only_prop(self.raw, attr_name, v)
+    SetInputValue(v) => self.set_input_value(v)
+    SetInnerHtml(html) => self.set_inner_html(html)
+    SetHtmlPropOrAttr(attr_name, v) =>
+      raw_set_html_prop_or_attr(self.raw, attr_name, v)
+    RemoveHtmlPropOrAttr(attr_name) =>
+      raw_remove_html_prop_or_attr(self.raw, attr_name)
   }
 }
 

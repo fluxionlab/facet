@@ -70,6 +70,8 @@ pub fn preserves_false_attr_literal(String) -> Bool
 
 pub fn resolve_event_alias(String) -> String
 
+pub fn resolve_smart_attr_action(String, String?, Bool) -> SmartAttrAction
+
 pub fn strip_xlink_prefix(String) -> String?
 
 // Errors
@@ -192,6 +194,21 @@ pub(all) struct EventSpec {
   event_name : String
   source_key : String
   capture : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SmartAttrAction {
+  SetClass(String, Bool)
+  RemoveSvgClass
+  SetAttrNS(String, String, String)
+  RemoveAttrNS(String, String)
+  SetAttr(String, String)
+  RemoveAttr(String)
+  SetAttrOnlyProp(String, String)
+  SetInputValue(String?)
+  SetInnerHtml(String)
+  SetHtmlPropOrAttr(String, String)
+  RemoveHtmlPropOrAttr(String)
 }
 
 // Type aliases

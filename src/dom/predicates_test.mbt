@@ -325,3 +325,126 @@ test "exhaustive check of SVG-only tag table and auto-unit CSS table" {
   )
   assert_eq(@dom.camel_to_kebab_css_prop(""), "")
 }
+
+///|
+test "resolve_smart_attr_action routes HTML and SVG attributes consistently" {
+  // SVG class & className (Some / None) must route through class attribute, never literal "className"
+  assert_eq(
+    @dom.resolve_smart_attr_action("className", Some("svg-cls"), true),
+    @dom.SmartAttrAction::SetClass("svg-cls", true),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("class", Some("svg-cls"), true),
+    @dom.SmartAttrAction::SetClass("svg-cls", true),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("className", None, true),
+    @dom.SmartAttrAction::RemoveSvgClass,
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("class", None, true),
+    @dom.SmartAttrAction::RemoveSvgClass,
+  )
+  assert_not_eq(
+    @dom.resolve_smart_attr_action("className", Some("svg-cls"), true),
+    @dom.SmartAttrAction::SetAttr("className", "svg-cls"),
+  )
+
+  // HTML class & className (Some / None)
+  assert_eq(
+    @dom.resolve_smart_attr_action("className", Some("box"), false),
+    @dom.SmartAttrAction::SetClass("box", false),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("class", Some("box"), false),
+    @dom.SmartAttrAction::SetClass("box", false),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("className", None, false),
+    @dom.SmartAttrAction::SetClass("", false),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("class", None, false),
+    @dom.SmartAttrAction::SetClass("", false),
+  )
+
+  // SVG xlink:* namespace attributes
+  assert_eq(
+    @dom.resolve_smart_attr_action("xlink:href", Some("#icon"), true),
+    @dom.SmartAttrAction::SetAttrNS(@dom.XLINK_NAMESPACE, "href", "#icon"),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("xlinkHref", Some("#icon"), true),
+    @dom.SmartAttrAction::SetAttrNS(@dom.XLINK_NAMESPACE, "href", "#icon"),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("xlink:href", None, true),
+    @dom.SmartAttrAction::RemoveAttrNS(@dom.XLINK_NAMESPACE, "href"),
+  )
+
+  // SVG dash presentation & standard SVG attributes
+  assert_eq(
+    @dom.resolve_smart_attr_action("strokeWidth", Some("2"), true),
+    @dom.SmartAttrAction::SetAttr("stroke-width", "2"),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("strokeWidth", None, true),
+    @dom.SmartAttrAction::RemoveAttr("stroke-width"),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("viewBox", Some("0 0 10 10"), true),
+    @dom.SmartAttrAction::SetAttr("viewBox", "0 0 10 10"),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("value", Some("v"), true),
+    @dom.SmartAttrAction::SetAttr("value", "v"),
+  )
+
+  // HTML value, dangerouslySetInnerHTML, attr-only props (list/type/form), and ordinary props
+  assert_eq(
+    @dom.resolve_smart_attr_action("value", Some("hello"), false),
+    @dom.SmartAttrAction::SetInputValue(Some("hello")),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("value", None, false),
+    @dom.SmartAttrAction::SetInputValue(None),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action(
+      "dangerouslySetInnerHTML",
+      Some("<b>hi</b>"),
+      false,
+    ),
+    @dom.SmartAttrAction::SetInnerHtml("<b>hi</b>"),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("dangerouslySetInnerHTML", None, false),
+    @dom.SmartAttrAction::SetInnerHtml(""),
+  )
+  for attr_only in ["list", "type", "form"] {
+    assert_eq(
+      @dom.resolve_smart_attr_action(attr_only, Some("x"), false),
+      @dom.SmartAttrAction::SetAttrOnlyProp(attr_only, "x"),
+    )
+    assert_eq(
+      @dom.resolve_smart_attr_action(attr_only, None, false),
+      @dom.SmartAttrAction::RemoveAttr(attr_only),
+    )
+  }
+  assert_eq(
+    @dom.resolve_smart_attr_action("id", Some("app"), false),
+    @dom.SmartAttrAction::SetHtmlPropOrAttr("id", "app"),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("id", None, false),
+    @dom.SmartAttrAction::RemoveHtmlPropOrAttr("id"),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("data-test", Some("1"), false),
+    @dom.SmartAttrAction::SetHtmlPropOrAttr("data-test", "1"),
+  )
+  assert_eq(
+    @dom.resolve_smart_attr_action("data-test", None, false),
+    @dom.SmartAttrAction::RemoveHtmlPropOrAttr("data-test"),
+  )
+}
