@@ -33,6 +33,7 @@ pub struct Root {
   priv mut attach_queue : Array[AttachEntry]
   priv mut error_handlers : Array[ErrorHandlerEntry]
   priv mut next_error_handler_id : Int32
+  priv mut reusable_handles : Array[ReusableHandle]?
 }
 
 ///|
@@ -47,6 +48,7 @@ pub fn create_root(rt : @delta.Runtime, container : @dom.DomElement) -> Root {
     attach_queue: [],
     error_handlers: [],
     next_error_handler_id: 1,
+    reusable_handles: None,
   }
 }
 
@@ -66,6 +68,16 @@ pub fn Root::container(self : Root) -> @dom.DomElement {
 /// Returns `true` if this root has been rendered and connected to a document.
 pub fn Root::is_attached(self : Root) -> Bool {
   self.attached
+}
+
+///|
+/// Returns `true` if the currently mounted root Host propagates
+/// `force_handle_element()` (e.g. contains a live `ReusableHost` descendant).
+pub fn Root::force_handle_element(self : Root) -> Bool {
+  match self.host {
+    Some(h) => h.force_handle_element()
+    None => false
+  }
 }
 
 ///|
@@ -182,14 +194,34 @@ pub fn Root::render_el(self : Root, builder : ElementBuilder) -> Unit {
 }
 
 ///|
+/// Registers a standalone (non-component-owned) `ReusableHandle` so that
+/// `Root::destroy` permanently cleans it up even if currently detached.
+fn Root::register_reusable(self : Root, handle : ReusableHandle) -> Unit {
+  match self.reusable_handles {
+    Some(arr) => arr.push(handle)
+    None => self.reusable_handles = Some([handle])
+  }
+}
+
+///|
 /// Idempotently destroys the mounted Host tree, removes all DOM nodes created by
-/// this root (including `<!--root-->`), disposes all `@delta` bindings and the
-/// root `OwnerScope`, and clears queued callbacks and error listeners.
+/// this root (including `<!--root-->`), permanently destroys any standalone
+/// `ReusableHandle`s mounted in this root, disposes all `@delta` bindings and
+/// the root `OwnerScope`, and clears queued callbacks and error listeners.
 pub fn Root::destroy(self : Root) -> Unit {
   match self.host {
     Some(h) => {
       self.host = None
       h.destroy(false)
+    }
+    None => ()
+  }
+  match self.reusable_handles {
+    Some(handles) => {
+      self.reusable_handles = None
+      for handle in handles {
+        handle.destroy()
+      }
     }
     None => ()
   }

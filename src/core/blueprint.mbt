@@ -144,6 +144,7 @@ pub(all) enum ViewNode {
   AtomText(AtomTextSource)
   Dynamic(() -> ViewNode)
   Component(ComponentBlueprint)
+  Reusable(ReusableHandle)
   ContextProvider(ContextProviderBlueprint)
 }
 
@@ -265,4 +266,10 @@ pub fn show(
       }
     }
   })
+}
+
+///|
+/// Wraps a `ReusableHandle` as a `ViewNode::Reusable` blueprint.
+pub fn reusable(handle : ReusableHandle) -> ViewNode {
+  ViewNode::Reusable(handle)
 }

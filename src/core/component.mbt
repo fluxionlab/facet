@@ -12,6 +12,7 @@ pub struct ComponentCtx {
   priv mut cleanups : Array[() -> Unit]?
   priv mut attach_refs : Array[() -> Unit]?
   priv mut detach_refs : Array[() -> Unit]?
+  priv mut reusable_handles : Array[ReusableHandle]?
 }
 
 ///|
@@ -29,6 +30,7 @@ pub fn ComponentCtx::new(
     cleanups: None,
     attach_refs: None,
     detach_refs: None,
+    reusable_handles: None,
   }
 }
 
@@ -160,13 +162,33 @@ pub fn[H] ComponentCtx::expose_to_rx_opt(
 }
 
 ///|
-/// Returns `true` if no optional lifecycle or ref containers have been allocated.
+/// Creates a component-owned `ReusableHandle` whose DOM subtree survives
+/// cross-parent moves and temporary unmounts, and is permanently destroyed
+/// when this component unmounts (or earlier if `handle.destroy()` is called).
+///
+/// Lazily allocates `reusable_handles` only when invoked.
+pub fn ComponentCtx::reusable(
+  self : ComponentCtx,
+  view : ViewNode,
+) -> ReusableHandle {
+  let handle = create_reusable(view)
+  handle.owned_by_component = true
+  match self.reusable_handles {
+    Some(arr) => arr.push(handle)
+    None => self.reusable_handles = Some([handle])
+  }
+  handle
+}
+
+///|
+/// Returns `true` if any optional lifecycle, ref, or reusable container has been allocated.
 pub fn ComponentCtx::has_allocated_hooks(self : ComponentCtx) -> Bool {
   self.effects is Some(_) ||
   self.layout_effects is Some(_) ||
   self.cleanups is Some(_) ||
   self.attach_refs is Some(_) ||
-  self.detach_refs is Some(_)
+  self.detach_refs is Some(_) ||
+  self.reusable_handles is Some(_)
 }
 
 ///|

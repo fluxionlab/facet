@@ -45,6 +45,8 @@ pub fn[T] create_context(T) -> Context[T]
 
 pub fn[T] create_ref() -> Ref[T]
 
+pub fn create_reusable(ViewNode) -> ReusableHandle
+
 pub fn create_root(@fluxionlab/delta/core.Runtime, @dom.DomElement) -> Root
 
 pub fn[T] create_rx_ref(@fluxionlab/delta/core.Runtime) -> RxRef[T]
@@ -105,6 +107,10 @@ pub fn is_diagnostics_enabled() -> Bool
 
 pub fn label() -> ElementBuilder
 
+pub fn lazy_component(name? : String, (((ComponentCtx) -> ViewNode) -> Unit, (String) -> Unit) -> Unit, fallback? : (String?) -> ViewNode) -> LazyComponent
+
+pub fn[P] lazy_component_with(name? : String, (((P, ComponentCtx) -> ViewNode) -> Unit, (String) -> Unit) -> Unit, fallback? : (String?) -> ViewNode) -> LazyComponentWith[P]
+
 pub fn li() -> ElementBuilder
 
 pub fn line() -> ElementBuilder
@@ -132,6 +138,8 @@ pub fn pre() -> ElementBuilder
 pub fn rect() -> ElementBuilder
 
 pub fn reset_retained_diagnostics() -> Unit
+
+pub fn reusable(ReusableHandle) -> ViewNode
 
 pub fn section() -> ElementBuilder
 
@@ -239,6 +247,7 @@ pub fn[H] ComponentCtx::expose_to_rx_opt(Self, RxRef[H]?, H) -> Unit
 pub fn ComponentCtx::has_allocated_hooks(Self) -> Bool
 pub fn ComponentCtx::new(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.OwnerScope) -> Self
 pub fn ComponentCtx::on_cleanup(Self, () -> Unit) -> Unit
+pub fn ComponentCtx::reusable(Self, ViewNode) -> ReusableHandle
 pub fn ComponentCtx::runtime(Self) -> @fluxionlab/delta/core.Runtime
 pub fn ComponentCtx::scope(Self) -> @fluxionlab/delta/core.OwnerScope
 pub fn[T] ComponentCtx::use_context(Self, Context[T]) -> T
@@ -421,6 +430,26 @@ pub(all) enum HostKind {
 }
 pub fn HostKind::name(Self) -> String
 
+pub struct LazyComponent {
+  // private fields
+}
+pub fn LazyComponent::error(Self) -> String?
+pub fn LazyComponent::fallback_view(Self, err? : String?) -> ViewNode
+pub fn LazyComponent::is_resolved(Self) -> Bool
+pub fn LazyComponent::is_started(Self) -> Bool
+pub fn LazyComponent::to_view(Self) -> ViewNode
+pub fn LazyComponent::view(Self) -> ViewNode
+
+pub struct LazyComponentWith[P] {
+  // private fields
+}
+pub fn[P] LazyComponentWith::error(Self[P]) -> String?
+pub fn[P] LazyComponentWith::fallback_view(Self[P], err? : String?) -> ViewNode
+pub fn[P] LazyComponentWith::is_resolved(Self[P]) -> Bool
+pub fn[P] LazyComponentWith::is_started(Self[P]) -> Bool
+pub fn[P] LazyComponentWith::to_view(Self[P], P) -> ViewNode
+pub fn[P] LazyComponentWith::view(Self[P], P) -> ViewNode
+
 pub struct LightBindingEffect {
   // private fields
 }
@@ -460,12 +489,29 @@ pub(all) struct RetainedDiagnosticsSnapshot {
 pub fn RetainedDiagnosticsSnapshot::active_hosts_of(Self, HostKind) -> Int32
 pub fn RetainedDiagnosticsSnapshot::is_clean(Self) -> Bool
 
+pub struct ReusableHandle {
+  // private fields
+}
+pub fn ReusableHandle::destroy(Self) -> Unit
+pub fn ReusableHandle::inner_view(Self) -> ViewNode
+pub fn ReusableHandle::is_destroyed(Self) -> Bool
+pub fn ReusableHandle::is_mounted(Self) -> Bool
+pub fn ReusableHandle::to_view(Self) -> ViewNode
+pub fn ReusableHandle::view(Self) -> ViewNode
+
+pub struct ReusableHost {
+  // private fields
+}
+pub fn ReusableHost::destroy_reusable(Self) -> Unit
+pub impl Host for ReusableHost
+
 pub struct Root {
   // private fields
 }
 pub fn Root::container(Self) -> @dom.DomElement
 pub fn Root::destroy(Self) -> Unit
 pub fn Root::dispatch_error(Self, String) -> Bool
+pub fn Root::force_handle_element(Self) -> Bool
 pub fn Root::is_attached(Self) -> Bool
 pub fn Root::notify_attach(Self) -> Unit
 pub fn Root::on_error(Self, (String) -> Unit) -> () -> Unit
@@ -514,6 +560,7 @@ pub(all) enum ViewNode {
   AtomText(AtomTextSource)
   Dynamic(() -> ViewNode)
   Component(ComponentBlueprint)
+  Reusable(ReusableHandle)
   ContextProvider(ContextProviderBlueprint)
 }
 

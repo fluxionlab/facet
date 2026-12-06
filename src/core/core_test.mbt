@@ -23,6 +23,10 @@ fn collect_blueprint_tags(node : @core.ViewNode, out : Array[String]) -> Unit {
       collect_blueprint_tags(render(), out)
     }
     @core.ViewNode::Component(bp) => out.push("#component:" + bp.name)
+    @core.ViewNode::Reusable(handle) => {
+      out.push("#reusable")
+      collect_blueprint_tags(handle.inner_view(), out)
+    }
     @core.ViewNode::ContextProvider(cp) => {
       out.push("#context")
       (cp.push)()
@@ -394,4 +398,100 @@ test "show helper constructs host-decoupled ViewNode::Dynamic" {
   let tags2 : Array[String] = []
   collect_blueprint_tags(node, tags2)
   assert_eq(tags2, ["#dynamic", "#text:no"])
+}
+
+///|
+test "ReusableHandle is host-decoupled without DOM and ComponentCtx::reusable allocates lazily" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_detached_scope()
+  let ctx = @core.ComponentCtx::new(rt, scope)
+  assert_eq(ctx.has_allocated_hooks(), false)
+
+  // Standalone create_reusable performs zero DOM calls and is traversable in Node/native/wasm-gc.
+  let standalone = @core.create_reusable(
+    @core.div()..class("box")..child_el(@core.input()..value("init")).to_view(),
+  )
+  assert_eq(standalone.is_mounted(), false)
+  assert_eq(standalone.is_destroyed(), false)
+
+  let tags : Array[String] = []
+  collect_blueprint_tags(standalone.view(), tags)
+  assert_eq(tags, ["#reusable", "div", "input"])
+
+  // Idempotent destroy on unmounted handle leaves diagnostics clean.
+  standalone.destroy()
+  standalone.destroy()
+  assert_eq(standalone.is_destroyed(), true)
+  assert_eq(standalone.is_mounted(), false)
+
+  // ComponentCtx::reusable allocates container lazily only when used.
+  let comp_reusable = ctx.reusable(
+    @core.span()..text("owned-by-comp").to_view(),
+  )
+  assert_eq(ctx.has_allocated_hooks(), true)
+  let tags2 : Array[String] = []
+  collect_blueprint_tags(@core.reusable(comp_reusable), tags2)
+  assert_eq(tags2, ["#reusable", "span", "#text:owned-by-comp"])
+
+  comp_reusable.destroy()
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "lazy_component and lazy_component_with defer loader until mount without DOM" {
+  let rt = @delta.Runtime::new()
+  let loader_calls = Ref(0)
+  let lazy_c = @core.lazy_component(
+    name="AsyncCard",
+    fn(resolve, _reject) {
+      loader_calls.val = loader_calls.val + 1
+      resolve(fn(_ctx) { @core.div()..text("loaded").to_view() })
+    },
+    fallback=fn(err) {
+      match err {
+        None => @core.span()..text("loading").to_view()
+        Some(msg) => @core.span()..text("err:" + msg).to_view()
+      }
+    },
+  )
+
+  // Creating blueprint & traversing it MUST NOT trigger loader or allocate @delta atoms.
+  assert_eq(loader_calls.val, 0)
+  assert_eq(lazy_c.is_started(), false)
+  assert_eq(lazy_c.is_resolved(), false)
+  assert_eq(lazy_c.error(), None)
+
+  let v = lazy_c.view()
+  let tags : Array[String] = []
+  collect_blueprint_tags(v, tags)
+  assert_eq(tags, ["#component:AsyncCard"])
+  assert_eq(loader_calls.val, 0)
+  assert_eq(lazy_c.is_started(), false)
+
+  // fallback_view inspects fallback synchronously without starting loader.
+  let fb_tags : Array[String] = []
+  collect_blueprint_tags(lazy_c.fallback_view(), fb_tags)
+  assert_eq(fb_tags, ["span", "#text:loading"])
+  let err_tags : Array[String] = []
+  collect_blueprint_tags(lazy_c.fallback_view(err=Some("net")), err_tags)
+  assert_eq(err_tags, ["span", "#text:err:net"])
+  assert_eq(loader_calls.val, 0)
+
+  // Parameterized lazy_component_with without fallback defaults fallback_view to Empty.
+  let prop_calls = Ref(0)
+  let lazy_p : @core.LazyComponentWith[String] = @core.lazy_component_with(
+    name="AsyncBadge",
+    fn(_resolve, _reject) { prop_calls.val = prop_calls.val + 1 },
+  )
+  let pv = lazy_p.view("hello")
+  let ptags : Array[String] = []
+  collect_blueprint_tags(pv, ptags)
+  assert_eq(ptags, ["#component:AsyncBadge"])
+  let pfb_tags : Array[String] = []
+  collect_blueprint_tags(lazy_p.fallback_view(), pfb_tags)
+  assert_eq(pfb_tags, ["#empty"])
+  assert_eq(prop_calls.val, 0)
+  assert_eq(lazy_p.is_started(), false)
+  assert_true(rt.diagnostics().is_clean())
 }

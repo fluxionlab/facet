@@ -2995,6 +2995,1314 @@ fn test_def03_static_array_cleanup_mutation(
 }
 
 ///|
+priv struct ReusableBoxHandle {
+  get_clicks : () -> Int32
+}
+
+///|
+priv struct LazyProps {
+  label : String
+  handle_ref : @core.Ref[String]
+}
+
+///|
+fn test_reusable_host_cross_parent_and_lifecycle(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  // Scenario A: ctx.reusable moved across Element, Fragment, StaticArray, Component,
+  // temporarily detached to Empty (with reactive update while detached), then remounted,
+  // and finally permanently destroyed when owning component unmounts.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+
+  scope.with_scope(() => {
+    let owner_alive = @delta.atom(rt, true)
+    let branch = @delta.atom(rt, 0)
+    let ext_label = @delta.atom(rt, "init-ext")
+    let inner_exec_count = Ref(0)
+    let log : Array[String] = []
+    let input_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let card_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let handle_ref : @core.Ref[ReusableBoxHandle] = @core.create_ref()
+    let saw_refs_during_cleanup = Ref(false)
+
+    let tree = @core.show(fn() { owner_alive.get() }, fn() {
+      @core.component(name="ReusableOwner", fn(owner_ctx) {
+        let reused = owner_ctx.reusable(
+          @core.component(name="ReusableInner", fn(ctx) {
+            inner_exec_count.val = inner_exec_count.val + 1
+            let clicks = @delta.atom(ctx.runtime(), 0)
+            ctx.expose_to(handle_ref, { get_clicks: fn() { clicks.peek() }, })
+            ctx.use_effect(fn() {
+              log.push("effect")
+              Some(fn() { log.push("effect-cleanup") })
+            })
+            ctx.use_layout_effect(fn() {
+              let conn = match input_ref.get() {
+                Some(el) => el.as_node().is_connected()
+                None => false
+              }
+              log.push("layout:" + conn.to_string())
+              Some(fn() {
+                saw_refs_during_cleanup.val = input_ref.get() is Some(_) &&
+                  handle_ref.get() is Some(_)
+                log.push("layout-cleanup")
+              })
+            })
+            ctx.on_cleanup(fn() { log.push("on-cleanup") })
+            @core.div()
+            ..id("reuse-card")
+            ..ref_el(card_ref)
+            ..child_el(@core.input()..id("reuse-input")..value("initial"))
+            ..child_el(
+              @core.input()
+              ..id("reuse-tracked-input")
+              ..ref_el(input_ref)
+              ..value("seed"),
+            )
+            ..child_el(
+              @core.button()
+              ..id("reuse-btn")
+              ..on_click(fn(_e) { clicks.set(clicks.peek() + 1) })
+              ..text("inc"),
+            )
+            ..child_el(@core.span()..id("reuse-count")..rx_text_int(clicks))
+            ..child_el(@core.span()..id("reuse-ext")..rx_text(ext_label))
+            .to_view()
+          }),
+        )
+
+        @core.dynamic(fn() {
+          let b = branch.get()
+          if b == 0 {
+            @core.div()..id("slot-a")..child(reused.view()).to_view()
+          } else if b == 1 {
+            @core.div()
+            ..id("slot-b")
+            ..child(
+              @core.fragment([
+                @core.view(@core.span()..id("frag-pre")..text("pre")),
+                reused.view(),
+                @core.view(@core.span()..id("frag-post")..text("post")),
+              ]),
+            )
+            .to_view()
+          } else if b == 2 {
+            @core.div()
+            ..id("slot-arr")
+            ..child(
+              @core.static_array([
+                @core.text("arr0:"),
+                @core.component(name="SlotWrapper", fn(_wctx) { reused.view() }),
+                @core.text(":arr1"),
+              ]),
+            )
+            .to_view()
+          } else if b == 3 {
+            @core.empty()
+          } else {
+            @core.section()..id("slot-c")..child(reused.view()).to_view()
+          }
+        })
+      })
+    })
+
+    root.render(tree)
+
+    let orig_card = box.query_selector("#reuse-card").unwrap()
+    let orig_input = box.query_selector("#reuse-tracked-input").unwrap()
+    let orig_btn = box.query_selector("#reuse-btn").unwrap()
+    r.check_eq_int("reusable initial exec == 1", inner_exec_count.val, 1)
+    r.check_eq_str(
+      "reusable initial lifecycle",
+      log.join("|"),
+      "effect|layout:true",
+    )
+    r.check("reusable input_ref populated", input_ref.get() is Some(_))
+    r.check("reusable expose_to handle populated", handle_ref.get() is Some(_))
+    r.check_eq_int(
+      "ReusableHost active diag == 1",
+      @core.get_retained_diagnostics(rt).active_hosts_of(
+        @core.HostKind::ReusableHost,
+      ),
+      1,
+    )
+
+    // Mutate user input value & click button once in slot-a.
+    orig_input.set_input_value(Some("user-typed-42"))
+    orig_btn.click()
+    r.check_eq_str(
+      "reusable slot-a click count == 1",
+      box.query_selector("#reuse-count").unwrap().as_node().text_content(),
+      "1",
+    )
+
+    // Move 0 -> 1: Element -> Fragment inside #slot-b.
+    branch.set(1)
+    r.check(
+      "slot-a removed after move to slot-b",
+      box.query_selector("#slot-a") is None,
+    )
+    let card_b = box.query_selector("#reuse-card").unwrap()
+    let input_b = box.query_selector("#reuse-tracked-input").unwrap()
+    r.check(
+      "move 0->1 card same_element === true",
+      orig_card.same_element(card_b),
+    )
+    r.check(
+      "move 0->1 input same_element === true",
+      orig_input.same_element(input_b),
+    )
+    r.check_eq_str(
+      "move 0->1 input.value preserved",
+      input_b.get_input_value(),
+      "user-typed-42",
+    )
+    r.check_eq_int("move 0->1 inner exec still == 1", inner_exec_count.val, 1)
+    r.check(
+      "move 0->1 inside slot-b",
+      box.query_selector("#slot-b #reuse-card") is Some(_),
+    )
+    r.check(
+      "move 0->1 frag-pre present",
+      box.query_selector("#frag-pre") is Some(_),
+    )
+    r.check(
+      "move 0->1 frag-post present",
+      box.query_selector("#frag-post") is Some(_),
+    )
+
+    // Move 1 -> 2: Fragment -> StaticArray + Component wrapper inside #slot-arr.
+    branch.set(2)
+    r.check(
+      "slot-b removed after move to slot-arr",
+      box.query_selector("#slot-b") is None,
+    )
+    let card_arr = box.query_selector("#reuse-card").unwrap()
+    let input_arr = box.query_selector("#reuse-tracked-input").unwrap()
+    r.check(
+      "move 1->2 card same_element === true",
+      orig_card.same_element(card_arr),
+    )
+    r.check(
+      "move 1->2 input same_element === true",
+      orig_input.same_element(input_arr),
+    )
+    r.check_eq_str(
+      "move 1->2 input.value preserved",
+      input_arr.get_input_value(),
+      "user-typed-42",
+    )
+    r.check_eq_int("move 1->2 inner exec still == 1", inner_exec_count.val, 1)
+
+    // Move 2 -> 3: Temporarily detach to Empty (wrapping SlotWrapper unmounts!).
+    // Verify refs are NOT detached by SlotWrapper unmounting, and cleanups have NOT run!
+    branch.set(3)
+    r.check("detach: slot-arr removed", box.query_selector("#slot-arr") is None)
+    r.check(
+      "detach: reuse-card absent from live DOM",
+      box.query_selector("#reuse-card") is None,
+    )
+    r.check(
+      "detach: input_ref STILL populated (not detached by SlotWrapper)",
+      input_ref.get() is Some(_),
+    )
+    r.check("detach: handle_ref STILL populated", handle_ref.get() is Some(_))
+    r.check_eq_str(
+      "detach: inner cleanups NOT yet run",
+      log.join("|"),
+      "effect|layout:true",
+    )
+    r.check_eq_int(
+      "detach: ReusableHost active diag still == 1",
+      @core.get_retained_diagnostics(rt).active_hosts_of(
+        @core.HostKind::ReusableHost,
+      ),
+      1,
+    )
+
+    // Update reactive binding WHILE detached!
+    ext_label.set("updated-while-detached")
+
+    // Move 3 -> 4: Re-mount from detached fragment into #slot-c!
+    branch.set(4)
+    let card_c = box.query_selector("#reuse-card").unwrap()
+    let input_c = box.query_selector("#reuse-tracked-input").unwrap()
+    let btn_c = box.query_selector("#reuse-btn").unwrap()
+    r.check(
+      "remount: card same_element === true",
+      orig_card.same_element(card_c),
+    )
+    r.check(
+      "remount: input same_element === true",
+      orig_input.same_element(input_c),
+    )
+    r.check_eq_str(
+      "remount: input.value STILL preserved",
+      input_c.get_input_value(),
+      "user-typed-42",
+    )
+    r.check_eq_str(
+      "remount: reactive update while detached reflected",
+      box.query_selector("#reuse-ext").unwrap().as_node().text_content(),
+      "updated-while-detached",
+    )
+    r.check_eq_int("remount: inner exec STILL == 1", inner_exec_count.val, 1)
+
+    // Event listener & local reactive Atom STILL work after detach+remount!
+    btn_c.click()
+    r.check_eq_str(
+      "remount: click count incremented to 2",
+      box.query_selector("#reuse-count").unwrap().as_node().text_content(),
+      "2",
+    )
+    r.check_eq_int(
+      "remount: exposed handle reads 2",
+      (handle_ref.get().unwrap().get_clicks)(),
+      2,
+    )
+
+    // Permanently destroy owning component -> inner cleanup order + ref detach + diag drop to 0!
+    owner_alive.set(false)
+    r.check(
+      "owner destroy: saw refs alive during cleanup",
+      saw_refs_during_cleanup.val,
+    )
+    r.check_eq_str(
+      "owner destroy: strict cleanup order",
+      log.join("|"),
+      "effect|layout:true|layout-cleanup|effect-cleanup|on-cleanup",
+    )
+    r.check("owner destroy: input_ref detached", input_ref.get() is None)
+    r.check("owner destroy: card_ref detached", card_ref.get() is None)
+    r.check("owner destroy: handle_ref detached", handle_ref.get() is None)
+    r.check(
+      "owner destroy: DOM removed",
+      box.query_selector("#reuse-card") is None,
+    )
+    r.check_eq_int(
+      "owner destroy: ReusableHost active diag == 0",
+      @core.get_retained_diagnostics(rt).active_hosts_of(
+        @core.HostKind::ReusableHost,
+      ),
+      0,
+    )
+  })
+  root.destroy()
+  scope.dispose()
+  assert_clean_after_destroy(r, "reusable_scenario_a", rt, box, root)
+  cleanup_container(box)
+
+  // Scenario B: Owning component destroyed while one ctx.reusable is DETACHED and
+  // another ctx.reusable was NEVER MOUNTED -> zero detached leaks!
+  @core.enable_retained_diagnostics(reset=true)
+  let rt2 = @delta.Runtime::new()
+  let sc2 = rt2.create_scope()
+  let box2 = make_container(app)
+  let root2 = @core.create_root(rt2, box2)
+  sc2.with_scope(() => {
+    let show_owner = @delta.atom(rt2, true)
+    let show_reused = @delta.atom(rt2, true)
+    let detached_cleaned = Ref(false)
+    let never_mounted_ran = Ref(false)
+
+    root2.render(
+      @core.show(fn() { show_owner.get() }, fn() {
+        @core.component(name="DetachedOwner", fn(ctx) {
+          let r_used = ctx.reusable(
+            @core.component(name="DetachedChild", fn(c2) {
+              c2.on_cleanup(fn() { detached_cleaned.val = true })
+              @core.span()..id("det-child")..text("alive").to_view()
+            }),
+          )
+          let _r_never = ctx.reusable(
+            @core.component(name="NeverMountedChild", fn(_c3) {
+              never_mounted_ran.val = true
+              @core.span()..text("never").to_view()
+            }),
+          )
+          @core.show(fn() { show_reused.get() }, fn() { r_used.view() })
+        })
+      }),
+    )
+    r.check(
+      "Scenario B: mounted initially",
+      box2.query_selector("#det-child") is Some(_),
+    )
+    show_reused.set(false)
+    r.check("Scenario B: detached not yet cleaned", !detached_cleaned.val)
+    r.check("Scenario B: never-mounted did not run", !never_mounted_ran.val)
+    show_owner.set(false)
+    r.check(
+      "Scenario B: detached child cleaned on owner unmount",
+      detached_cleaned.val,
+    )
+    r.check("Scenario B: never-mounted still never ran", !never_mounted_ran.val)
+  })
+  root2.destroy()
+  sc2.dispose()
+  assert_clean_after_destroy(
+    r, "reusable_detached_owner_destroy", rt2, box2, root2,
+  )
+  cleanup_container(box2)
+
+  // Scenario C: Standalone create_reusable wrapping a multi-node Fragment moved
+  // across parents, then left detached when root.destroy() runs -> auto-destroyed!
+  @core.enable_retained_diagnostics(reset=true)
+  let rt3 = @delta.Runtime::new()
+  let sc3 = rt3.create_scope()
+  let box3 = make_container(app)
+  let root3 = @core.create_root(rt3, box3)
+  sc3.with_scope(() => {
+    let target_slot = @delta.atom(rt3, 0)
+    let frag_cleaned = Ref(false)
+    let frag_reusable = @core.create_reusable(
+      @core.fragment([
+        @core.view(@core.span()..id("rf-1")..text("one")),
+        @core.component(name="FragComp", fn(c) {
+          c.on_cleanup(fn() { frag_cleaned.val = true })
+          @core.span()..id("rf-2")..text("two").to_view()
+        }),
+      ]),
+    )
+    root3.render(
+      @core.dynamic(fn() {
+        let w = target_slot.get()
+        if w == 0 {
+          @core.div()..id("rf-host-a")..child(frag_reusable.view()).to_view()
+        } else if w == 1 {
+          @core.div()..id("rf-host-b")..child(frag_reusable.view()).to_view()
+        } else {
+          @core.empty()
+        }
+      }),
+    )
+    let s1_a = box3.query_selector("#rf-1").unwrap()
+    let s2_a = box3.query_selector("#rf-2").unwrap()
+    target_slot.set(1)
+    let s1_b = box3.query_selector("#rf-host-b #rf-1").unwrap()
+    let s2_b = box3.query_selector("#rf-host-b #rf-2").unwrap()
+    r.check(
+      "Scenario C: fragment child 1 same_element === true",
+      s1_a.same_element(s1_b),
+    )
+    r.check(
+      "Scenario C: fragment child 2 same_element === true",
+      s2_a.same_element(s2_b),
+    )
+    target_slot.set(2)
+    r.check("Scenario C: detached before root.destroy", !frag_cleaned.val)
+    r.check(
+      "Scenario C: is_mounted true while detached",
+      frag_reusable.is_mounted(),
+    )
+    root3.destroy()
+    r.check(
+      "Scenario C: standalone reusable auto-cleaned on root.destroy",
+      frag_cleaned.val,
+    )
+    r.check(
+      "Scenario C: is_destroyed true after root.destroy",
+      frag_reusable.is_destroyed(),
+    )
+  })
+  sc3.dispose()
+  assert_clean_after_destroy(
+    r, "reusable_standalone_fragment_root_destroy", rt3, box3, root3,
+  )
+  cleanup_container(box3)
+
+  // Scenario D: Overlapping mount (mounted in B before A unmounts, then A unmounts)
+  // + explicit handle.destroy() while mounted + deep force_handle_element propagation.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt4 = @delta.Runtime::new()
+  let sc4 = rt4.create_scope()
+  let box4 = make_container(app)
+  let root4 = @core.create_root(rt4, box4)
+  sc4.with_scope(() => {
+    let show_a = @delta.atom(rt4, true)
+    let show_b = @delta.atom(rt4, false)
+    let show_deep = @delta.atom(rt4, false)
+    let cleaned = Ref(false)
+    let r_overlap = @core.create_reusable(
+      @core.component(name="OverlapComp", fn(c) {
+        c.on_cleanup(fn() { cleaned.val = true })
+        @core.input()..id("overlap-input")..value("ov0").to_view()
+      }),
+    )
+    root4.render(
+      @core.div()
+      ..child(
+        @core.show(fn() { show_a.get() }, fn() {
+          @core.div()..id("ov-a")..child(r_overlap.view()).to_view()
+        }),
+      )
+      ..child(
+        @core.show(fn() { show_b.get() }, fn() {
+          @core.div()..id("ov-b")..child(r_overlap.view()).to_view()
+        }),
+      )
+      ..child(
+        @core.show(fn() { show_deep.get() }, fn() {
+          // Deep nesting: StaticHost(div) -> StaticHost(Fragment) -> StaticArrayHost -> ComponentHost -> FunctionHost -> ReusableHost
+          @core.div()
+          ..id("ov-deep")
+          ..child(
+            @core.fragment([
+              @core.static_array([
+                @core.component(name="DeepWrap", fn(_dc) {
+                  @core.dynamic(fn() { r_overlap.view() })
+                }),
+              ]),
+            ]),
+          )
+          .to_view()
+        }),
+      )
+      .to_view(),
+    )
+    let inp_a = box4.query_selector("#ov-a #overlap-input").unwrap()
+    inp_a.set_input_value(Some("overlap-kept"))
+
+    // Mount B while A is STILL mounted!
+    show_b.set(true)
+    let inp_b = box4.query_selector("#ov-b #overlap-input").unwrap()
+    r.check(
+      "Scenario D: overlapping move same_element === true",
+      inp_a.same_element(inp_b),
+    )
+    r.check_eq_str(
+      "Scenario D: overlapping input.value kept",
+      inp_b.get_input_value(),
+      "overlap-kept",
+    )
+    r.check(
+      "Scenario D: ov-a no longer holds input",
+      box4.query_selector("#ov-a #overlap-input") is None,
+    )
+
+    // Unmount old A -> MUST NOT detach B's live DOM!
+    show_a.set(false)
+    let inp_b2 = box4.query_selector("#ov-b #overlap-input").unwrap()
+    r.check(
+      "Scenario D: unmounting stale A keeps B intact",
+      inp_a.same_element(inp_b2),
+    )
+    r.check_eq_str(
+      "Scenario D: B input.value still intact",
+      inp_b2.get_input_value(),
+      "overlap-kept",
+    )
+
+    // Move into deep nested container, then bulk-unmount deep container -> must rescue!
+    show_b.set(false)
+    show_deep.set(true)
+    let inp_deep = box4.query_selector("#ov-deep #overlap-input").unwrap()
+    r.check(
+      "Scenario D: deep nested mount same_element === true",
+      inp_a.same_element(inp_deep),
+    )
+    show_deep.set(false)
+    show_b.set(true)
+    let inp_rescued = box4.query_selector("#ov-b #overlap-input").unwrap()
+    r.check(
+      "Scenario D: rescued from deep container same_element === true",
+      inp_a.same_element(inp_rescued),
+    )
+    r.check_eq_str(
+      "Scenario D: rescued input.value preserved",
+      inp_rescued.get_input_value(),
+      "overlap-kept",
+    )
+
+    // Explicit destroy() while mounted in B!
+    r_overlap.destroy()
+    r.check("Scenario D: explicit destroy ran cleanup", cleaned.val)
+    r.check(
+      "Scenario D: explicit destroy removed DOM",
+      box4.query_selector("#overlap-input") is None,
+    )
+    r.check_eq_int(
+      "Scenario D: active ReusableHost == 0 after explicit destroy",
+      @core.get_retained_diagnostics(rt4).active_hosts_of(
+        @core.HostKind::ReusableHost,
+      ),
+      0,
+    )
+    // Remounting an already-destroyed handle gracefully renders empty without crashing.
+    show_a.set(true)
+    r.check(
+      "Scenario D: destroyed handle mounts empty",
+      box4.query_selector("#ov-a #overlap-input") is None,
+    )
+  })
+  root4.destroy()
+  sc4.dispose()
+  assert_clean_after_destroy(
+    r, "reusable_overlap_and_deep_force_handle", rt4, box4, root4,
+  )
+  cleanup_container(box4)
+}
+
+///|
+fn test_lazy_component_lifecycle_and_races(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  // Scenario A: Deferred load (0 calls until mounted), custom fallback, async resolve
+  // inside conflicting Context::with_value, Run-Once target, hooks/refs/expose_to,
+  // double-settle ignored, and second mount skips loader without fallback flash.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+  let theme : @core.Context[String] = @core.create_context("light")
+
+  scope.with_scope(() => {
+    let open = @delta.atom(rt, false)
+    let loader_calls = Ref(0)
+    let target_execs = Ref(0)
+    let fallback_cleanups = Ref(0)
+    let target_log : Array[String] = []
+    let target_el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let target_handle_ref : @core.Ref[String] = @core.create_ref()
+    let captured_resolve : Ref[
+      (((@core.ComponentCtx) -> @core.ViewNode) -> Unit)?,
+    ] = Ref(None)
+    let captured_reject : Ref[((String) -> Unit)?] = Ref(None)
+
+    let lazy_panel = @core.lazy_component(
+      name="LazyPanel",
+      fn(resolve, reject) {
+        loader_calls.val = loader_calls.val + 1
+        captured_resolve.val = Some(resolve)
+        captured_reject.val = Some(reject)
+      },
+      fallback=fn(err) {
+        match err {
+          None =>
+            @core.component(name="LoadingFb", fn(fctx) {
+              fctx.on_cleanup(fn() {
+                fallback_cleanups.val = fallback_cleanups.val + 1
+              })
+              @core.span()..id("lazy-loading")..text("loading...").to_view()
+            })
+          Some(msg) =>
+            @core.span()..id("lazy-err")..text("err:" + msg).to_view()
+        }
+      },
+    )
+
+    root.render(
+      @core.show(fn() { open.get() }, fn() {
+        theme.provide("ocean", lazy_panel.view())
+      }),
+    )
+
+    // Before first mount: loader must NEVER have been invoked.
+    r.check_eq_int("lazy unmounted loader_calls == 0", loader_calls.val, 0)
+    r.check("lazy unmounted is_started == false", !lazy_panel.is_started())
+
+    // First real mount: loader invoked ONCE, fallback(None) displayed.
+    open.set(true)
+    r.check_eq_int("lazy first mount loader_calls == 1", loader_calls.val, 1)
+    r.check("lazy is_started == true", lazy_panel.is_started())
+    r.check(
+      "lazy is_resolved == false while pending",
+      !lazy_panel.is_resolved(),
+    )
+    r.check_eq_str(
+      "lazy pending renders fallback(None)",
+      box.query_selector("#lazy-loading").unwrap().as_node().text_content(),
+      "loading...",
+    )
+
+    // Resolve INSIDE a conflicting Context::with_value("poison") to prove
+    // FunctionHost replays the captured ancestor Context ("ocean") without leakage!
+    let target_fn = fn(ctx : @core.ComponentCtx) -> @core.ViewNode {
+      target_execs.val = target_execs.val + 1
+      let t = ctx.use_context(theme)
+      ctx.expose_to(target_handle_ref, "exposed:" + t)
+      ctx.use_effect(fn() {
+        target_log.push("effect:" + t)
+        Some(fn() { target_log.push("effect-cleanup") })
+      })
+      ctx.use_layout_effect(fn() {
+        let conn = match target_el_ref.get() {
+          Some(el) => el.as_node().is_connected()
+          None => false
+        }
+        target_log.push("layout:" + conn.to_string())
+        Some(fn() { target_log.push("layout-cleanup") })
+      })
+      ctx.on_cleanup(fn() { target_log.push("on-cleanup") })
+      @core.div()
+      ..id("lazy-resolved")
+      ..ref_el(target_el_ref)
+      ..text("panel:" + t)
+      .to_view()
+    }
+    theme.with_value("poison", fn() { captured_resolve.val.unwrap()(target_fn) })
+
+    r.check_eq_int(
+      "lazy resolve cleaned fallback once",
+      fallback_cleanups.val,
+      1,
+    )
+    r.check(
+      "lazy loading fallback removed",
+      box.query_selector("#lazy-loading") is None,
+    )
+    r.check_eq_int("lazy target exec strictly == 1", target_execs.val, 1)
+    r.check_eq_str(
+      "lazy target saw ancestor ocean Context (not poison)",
+      box.query_selector("#lazy-resolved").unwrap().as_node().text_content(),
+      "panel:ocean",
+    )
+    r.check_eq_str(
+      "lazy target hooks ran with connected DOM",
+      target_log.join("|"),
+      "effect:ocean|layout:true",
+    )
+    r.check("lazy target el_ref populated", target_el_ref.get() is Some(_))
+    r.check_eq_str(
+      "lazy target expose_to populated",
+      target_handle_ref.get().unwrap(),
+      "exposed:ocean",
+    )
+    r.check("lazy is_resolved == true", lazy_panel.is_resolved())
+    r.check_eq_int(
+      "theme stack_depth == 0 after resolve",
+      theme.stack_depth(),
+      0,
+    )
+
+    // Double-settle (second resolve + reject after resolve) must be ignored!
+    captured_resolve.val.unwrap()(target_fn)
+    captured_reject.val.unwrap()("should-be-ignored")
+    r.check_eq_int("double-settle target exec still == 1", target_execs.val, 1)
+    r.check(
+      "double-settle did not show error",
+      box.query_selector("#lazy-err") is None,
+    )
+    r.check_eq_str(
+      "double-settle DOM intact",
+      box.query_selector("#lazy-resolved").unwrap().as_node().text_content(),
+      "panel:ocean",
+    )
+
+    // Unmount and re-mount already-resolved lazy component:
+    // loader must NOT run again; target mounts immediately with zero fallback flash!
+    open.set(false)
+    r.check_eq_str(
+      "lazy unmount cleanup order",
+      target_log.join("|"),
+      "effect:ocean|layout:true|layout-cleanup|effect-cleanup|on-cleanup",
+    )
+    r.check("lazy unmount detached el_ref", target_el_ref.get() is None)
+    r.check("lazy unmount detached handle_ref", target_handle_ref.get() is None)
+
+    open.set(true)
+    r.check_eq_int("lazy remount loader_calls STILL == 1", loader_calls.val, 1)
+    r.check_eq_int(
+      "lazy remount target executed once for new instance",
+      target_execs.val,
+      2,
+    )
+    r.check_eq_int("lazy remount zero fallback flash", fallback_cleanups.val, 1)
+    r.check_eq_str(
+      "lazy remount renders resolved panel immediately",
+      box.query_selector("#lazy-resolved").unwrap().as_node().text_content(),
+      "panel:ocean",
+    )
+  })
+  root.destroy()
+  scope.dispose()
+  r.check_eq_int("theme stack_depth == 0 after destroy", theme.stack_depth(), 0)
+  assert_clean_after_destroy(r, "lazy_scenario_a", rt, box, root)
+  cleanup_container(box)
+
+  // Scenario B: No-fallback default Empty, async reject -> fallback(Some(err)),
+  // no-fallback reject, sync resolve, sync reject, and parameterized lazy_component_with[P].
+  @core.enable_retained_diagnostics(reset=true)
+  let rt2 = @delta.Runtime::new()
+  let sc2 = rt2.create_scope()
+  let box2 = make_container(app)
+  let root2 = @core.create_root(rt2, box2)
+  sc2.with_scope(() => {
+    let res_nofb : Ref[(((@core.ComponentCtx) -> @core.ViewNode) -> Unit)?] = Ref(
+      None,
+    )
+    let rej_err : Ref[((String) -> Unit)?] = Ref(None)
+    let res_err : Ref[(((@core.ComponentCtx) -> @core.ViewNode) -> Unit)?] = Ref(
+      None,
+    )
+    let rej_nofb : Ref[((String) -> Unit)?] = Ref(None)
+    let res_props : Ref[
+      (((LazyProps, @core.ComponentCtx) -> @core.ViewNode) -> Unit)?,
+    ] = Ref(None)
+    let props_handle : @core.Ref[String] = @core.create_ref()
+
+    let lazy_nofb = @core.lazy_component(name="NoFb", fn(resolve, _reject) {
+      res_nofb.val = Some(resolve)
+    })
+    let lazy_err = @core.lazy_component(
+      name="ErrLazy",
+      fn(resolve, reject) {
+        res_err.val = Some(resolve)
+        rej_err.val = Some(reject)
+      },
+      fallback=fn(err) {
+        match err {
+          None => @core.span()..text("wait-err").to_view()
+          Some(msg) => @core.span()..text("failed:" + msg).to_view()
+        }
+      },
+    )
+    let lazy_nofb_err = @core.lazy_component(name="NoFbErr", fn(
+      _resolve,
+      reject,
+    ) {
+      rej_nofb.val = Some(reject)
+    })
+    let lazy_sync_ok = @core.lazy_component(name="SyncOk", fn(
+      resolve,
+      _reject,
+    ) {
+      resolve(fn(_c) { @core.span()..text("sync-ok").to_view() })
+    })
+    let lazy_sync_err = @core.lazy_component(
+      name="SyncErr",
+      fn(_resolve, reject) { reject("sync-boom") },
+      fallback=fn(err) {
+        @core.span()..text("se:" + err.unwrap_or("none")).to_view()
+      },
+    )
+    let lazy_with_p : @core.LazyComponentWith[LazyProps] = @core.lazy_component_with(
+      name="PropsLazy",
+      fn(resolve, _reject) { res_props.val = Some(resolve) },
+      fallback=fn(_err) { @core.span()..text("p-wait").to_view() },
+    )
+
+    root2.render(
+      @core.div()
+      ..child_el(@core.div()..id("l-nofb")..child(lazy_nofb.view()))
+      ..child_el(@core.div()..id("l-err")..child(lazy_err.view()))
+      ..child_el(@core.div()..id("l-nofb-err")..child(lazy_nofb_err.view()))
+      ..child_el(@core.div()..id("l-sync-ok")..child(lazy_sync_ok.view()))
+      ..child_el(@core.div()..id("l-sync-err")..child(lazy_sync_err.view()))
+      ..child_el(
+        @core.div()
+        ..id("l-props")
+        ..child(
+          lazy_with_p.view({ label: "hello-p", handle_ref: props_handle, }),
+        ),
+      )
+      .to_view(),
+    )
+
+    r.check_eq_str(
+      "no-fallback pending text == empty",
+      box2.query_selector("#l-nofb").unwrap().as_node().text_content(),
+      "",
+    )
+    r.check_eq_str(
+      "err lazy pending text",
+      box2.query_selector("#l-err").unwrap().as_node().text_content(),
+      "wait-err",
+    )
+    r.check_eq_str(
+      "sync-ok immediate",
+      box2.query_selector("#l-sync-ok").unwrap().as_node().text_content(),
+      "sync-ok",
+    )
+    r.check_eq_str(
+      "sync-err immediate",
+      box2.query_selector("#l-sync-err").unwrap().as_node().text_content(),
+      "se:sync-boom",
+    )
+    r.check_eq_str(
+      "props lazy pending",
+      box2.query_selector("#l-props").unwrap().as_node().text_content(),
+      "p-wait",
+    )
+
+    // Settle all async loaders!
+    res_nofb.val.unwrap()(fn(_c) { @core.span()..text("nofb-done").to_view() })
+    rej_err.val.unwrap()("net-500")
+    // Late resolve after reject must be ignored!
+    res_err.val.unwrap()(fn(_c) {
+      @core.span()..text("should-not-appear").to_view()
+    })
+    rej_nofb.val.unwrap()("silent")
+    res_props.val.unwrap()(fn(p, ctx) {
+      ctx.expose_to(p.handle_ref, "got:" + p.label)
+      @core.span()..text("prop:" + p.label).to_view()
+    })
+
+    r.check_eq_str(
+      "no-fallback resolved",
+      box2.query_selector("#l-nofb").unwrap().as_node().text_content(),
+      "nofb-done",
+    )
+    r.check_eq_str(
+      "err lazy rejected",
+      box2.query_selector("#l-err").unwrap().as_node().text_content(),
+      "failed:net-500",
+    )
+    r.check_eq_str(
+      "err lazy error() accessor",
+      lazy_err.error().unwrap(),
+      "net-500",
+    )
+    r.check_eq_str(
+      "no-fallback reject stays empty",
+      box2.query_selector("#l-nofb-err").unwrap().as_node().text_content(),
+      "",
+    )
+    r.check_eq_str(
+      "props lazy resolved",
+      box2.query_selector("#l-props").unwrap().as_node().text_content(),
+      "prop:hello-p",
+    )
+    r.check_eq_str(
+      "props lazy expose_to populated",
+      props_handle.get().unwrap(),
+      "got:hello-p",
+    )
+  })
+  root2.destroy()
+  sc2.dispose()
+  assert_clean_after_destroy(r, "lazy_scenario_b", rt2, box2, root2)
+  cleanup_container(box2)
+
+  // Scenario C: Concurrent dual instances + early unmount of one before settle +
+  // early root.destroy() before settle followed by late resolve & late reject!
+  @core.enable_retained_diagnostics(reset=true)
+  let rt3 = @delta.Runtime::new()
+  let sc3 = rt3.create_scope()
+  let box3 = make_container(app)
+  let root3 = @core.create_root(rt3, box3)
+  sc3.with_scope(() => {
+    let show_inst1 = @delta.atom(rt3, true)
+    let shared_loader_calls = Ref(0)
+    let shared_target_execs = Ref(0)
+    let shared_resolve : Ref[
+      (((@core.ComponentCtx) -> @core.ViewNode) -> Unit)?,
+    ] = Ref(None)
+    let shared_lazy = @core.lazy_component(
+      name="SharedLazy",
+      fn(resolve, _reject) {
+        shared_loader_calls.val = shared_loader_calls.val + 1
+        shared_resolve.val = Some(resolve)
+      },
+      fallback=fn(_) { @core.span()..text("pending").to_view() },
+    )
+
+    root3.render(
+      @core.div()
+      ..child_el(
+        @core.div()
+        ..id("dual-1")
+        ..child(
+          @core.show(fn() { show_inst1.get() }, fn() { shared_lazy.view() }),
+        ),
+      )
+      ..child_el(@core.div()..id("dual-2")..child(shared_lazy.view()))
+      .to_view(),
+    )
+
+    // Two concurrent mounts share ONE loader invocation!
+    r.check_eq_int(
+      "dual concurrent mounts invoke loader ONCE",
+      shared_loader_calls.val,
+      1,
+    )
+    // Unmount instance 1 BEFORE settle!
+    show_inst1.set(false)
+    // Now settle: ONLY instance 2 mounts target (exec == 1), instance 1 stays empty!
+    shared_resolve.val.unwrap()(fn(_c) {
+      shared_target_execs.val = shared_target_execs.val + 1
+      @core.span()..text("shared-ok").to_view()
+    })
+    r.check_eq_int(
+      "early-unmounted inst1 ignored; only inst2 mounted",
+      shared_target_execs.val,
+      1,
+    )
+    r.check_eq_str(
+      "dual-1 stays empty",
+      box3.query_selector("#dual-1").unwrap().as_node().text_content(),
+      "",
+    )
+    r.check_eq_str(
+      "dual-2 updated to shared-ok",
+      box3.query_selector("#dual-2").unwrap().as_node().text_content(),
+      "shared-ok",
+    )
+  })
+  root3.destroy()
+  sc3.dispose()
+  assert_clean_after_destroy(r, "lazy_dual_and_early_unmount", rt3, box3, root3)
+  cleanup_container(box3)
+
+  // Early root.destroy() before settle -> late resolve & late reject must be no-ops!
+  @core.enable_retained_diagnostics(reset=true)
+  let rt4 = @delta.Runtime::new()
+  let box4 = make_container(app)
+  let root4 = @core.create_root(rt4, box4)
+  let late_resolve : Ref[(((@core.ComponentCtx) -> @core.ViewNode) -> Unit)?] = Ref(
+    None,
+  )
+  let late_reject : Ref[((String) -> Unit)?] = Ref(None)
+  let late_target_execs = Ref(0)
+  let late_lazy_res = @core.lazy_component(
+    name="LateResolve",
+    fn(resolve, _reject) { late_resolve.val = Some(resolve) },
+    fallback=fn(_) { @core.span()..text("lr-wait").to_view() },
+  )
+  let late_lazy_rej = @core.lazy_component(
+    name="LateReject",
+    fn(_resolve, reject) { late_reject.val = Some(reject) },
+    fallback=fn(err) { @core.span()..text(err.unwrap_or("lj-wait")).to_view() },
+  )
+  root4.render(
+    @core.div()
+    ..child(late_lazy_res.view())
+    ..child(late_lazy_rej.view())
+    .to_view(),
+  )
+  root4.destroy()
+  assert_clean_after_destroy(r, "lazy_before_late_settle", rt4, box4, root4)
+
+  // Fire late resolve & late reject AFTER root.destroy()!
+  late_resolve.val.unwrap()(fn(_c) {
+    late_target_execs.val = late_target_execs.val + 1
+    @core.span()..id("ghost-node")..text("ghost").to_view()
+  })
+  late_reject.val.unwrap()("late-boom")
+  r.check_eq_int(
+    "late resolve after root.destroy never executed target",
+    late_target_execs.val,
+    0,
+  )
+  r.check_eq_int(
+    "late settle wrote zero DOM into destroyed container",
+    box4.as_node().child_count(),
+    0,
+  )
+  r.check(
+    "late settle kept diagnostics strictly clean",
+    @core.get_retained_diagnostics(rt4).is_clean(),
+  )
+  cleanup_container(box4)
+}
+
+///|
+fn test_m02_2_adversarial_edge_cases(r : Runner, app : @dom.DomElement) -> Unit {
+  // 1. ReusableHost wrapping dynamic FunctionHost switching Text/Element/Empty
+  //    both while mounted and while detached + nested ReusableHost +
+  //    re-entrant lazy resolve triggered synchronously inside fallback use_effect.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+
+  scope.with_scope(() => {
+    let where_dyn = @delta.atom(rt, 0)
+    let dyn_mode = @delta.atom(rt, 0)
+    let inner_cleaned = Ref(false)
+    let outer_cleaned = Ref(false)
+
+    let dyn_reusable = @core.create_reusable(
+      @core.dynamic(fn() {
+        let m = dyn_mode.get()
+        if m == 0 {
+          @core.text("dyn-txt")
+        } else if m == 1 {
+          @core.span()..id("dyn-reused-el")..text("dyn-el").to_view()
+        } else {
+          @core.empty()
+        }
+      }),
+    )
+
+    // Nested ReusableHost inside ReusableHost (both owned by NestedReuseOwner).
+    let show_nested_owner = @delta.atom(rt, true)
+    let nested_slot = @delta.atom(rt, 0)
+    let nested_tree = @core.show(fn() { show_nested_owner.get() }, fn() {
+      @core.component(name="NestedReuseOwner", fn(ctx) {
+        let inner_r = ctx.reusable(
+          @core.component(name="InnerReuseComp", fn(c2) {
+            c2.on_cleanup(fn() { inner_cleaned.val = true })
+            @core.input()..id("nested-inner-inp")..value("v1").to_view()
+          }),
+        )
+        let outer_r = ctx.reusable(
+          @core.component(name="OuterReuseComp", fn(c1) {
+            c1.on_cleanup(fn() { outer_cleaned.val = true })
+            @core.div()..id("nested-outer-box")..child(inner_r.view()).to_view()
+          }),
+        )
+        @core.dynamic(fn() {
+          if nested_slot.get() == 0 {
+            @core.div()..id("nest-a")..child(outer_r.view()).to_view()
+          } else {
+            @core.div()..id("nest-b")..child(outer_r.view()).to_view()
+          }
+        })
+      })
+    })
+
+    // LazyComponent whose fallback use_effect synchronously settles loader during mount!
+    let fb_sync_cleaned = Ref(false)
+    let fb_sync_res : Ref[(((@core.ComponentCtx) -> @core.ViewNode) -> Unit)?] = Ref(
+      None,
+    )
+    let sync_fb_lazy = @core.lazy_component(
+      name="SyncFbLazy",
+      fn(resolve, _reject) { fb_sync_res.val = Some(resolve) },
+      fallback=fn(_) {
+        @core.component(name="SyncTriggerFb", fn(fc) {
+          fc.on_cleanup(fn() { fb_sync_cleaned.val = true })
+          fc.use_effect(fn() {
+            match fb_sync_res.val {
+              Some(res) =>
+                res(fn(_tc) {
+                  @core.span()
+                  ..id("fb-sync-resolved")
+                  ..text("resolved-in-fb")
+                  .to_view()
+                })
+              None => ()
+            }
+            None
+          })
+          @core.span()..id("fb-sync-stale")..text("stale-fb").to_view()
+        })
+      },
+    )
+
+    root.render(
+      @core.div()
+      ..child(
+        @core.dynamic(fn() {
+          let w = where_dyn.get()
+          if w == 0 {
+            @core.div()..id("dr-a")..child(dyn_reusable.view()).to_view()
+          } else if w == 1 {
+            @core.div()..id("dr-b")..child(dyn_reusable.view()).to_view()
+          } else {
+            @core.empty()
+          }
+        }),
+      )
+      ..child(nested_tree)
+      ..child_el(@core.div()..id("fb-sync-host")..child(sync_fb_lazy.view()))
+      .to_view(),
+    )
+
+    // Verify dynamic reusable transitions across mount/move/detach/detached-mutation/remount.
+    r.check_eq_str(
+      "dyn reusable initial text",
+      box.query_selector("#dr-a").unwrap().as_node().text_content(),
+      "dyn-txt",
+    )
+    dyn_mode.set(1)
+    let el1 = box.query_selector("#dr-a #dyn-reused-el").unwrap()
+    where_dyn.set(1)
+    let el2 = box.query_selector("#dr-b #dyn-reused-el").unwrap()
+    r.check(
+      "dyn reusable element moved with same_element === true",
+      el1.same_element(el2),
+    )
+    where_dyn.set(2) // detach while element
+    dyn_mode.set(0) // switch to text WHILE detached!
+    where_dyn.set(0) // remount into #dr-a!
+    r.check_eq_str(
+      "dyn reusable switched Element->Text while detached",
+      box.query_selector("#dr-a").unwrap().as_node().text_content(),
+      "dyn-txt",
+    )
+    dyn_mode.set(2) // switch to Empty
+    where_dyn.set(1) // move Empty reusable
+    r.check_eq_str(
+      "dyn reusable Empty moved cleanly",
+      box.query_selector("#dr-b").unwrap().as_node().text_content(),
+      "",
+    )
+
+    // Verify nested ReusableHost move preserves both outer and inner DOM identity & input value!
+    let n_outer1 = box.query_selector("#nest-a #nested-outer-box").unwrap()
+    let n_inner1 = box.query_selector("#nest-a #nested-inner-inp").unwrap()
+    n_inner1.set_input_value(Some("nested-val"))
+    nested_slot.set(1)
+    let n_outer2 = box.query_selector("#nest-b #nested-outer-box").unwrap()
+    let n_inner2 = box.query_selector("#nest-b #nested-inner-inp").unwrap()
+    r.check(
+      "nested reusable outer same_element === true",
+      n_outer1.same_element(n_outer2),
+    )
+    r.check(
+      "nested reusable inner same_element === true",
+      n_inner1.same_element(n_inner2),
+    )
+    r.check_eq_str(
+      "nested reusable inner input.value kept",
+      n_inner2.get_input_value(),
+      "nested-val",
+    )
+    show_nested_owner.set(false)
+    r.check("nested reusable outer cleaned on owner unmount", outer_cleaned.val)
+    r.check("nested reusable inner cleaned on owner unmount", inner_cleaned.val)
+
+    // Verify re-entrant resolve triggered inside fallback use_effect!
+    r.check(
+      "sync-in-fb stale fallback removed",
+      box.query_selector("#fb-sync-stale") is None,
+    )
+    r.check("sync-in-fb fallback cleaned up", fb_sync_cleaned.val)
+    r.check_eq_str(
+      "sync-in-fb resolved component mounted",
+      box.query_selector("#fb-sync-resolved").unwrap().as_node().text_content(),
+      "resolved-in-fb",
+    )
+  })
+  root.destroy()
+  scope.dispose()
+  assert_clean_after_destroy(r, "m02_2_adversarial", rt, box, root)
+  cleanup_container(box)
+
+  // 2. Root-level ReusableHandle + explicit force_handle_element() propagation
+  //    across every container Host (Element, Fragment, StaticArray, FunctionHost,
+  //    ComponentHost, and deep chain) plus negative check when absent.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt2 = @delta.Runtime::new()
+  let box2 = make_container(app)
+  let root2 = @core.create_root(rt2, box2)
+  let root_r = @core.create_reusable(
+    @core.div()..id("direct-root-r")..text("direct").to_view(),
+  )
+  root2.render(root_r.view())
+  r.check(
+    "direct Reusable root force_handle_element == true",
+    root2.force_handle_element(),
+  )
+  r.check_eq_str(
+    "root-level reusable rendered",
+    box2.query_selector("#direct-root-r").unwrap().as_node().text_content(),
+    "direct",
+  )
+  root2.destroy()
+  r.check("root-level reusable destroyed with root", root_r.is_destroyed())
+  r.check(
+    "destroyed root force_handle_element == false",
+    !root2.force_handle_element(),
+  )
+  assert_clean_after_destroy(r, "reusable_direct_root", rt2, box2, root2)
+
+  // Verify force_handle_element() propagation for EVERY container Host individually!
+  let sc2 = rt2.create_scope()
+  sc2.with_scope(() => {
+    // Plain element without Reusable -> false
+    root2.render(@core.div()..text("plain").to_view())
+    r.check(
+      "plain Element force_handle_element == false",
+      !root2.force_handle_element(),
+    )
+    root2.destroy()
+
+    // StaticHost(Element) -> true
+    let r_el = @core.create_reusable(@core.span()..text("e").to_view())
+    root2.render(@core.div()..child(r_el.view()).to_view())
+    r.check(
+      "StaticHost(Element) propagates force_handle_element == true",
+      root2.force_handle_element(),
+    )
+    root2.destroy()
+
+    // StaticHost(Fragment) -> true
+    let r_fr = @core.create_reusable(@core.span()..text("f").to_view())
+    root2.render(@core.fragment([@core.text("a"), r_fr.view()]))
+    r.check(
+      "StaticHost(Fragment) propagates force_handle_element == true",
+      root2.force_handle_element(),
+    )
+    root2.destroy()
+
+    // StaticArrayHost -> true
+    let r_sa = @core.create_reusable(@core.span()..text("s").to_view())
+    root2.render(@core.static_array([@core.text("a"), r_sa.view()]))
+    r.check(
+      "StaticArrayHost propagates force_handle_element == true",
+      root2.force_handle_element(),
+    )
+    root2.destroy()
+
+    // ComponentHost -> true
+    let r_cp = @core.create_reusable(@core.span()..text("c").to_view())
+    root2.render(@core.component(name="FhComp", fn(_c) { r_cp.view() }))
+    r.check(
+      "ComponentHost propagates force_handle_element == true",
+      root2.force_handle_element(),
+    )
+    root2.destroy()
+
+    // FunctionHost -> dynamically tracks active branch (true when Reusable, false when Empty)
+    let r_fn = @core.create_reusable(@core.span()..text("d").to_view())
+    let show_r = @delta.atom(rt2, true)
+    root2.render(@core.show(fn() { show_r.get() }, fn() { r_fn.view() }))
+    r.check(
+      "FunctionHost propagates force_handle_element == true when mounted",
+      root2.force_handle_element(),
+    )
+    show_r.set(false)
+    r.check(
+      "FunctionHost force_handle_element == false after switching to Empty",
+      !root2.force_handle_element(),
+    )
+    show_r.set(true)
+    r.check(
+      "FunctionHost propagates force_handle_element == true after remount",
+      root2.force_handle_element(),
+    )
+    root2.destroy()
+
+    // Full deep chain -> true
+    let r_deep = @core.create_reusable(@core.span()..text("deep").to_view())
+    root2.render(
+      @core.div()
+      ..child(
+        @core.fragment([
+          @core.static_array([
+            @core.component(name="FhDeep", fn(_c) {
+              @core.dynamic(fn() { r_deep.view() })
+            }),
+          ]),
+        ]),
+      )
+      .to_view(),
+    )
+    r.check(
+      "Full deep chain propagates force_handle_element == true",
+      root2.force_handle_element(),
+    )
+    root2.destroy()
+  })
+  sc2.dispose()
+  assert_clean_after_destroy(
+    r, "reusable_force_handle_matrix", rt2, box2, root2,
+  )
+  cleanup_container(box2)
+}
+
+///|
 fn main {
   let r = Runner::new()
   let app = @dom.get_element_by_id("app").unwrap()
@@ -3010,6 +4318,9 @@ fn main {
   test_m02_1_adversarial_edge_cases(r, app)
   test_def02_reentrant_context_isolation(r, app)
   test_def03_static_array_cleanup_mutation(r, app)
+  test_reusable_host_cross_parent_and_lifecycle(r, app)
+  test_lazy_component_lifecycle_and_races(r, app)
+  test_m02_2_adversarial_edge_cases(r, app)
   @core.disable_retained_diagnostics()
   r.finish("core_browser_test")
 }

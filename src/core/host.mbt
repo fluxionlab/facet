@@ -1221,6 +1221,12 @@ fn materialize_children_into(
         let h = mount_component_host(ctx, comp_bp, ph)
         collector.add_child_host(h)
       }
+      ViewNode::Reusable(handle) => {
+        let ph = @dom.create_comment("unhandledChild").as_node()
+        parent.append_child(ph)
+        let h = mount_reusable_host(ctx, handle, ph)
+        collector.add_child_host(h)
+      }
       ViewNode::ContextProvider(cp_bp) =>
         push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
           let child_ctx : MountCtx = {
@@ -1751,6 +1757,7 @@ pub struct ComponentHost {
   priv mut effect_cleanups : Array[() -> Unit]?
   priv mut cleanups : Array[() -> Unit]?
   priv mut detach_refs : Array[() -> Unit]?
+  priv mut reusable_handles : Array[ReusableHandle]?
   priv mut attach_cancel : (() -> Unit)?
   priv mut destroyed : Bool
   priv diag_epoch : Int32
@@ -1805,6 +1812,7 @@ fn mount_component_host(
     effect_cleanups: None,
     cleanups: comp_ctx.cleanups,
     detach_refs: comp_ctx.detach_refs,
+    reusable_handles: comp_ctx.reusable_handles,
     attach_cancel: None,
     destroyed: false,
     diag_epoch,
@@ -1971,6 +1979,16 @@ pub impl Host for ComponentHost with fn destroy(self, parent_handle) {
     }
     None => if !parent_handle { self.placeholder.remove() }
   }
+  // 6. Permanently destroy all component-owned ReusableHandles (whether mounted or detached).
+  match self.reusable_handles {
+    Some(handles) => {
+      self.reusable_handles = None
+      for handle in handles {
+        handle.destroy()
+      }
+    }
+    None => ()
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2000,6 +2018,7 @@ fn mount_view(
       mount_function_host(ctx, render, placeholder) as &Host
     ViewNode::Component(comp_bp) =>
       mount_component_host(ctx, comp_bp, placeholder) as &Host
+    ViewNode::Reusable(handle) => mount_reusable_host(ctx, handle, placeholder)
     ViewNode::ContextProvider(cp_bp) =>
       push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
         let child_ctx : MountCtx = {
