@@ -7,11 +7,17 @@ pub(open) trait Host {
   fn force_handle_element(Self) -> Bool
   fn destroy(Self, Bool) -> Unit
   fn detach_own_refs(Self) -> Unit = _
+  fn has_lifecycle_cleanup(Self) -> Bool = _
 }
 
 ///|
 impl Host with fn detach_own_refs(_self) {
   ()
+}
+
+///|
+impl Host with fn has_lifecycle_cleanup(_self) {
+  false
 }
 
 ///|
@@ -390,6 +396,16 @@ pub impl Host for StaticArrayHost with fn detach_own_refs(self) {
   for h in self.child_hosts {
     h.detach_own_refs()
   }
+}
+
+///|
+pub impl Host for StaticArrayHost with fn has_lifecycle_cleanup(self) {
+  for h in self.child_hosts {
+    if h.has_lifecycle_cleanup() {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -1423,6 +1439,21 @@ pub impl Host for StaticHost with fn detach_own_refs(self) {
 }
 
 ///|
+pub impl Host for StaticHost with fn has_lifecycle_cleanup(self) {
+  match self.child_hosts {
+    Some(hosts) => {
+      for h in hosts {
+        if h.has_lifecycle_cleanup() {
+          return true
+        }
+      }
+      false
+    }
+    None => false
+  }
+}
+
+///|
 pub impl Host for StaticHost with fn destroy(self, parent_handle) {
   if self.destroyed {
     return
@@ -1704,6 +1735,17 @@ pub impl Host for FunctionHost with fn detach_own_refs(self) {
 }
 
 ///|
+pub impl Host for FunctionHost with fn has_lifecycle_cleanup(self) {
+  if self.effect_handle is Some(_) || self.static_eval_scope is Some(_) {
+    return true
+  }
+  match self.inner_host {
+    Some(h) => h.has_lifecycle_cleanup()
+    None => false
+  }
+}
+
+///|
 pub impl Host for FunctionHost with fn destroy(self, parent_handle) {
   if self.destroyed {
     return
@@ -1916,6 +1958,11 @@ pub impl Host for ComponentHost with fn force_handle_element(self) {
 /// child components always run their own cleanups before their refs detach.
 pub impl Host for ComponentHost with fn detach_own_refs(_self) {
   ()
+}
+
+///|
+pub impl Host for ComponentHost with fn has_lifecycle_cleanup(_self) {
+  true
 }
 
 ///|

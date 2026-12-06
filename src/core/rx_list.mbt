@@ -93,6 +93,21 @@ pub impl Host for CompactElementHost with fn detach_own_refs(self) {
 }
 
 ///|
+pub impl Host for CompactElementHost with fn has_lifecycle_cleanup(self) {
+  match self.child_hosts {
+    Some(hosts) => {
+      for h in hosts {
+        if h.has_lifecycle_cleanup() {
+          return true
+        }
+      }
+      false
+    }
+    None => false
+  }
+}
+
+///|
 pub impl Host for CompactElementHost with fn destroy(self, parent_handle) {
   if self.destroyed {
     return
@@ -297,7 +312,18 @@ pub fn rx_list_views(list : @delta.RxList[ViewNode]) -> ViewNode {
 priv struct RxListRow {
   host : &Host
   mut scope : @delta.OwnerScope?
-  index_atom : @delta.Atom[Int32]?
+  mut index_atom : @delta.Atom[Int32]?
+}
+
+///|
+/// Returns `true` when this row cannot be bulk-removed before `destroy(true)`:
+/// either it contains a `ReusableHost` (`force_handle_element`), a descendant
+/// component/dynamic lifecycle cleanup (`has_lifecycle_cleanup`), or a
+/// user-populated row `OwnerScope`.
+fn RxListRow::needs_individual_destroy(self : RxListRow) -> Bool {
+  self.host.force_handle_element() ||
+  self.host.has_lifecycle_cleanup() ||
+  self.scope is Some(_)
 }
 
 ///|
@@ -307,6 +333,13 @@ fn RxListRow::destroy(self : RxListRow, parent_handle : Bool) -> Unit {
     Some(sc) => {
       self.scope = None
       sc.dispose()
+    }
+    None => ()
+  }
+  match self.index_atom {
+    Some(atom) => {
+      self.index_atom = None
+      atom.dispose()
     }
     None => ()
   }
@@ -325,6 +358,7 @@ fn RxListRow::destroy(self : RxListRow, parent_handle : Bool) -> Unit {
 pub struct RxListHost {
   priv rt : @delta.Runtime
   priv root : Root
+  priv root_epoch : Int32
   priv placeholder : @dom.DomNode
   priv context_env : ContextFrame?
   priv has_index_atoms : Bool
@@ -333,6 +367,11 @@ pub struct RxListHost {
   priv mut subscription : @delta.PatchSubscription?
   priv mut destroyed : Bool
   priv diag_epoch : Int32
+}
+
+///|
+fn RxListHost::is_dead(self : RxListHost) -> Bool {
+  self.destroyed || !self.root.is_render_alive(self.root_epoch)
 }
 
 ///|
@@ -391,19 +430,24 @@ fn RxListHost::assert_range_ordered_in_parent(
 /// 2. Every row's `[first_node .. last_node]` interval is present in `parent`,
 ///    internally ordered, strictly follows the previous row, and precedes
 ///    `self.placeholder`.
-fn RxListHost::assert_list_invariants(self : RxListHost) -> Unit {
-  let data_len = (self.peek_data_len)()
+fn RxListHost::assert_list_invariants(
+  self : RxListHost,
+  check_len : Bool,
+) -> Unit {
   let row_len = self.rows.length()
-  if row_len != data_len {
-    report_list_invariant_error(
-      self.root,
-      "RxListHost invariant broken: row count (" +
-      row_len.to_string() +
-      ") != list.peek_length() (" +
-      data_len.to_string() +
-      ")",
-    )
-    return
+  if check_len {
+    let data_len = (self.peek_data_len)()
+    if row_len != data_len {
+      report_list_invariant_error(
+        self.root,
+        "RxListHost invariant broken: row count (" +
+        row_len.to_string() +
+        ") != list.peek_length() (" +
+        data_len.to_string() +
+        ")",
+      )
+      return
+    }
   }
   match self.placeholder.parent_node() {
     None => ()
@@ -498,16 +542,17 @@ fn[T] mount_rx_list_row(
   render : (T, @delta.Atom[Int32]?) -> ViewNode,
   frag_node : @dom.DomNode,
 ) -> RxListRow {
+  // Allocate index_atom outside row_scope (owned directly by RxListRow) so pure
+  // indexed rows with zero user scope allocations reclaim row_scope immediately
+  // and remain eligible for O(1) bulk DOM removal.
+  let idx_atom : @delta.Atom[Int32]? = if indexed {
+    Some(ctx.rt.without_owner(fn() { @delta.atom(ctx.rt, index) }))
+  } else {
+    None
+  }
   let row_scope = ctx.rt.create_detached_scope()
-  let (idx_atom, view) = ctx.rt.untrack(fn() {
-    ctx.rt.with_scope(row_scope, fn() {
-      let idx_opt : @delta.Atom[Int32]? = if indexed {
-        Some(@delta.atom(ctx.rt, index))
-      } else {
-        None
-      }
-      (idx_opt, render(item, idx_opt))
-    })
+  let view = ctx.rt.untrack(fn() {
+    ctx.rt.with_scope(row_scope, fn() { render(item, idx_atom) })
   })
   let kept_scope : @delta.OwnerScope? = if ctx.rt.is_scope_empty(row_scope.id()) {
     row_scope.dispose()
@@ -530,24 +575,90 @@ fn[T] mount_rx_list_row(
 }
 
 ///|
-fn RxListHost::destroy_removed_rows(
+/// Single source of truth for mounting a batch of rows into a DocumentFragment
+/// with reentrant `host.destroyed` guard (used by initial mount, `Splice`,
+/// `SetAt`, and `ReplaceAll`).
+///
+/// If mounting any row triggers synchronous destruction of `host` (e.g. a row's
+/// `Component::use_effect` calls `root.destroy()`), immediately halts mounting
+/// remaining items, deterministically destroys every row mounted so far in this
+/// batch, and returns `None` so the caller never mutates destroyed `host.rows`.
+fn[T] mount_rx_list_rows_guarded(
+  host : RxListHost,
+  row_ctx : MountCtx,
+  items : Array[T],
+  start_index : Int32,
+  indexed : Bool,
+  render : (T, @delta.Atom[Int32]?) -> ViewNode,
+) -> (@dom.DomNode, Array[RxListRow])? {
+  let len = items.length()
+  let frag = @dom.create_document_fragment()
+  let frag_node = frag.as_node()
+  let new_rows : Array[RxListRow] = Array(capacity=len)
+  for i = 0; i < len; i = i + 1 {
+    if host.is_dead() {
+      for r in new_rows {
+        r.destroy(false)
+      }
+      return None
+    }
+    let row = mount_rx_list_row(
+      row_ctx,
+      items[i],
+      start_index + i,
+      indexed,
+      render,
+      frag_node,
+    )
+    new_rows.push(row)
+    if host.is_dead() {
+      for r in new_rows {
+        r.destroy(false)
+      }
+      return None
+    }
+  }
+  Some((frag_node, new_rows))
+}
+
+///|
+/// Single source of truth for tearing down a contiguous slice of `RxListRow`s
+/// (used by `Splice`, `Clear`, `ReplaceAll`, and `RxListHost::destroy(false)`).
+///
+/// - Takes O(1) `replaceChildren`/`clear_children` or single `delete_node_range`
+///   ONLY when every removed row has `!needs_individual_destroy()` (pure
+///   `CompactElementHost` / primitive / atom rows with no component cleanups,
+///   no `ReusableHost`, and no user `row.scope`).
+/// - Otherwise destroys each row individually with `row.destroy(false)` so
+///   every component cleanup runs while DOM is still connected
+///   (`is_connected() == true`) and refs are valid, `ReusableHost` rescues its
+///   range, and cleanup-time DOM mutations leave zero orphan nodes.
+fn RxListHost::destroy_rows_and_dom(
   self : RxListHost,
   deleted_rows : Array[RxListRow],
   all_rows_removed : Bool,
+  include_placeholder : Bool,
 ) -> Unit {
   if deleted_rows.is_empty() {
+    if include_placeholder {
+      self.placeholder.remove()
+    }
     return
   }
   let mut can_bulk_remove = true
   for row in deleted_rows {
-    if row.host.force_handle_element() {
+    if row.needs_individual_destroy() {
       can_bulk_remove = false
       break
     }
   }
   if can_bulk_remove {
     let first_node = deleted_rows[0].host.first_node()
-    let last_node = deleted_rows[deleted_rows.length() - 1].host.last_node()
+    let last_node = if include_placeholder {
+      self.placeholder
+    } else {
+      deleted_rows[deleted_rows.length() - 1].host.last_node()
+    }
     match (first_node.parent_node(), last_node.parent_node()) {
       (Some(p1), Some(p2)) if p1.same_node(p2) => {
         let range_ok = if is_dev_diagnostics_enabled() {
@@ -560,12 +671,16 @@ fn RxListHost::destroy_removed_rows(
             Some(pp) => pp.same_node(p1)
             None => false
           }
-          let can_replace_children = all_rows_removed &&
+          let is_sole_content = all_rows_removed &&
             ph_same_parent &&
             self.placeholder.next_sibling() is None &&
             first_node.previous_sibling() is None
-          if can_replace_children {
-            p1.replace_children_with_node(self.placeholder)
+          if is_sole_content {
+            if include_placeholder {
+              p1.clear_children()
+            } else {
+              p1.replace_children_with_node(self.placeholder)
+            }
           } else {
             @dom.delete_node_range(first_node, last_node)
           }
@@ -580,6 +695,9 @@ fn RxListHost::destroy_removed_rows(
   }
   for row in deleted_rows {
     row.destroy(false)
+  }
+  if include_placeholder {
+    self.placeholder.remove()
   }
 }
 
@@ -664,57 +782,53 @@ fn[T] apply_splice_patch(
       }
       host.rows = next_rows
     }
-    host.destroy_removed_rows(deleted_rows, host.rows.is_empty())
+    host.destroy_rows_and_dom(deleted_rows, host.rows.is_empty(), false)
     if host.destroyed {
       return
     }
   }
-  // 2. Mount newly inserted rows in a DocumentFragment and insert before anchor.
-  let insert_pos = if norm_start > host.rows.length() {
+  // 2. Mount newly inserted rows via guarded batch helper and insert before anchor.
+  let mut insert_pos = if norm_start > host.rows.length() {
     host.rows.length()
   } else {
     norm_start
   }
   if ins_len > 0 {
-    let cur_len = host.rows.length()
-    let anchor = if insert_pos < cur_len {
-      host.rows[insert_pos].host.first_node()
-    } else {
-      host.placeholder
+    match
+      mount_rx_list_rows_guarded(
+        host, row_ctx, inserted, insert_pos, indexed, render,
+      ) {
+      None => return
+      Some((frag_node, new_rows)) => {
+        let cur_len = host.rows.length()
+        if insert_pos > cur_len {
+          insert_pos = cur_len
+        }
+        let anchor = if insert_pos < cur_len {
+          host.rows[insert_pos].host.first_node()
+        } else {
+          host.placeholder
+        }
+        if insert_pos == cur_len {
+          for r in new_rows {
+            host.rows.push(r)
+          }
+        } else {
+          let next_rows : Array[RxListRow] = Array(capacity=cur_len + ins_len)
+          for i = 0; i < insert_pos; i = i + 1 {
+            next_rows.push(host.rows[i])
+          }
+          for r in new_rows {
+            next_rows.push(r)
+          }
+          for i = insert_pos; i < cur_len; i = i + 1 {
+            next_rows.push(host.rows[i])
+          }
+          host.rows = next_rows
+        }
+        insert_node_before_placeholder(frag_node, anchor)
+      }
     }
-    let frag = @dom.create_document_fragment()
-    let frag_node = frag.as_node()
-    let new_rows : Array[RxListRow] = Array(capacity=ins_len)
-    for i = 0; i < ins_len; i = i + 1 {
-      new_rows.push(
-        mount_rx_list_row(
-          row_ctx,
-          inserted[i],
-          insert_pos + i,
-          indexed,
-          render,
-          frag_node,
-        ),
-      )
-    }
-    if insert_pos == cur_len {
-      for r in new_rows {
-        host.rows.push(r)
-      }
-    } else {
-      let next_rows : Array[RxListRow] = Array(capacity=cur_len + ins_len)
-      for i = 0; i < insert_pos; i = i + 1 {
-        next_rows.push(host.rows[i])
-      }
-      for r in new_rows {
-        next_rows.push(r)
-      }
-      for i = insert_pos; i < cur_len; i = i + 1 {
-        next_rows.push(host.rows[i])
-      }
-      host.rows = next_rows
-    }
-    insert_node_before_placeholder(frag_node, anchor)
   }
   // 3. Synchronize shifted tail index atoms BEFORE flushing attach_queue so
   //    newly attached row layout effects observe final indices.
@@ -749,23 +863,37 @@ fn[T] apply_set_at_patch(
   }
   let old_row = host.rows[index]
   old_row.destroy(false)
-  if host.destroyed {
+  if host.destroyed || index >= host.rows.length() {
     return
   }
-  let anchor = if index + 1 < host.rows.length() {
-    host.rows[index + 1].host.first_node()
-  } else {
-    host.placeholder
-  }
-  let frag = @dom.create_document_fragment()
-  let frag_node = frag.as_node()
-  let new_row = mount_rx_list_row(
-    row_ctx, new_value, index, indexed, render, frag_node,
-  )
-  host.rows[index] = new_row
-  insert_node_before_placeholder(frag_node, anchor)
-  if host.placeholder.is_connected() {
-    host.root.flush_attach_queue()
+  match
+    mount_rx_list_rows_guarded(
+      host,
+      row_ctx,
+      [new_value],
+      index,
+      indexed,
+      render,
+    ) {
+    None => return
+    Some((frag_node, new_rows)) => {
+      if host.destroyed || index >= host.rows.length() {
+        for r in new_rows {
+          r.destroy(false)
+        }
+        return
+      }
+      let anchor = if index + 1 < host.rows.length() {
+        host.rows[index + 1].host.first_node()
+      } else {
+        host.placeholder
+      }
+      host.rows[index] = new_rows[0]
+      insert_node_before_placeholder(frag_node, anchor)
+      if !host.destroyed && host.placeholder.is_connected() {
+        host.root.flush_attach_queue()
+      }
+    }
   }
 }
 
@@ -776,7 +904,7 @@ fn apply_clear_patch(host : RxListHost) -> Unit {
   }
   let old_rows = host.rows
   host.rows = []
-  host.destroy_removed_rows(old_rows, true)
+  host.destroy_rows_and_dom(old_rows, true, false)
 }
 
 ///|
@@ -788,25 +916,19 @@ fn[T] apply_replace_all_patch(
   new_items : Array[T],
 ) -> Unit {
   apply_clear_patch(host)
-  if host.destroyed {
+  if host.destroyed || new_items.is_empty() {
     return
   }
-  let len = new_items.length()
-  if len == 0 {
-    return
-  }
-  let frag = @dom.create_document_fragment()
-  let frag_node = frag.as_node()
-  let new_rows : Array[RxListRow] = Array(capacity=len)
-  for i = 0; i < len; i = i + 1 {
-    new_rows.push(
-      mount_rx_list_row(row_ctx, new_items[i], i, indexed, render, frag_node),
-    )
-  }
-  host.rows = new_rows
-  insert_node_before_placeholder(frag_node, host.placeholder)
-  if host.placeholder.is_connected() {
-    host.root.flush_attach_queue()
+  match
+    mount_rx_list_rows_guarded(host, row_ctx, new_items, 0, indexed, render) {
+    None => return
+    Some((frag_node, new_rows)) => {
+      host.rows = new_rows
+      insert_node_before_placeholder(frag_node, host.placeholder)
+      if !host.destroyed && host.placeholder.is_connected() {
+        host.root.flush_attach_queue()
+      }
+    }
   }
 }
 
@@ -916,6 +1038,7 @@ fn[T] handle_rx_list_patches(
   if host.destroyed || patches.is_empty() {
     return
   }
+  let pre_data_len = (host.peek_data_len)()
   let row_ctx : MountCtx = {
     rt: host.rt,
     root: host.root,
@@ -943,7 +1066,11 @@ fn[T] handle_rx_list_patches(
     })
   })
   if !host.destroyed && is_dev_diagnostics_enabled() {
-    host.assert_list_invariants()
+    // If a cleanup/effect reentrantly mutated the list during this batch, the
+    // follow-up patch is already queued on PatchChannel and will re-verify length
+    // once delivered; still verify DOM ordering of current rows immediately.
+    let reentrant_len_changed = (host.peek_data_len)() != pre_data_len
+    host.assert_list_invariants(!reentrant_len_changed)
   }
 }
 
@@ -958,39 +1085,40 @@ fn[T] mount_rx_list_typed(
   let diag_epoch = track_host_created(HostKind::RxListHost)
   let initial = list.peek_array()
   let len = initial.length()
-  let rows : Array[RxListRow] = Array(capacity=len)
-  if len > 0 {
-    let frag = @dom.create_document_fragment()
-    let frag_node = frag.as_node()
-    for i = 0; i < len; i = i + 1 {
-      rows.push(
-        mount_rx_list_row(ctx, initial[i], i, indexed, render, frag_node),
-      )
-    }
-    insert_node_before_placeholder(frag_node, placeholder)
-  }
   let host : RxListHost = {
     rt: ctx.rt,
     root: ctx.root,
+    root_epoch: ctx.root.render_epoch,
     placeholder,
     context_env: ctx.context_env,
     has_index_atoms: indexed,
     peek_data_len: fn() { list.peek_length() },
-    rows,
+    rows: [],
     subscription: None,
     destroyed: false,
     diag_epoch,
   }
-  // Subscribe BEFORE flushing attach_queue so any list mutation inside an
-  // initial row's use_layout_effect is observed by this RxListHost.
-  let sub = ctx.rt.without_owner(fn() {
-    list.on_change(fn(patches) {
-      handle_rx_list_patches(host, indexed, render, patches)
+  if len > 0 {
+    match mount_rx_list_rows_guarded(host, ctx, initial, 0, indexed, render) {
+      None => return host
+      Some((frag_node, new_rows)) => {
+        host.rows = new_rows
+        insert_node_before_placeholder(frag_node, placeholder)
+      }
+    }
+  }
+  if !host.is_dead() {
+    // Subscribe BEFORE flushing attach_queue so any list mutation inside an
+    // initial row's use_layout_effect is observed by this RxListHost.
+    let sub = ctx.rt.without_owner(fn() {
+      list.on_change(fn(patches) {
+        handle_rx_list_patches(host, indexed, render, patches)
+      })
     })
-  })
-  host.subscription = Some(sub)
-  if len > 0 && placeholder.is_connected() {
-    ctx.root.flush_attach_queue()
+    host.subscription = Some(sub)
+    if !host.is_dead() && len > 0 && placeholder.is_connected() {
+      ctx.root.flush_attach_queue()
+    }
   }
   host
 }
@@ -1036,6 +1164,16 @@ pub impl Host for RxListHost with fn detach_own_refs(self) {
 }
 
 ///|
+pub impl Host for RxListHost with fn has_lifecycle_cleanup(self) {
+  for row in self.rows {
+    if row.needs_individual_destroy() {
+      return true
+    }
+  }
+  false
+}
+
+///|
 pub impl Host for RxListHost with fn destroy(self, parent_handle) {
   if self.destroyed {
     return
@@ -1057,37 +1195,5 @@ pub impl Host for RxListHost with fn destroy(self, parent_handle) {
     }
     return
   }
-  if old_rows.is_empty() {
-    self.placeholder.remove()
-    return
-  }
-  let mut can_bulk_remove = true
-  for row in old_rows {
-    if row.host.force_handle_element() {
-      can_bulk_remove = false
-      break
-    }
-  }
-  if can_bulk_remove {
-    let first_node = old_rows[0].host.first_node()
-    match (first_node.parent_node(), self.placeholder.parent_node()) {
-      (Some(p1), Some(p2)) if p1.same_node(p2) => {
-        if first_node.previous_sibling() is None &&
-          self.placeholder.next_sibling() is None {
-          p1.clear_children()
-        } else {
-          @dom.delete_node_range(first_node, self.placeholder)
-        }
-        for row in old_rows {
-          row.destroy(true)
-        }
-        return
-      }
-      _ => ()
-    }
-  }
-  for row in old_rows {
-    row.destroy(false)
-  }
-  self.placeholder.remove()
+  self.destroy_rows_and_dom(old_rows, true, true)
 }

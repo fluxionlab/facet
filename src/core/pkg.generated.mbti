@@ -601,4 +601,5 @@ pub(open) trait Host {
   fn force_handle_element(Self) -> Bool
   fn destroy(Self, Bool) -> Unit
   fn detach_own_refs(Self) -> Unit = _
+  fn has_lifecycle_cleanup(Self) -> Bool = _
 }

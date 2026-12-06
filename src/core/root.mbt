@@ -34,6 +34,8 @@ pub struct Root {
   priv mut error_handlers : Array[ErrorHandlerEntry]
   priv mut next_error_handler_id : Int32
   priv mut reusable_handles : Array[ReusableHandle]?
+  priv mut render_epoch : Int32
+  priv mut live_render : Bool
 }
 
 ///|
@@ -49,7 +51,14 @@ pub fn create_root(rt : @delta.Runtime, container : @dom.DomElement) -> Root {
     error_handlers: [],
     next_error_handler_id: 1,
     reusable_handles: None,
+    render_epoch: 0,
+    live_render: false,
   }
+}
+
+///|
+fn Root::is_render_alive(self : Root, epoch : Int32) -> Bool {
+  self.live_render && self.render_epoch == epoch
 }
 
 ///|
@@ -170,6 +179,9 @@ pub fn Root::render(self : Root, view : ViewNode) -> Unit {
       )
     None => ()
   }
+  self.render_epoch = self.render_epoch + 1
+  let epoch = self.render_epoch
+  self.live_render = true
   let scope = self.rt.create_detached_scope()
   self.root_scope = Some(scope)
   let placeholder = @dom.create_comment("root").as_node()
@@ -179,6 +191,30 @@ pub fn Root::render(self : Root, view : ViewNode) -> Unit {
   let mounted = with_context_env(None, fn() {
     self.rt.with_scope(scope, fn() { mount_view(ctx, view, placeholder) })
   })
+  if !self.is_render_alive(epoch) {
+    // root.destroy() was invoked synchronously during initial mount_view.
+    mounted.destroy(false)
+    match self.reusable_handles {
+      Some(handles) => {
+        self.reusable_handles = None
+        for handle in handles {
+          handle.destroy()
+        }
+      }
+      None => ()
+    }
+    match self.root_scope {
+      Some(sc) => {
+        self.root_scope = None
+        sc.dispose()
+      }
+      None => ()
+    }
+    self.attach_queue = []
+    self.error_handlers = []
+    self.attached = false
+    return
+  }
   self.host = Some(mounted)
   self.container.as_node().append_child(frag.as_node())
   if self.container.as_node().is_connected() {
@@ -209,6 +245,8 @@ fn Root::register_reusable(self : Root, handle : ReusableHandle) -> Unit {
 /// `ReusableHandle`s mounted in this root, disposes all `@delta` bindings and
 /// the root `OwnerScope`, and clears queued callbacks and error listeners.
 pub fn Root::destroy(self : Root) -> Unit {
+  self.live_render = false
+  self.render_epoch = self.render_epoch + 1
   match self.host {
     Some(h) => {
       self.host = None

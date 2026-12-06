@@ -30,6 +30,44 @@ extern "js" fn js_encode_json_string(s : String) -> String =
   #|(s) => JSON.stringify(s)
 
 ///|
+extern "js" fn js_run_catching(f : () -> Unit) -> String =
+  #|(f) => {
+  #|  try {
+  #|    f();
+  #|    return '';
+  #|  } catch (e) {
+  #|    return String(e && e.message ? e.message : e);
+  #|  }
+  #|}
+
+///|
+extern "js" fn js_measure_moved_data_items(
+  element_id : String,
+  f : () -> Unit,
+) -> String =
+  #|(elementId, f) => {
+  #|  const parent = document.getElementById(elementId);
+  #|  const moved = new Set();
+  #|  const obs = new MutationObserver(() => {});
+  #|  obs.observe(parent, { childList: true });
+  #|  try {
+  #|    f();
+  #|    const records = obs.takeRecords();
+  #|    for (const rec of records) {
+  #|      for (const n of rec.addedNodes) {
+  #|        if (n && n.nodeType === 1 && n.getAttribute) {
+  #|          const k = n.getAttribute('data-item');
+  #|          if (k != null) moved.add(k);
+  #|        }
+  #|      }
+  #|    }
+  #|  } finally {
+  #|    obs.disconnect();
+  #|  }
+  #|  return Array.from(moved).sort().join(',');
+  #|}
+
+///|
 priv struct Runner {
   mut passed : Int32
   mut failed : Int32
@@ -5337,6 +5375,624 @@ fn test_rx_list_dev_diagnostics_invariant_check(
 }
 
 ///|
+fn test_def04_rx_list_reentrant_destroy_during_mount(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.set_dev_diagnostics_enabled(true)
+
+  // 1A. Splice multi-row insert where row 0's Component::use_effect calls root.destroy().
+  @core.enable_retained_diagnostics(reset=true)
+  let rt1 = @delta.Runtime::new()
+  let sc1 = rt1.create_scope()
+  let box1 = make_container(app)
+  let root1 = @core.create_root(rt1, box1)
+  sc1.with_scope(() => {
+    let items = @delta.rx_list(rt1, ["ok0"])
+    let mounted_log : Array[String] = []
+    root1.render(
+      @core.ul()
+      ..rx_list(items, fn(key) {
+        if key == "boom" {
+          @core.component(name="Def04SpliceBoom", fn(ctx) {
+            mounted_log.push(key)
+            let _a = @delta.atom(ctx.runtime(), 1)
+            ctx.use_effect(fn() {
+              root1.destroy()
+              None
+            })
+            @core.li()..text(key).to_view()
+          })
+        } else {
+          mounted_log.push(key)
+          @core.li()..text(key).to_view()
+        }
+      })
+      .to_view(),
+    )
+    let err = js_run_catching(fn() { items.push_all(["boom", "after-boom"]) })
+    r.check_eq_str("DEF-04 1A Splice self-destroy no exception", err, "")
+    r.check_eq_str(
+      "DEF-04 1A Splice stops mounting after boom",
+      mounted_log.join(","),
+      "ok0,boom",
+    )
+    r.check_eq_int(
+      "DEF-04 1A Splice container empty",
+      box1.as_node().child_count(),
+      0,
+    )
+  })
+  sc1.dispose()
+  assert_clean_after_destroy(
+    r, "def04_1a_splice_self_destroy", rt1, box1, root1,
+  )
+  cleanup_container(box1)
+
+  // 1B. SetAt (head, middle, tail) where new row's Component::use_effect calls root.destroy().
+  let set_indices : Array[Int32] = [0, 1, 2]
+  for target_idx in set_indices {
+    @core.enable_retained_diagnostics(reset=true)
+    let rt2 = @delta.Runtime::new()
+    let sc2 = rt2.create_scope()
+    let box2 = make_container(app)
+    let root2 = @core.create_root(rt2, box2)
+    sc2.with_scope(() => {
+      let items = @delta.rx_list(rt2, ["a", "b", "c"])
+      root2.render(
+        @core.ul()
+        ..rx_list(items, fn(key) {
+          if key == "boom" {
+            @core.component(name="Def04SetAtBoom", fn(ctx) {
+              let _a = @delta.atom(ctx.runtime(), 1)
+              ctx.use_effect(fn() {
+                root2.destroy()
+                None
+              })
+              @core.li()..text(key).to_view()
+            })
+          } else {
+            @core.li()..text(key).to_view()
+          }
+        })
+        .to_view(),
+      )
+      let err = js_run_catching(fn() { items.set(target_idx, "boom") })
+      r.check_eq_str(
+        "DEF-04 1B SetAt(" +
+        target_idx.to_string() +
+        ") self-destroy no exception",
+        err,
+        "",
+      )
+      r.check_eq_int(
+        "DEF-04 1B SetAt(" + target_idx.to_string() + ") container empty",
+        box2.as_node().child_count(),
+        0,
+      )
+    })
+    sc2.dispose()
+    assert_clean_after_destroy(
+      r,
+      "def04_1b_set_at_" + target_idx.to_string(),
+      rt2,
+      box2,
+      root2,
+    )
+    cleanup_container(box2)
+  }
+
+  // 1C. ReplaceAll multi-row where row 0's Component::use_effect calls root.destroy().
+  @core.enable_retained_diagnostics(reset=true)
+  let rt3 = @delta.Runtime::new()
+  let sc3 = rt3.create_scope()
+  let box3 = make_container(app)
+  let root3 = @core.create_root(rt3, box3)
+  sc3.with_scope(() => {
+    let items = @delta.rx_list(rt3, ["old0", "old1"])
+    let mounted_log : Array[String] = []
+    root3.render(
+      @core.ul()
+      ..rx_list(items, fn(key) {
+        if key == "boom" {
+          @core.component(name="Def04ReplaceBoom", fn(ctx) {
+            mounted_log.push(key)
+            let _a = @delta.atom(ctx.runtime(), 1)
+            ctx.use_effect(fn() {
+              root3.destroy()
+              None
+            })
+            @core.li()..text(key).to_view()
+          })
+        } else {
+          mounted_log.push(key)
+          @core.li()..text(key).to_view()
+        }
+      })
+      .to_view(),
+    )
+    let err = js_run_catching(fn() {
+      items.replace_data(["boom", "after-boom"])
+    })
+    r.check_eq_str("DEF-04 1C ReplaceAll self-destroy no exception", err, "")
+    r.check_eq_str(
+      "DEF-04 1C ReplaceAll stops mounting after boom",
+      mounted_log.join(","),
+      "old0,old1,boom",
+    )
+    r.check_eq_int(
+      "DEF-04 1C ReplaceAll container empty",
+      box3.as_node().child_count(),
+      0,
+    )
+  })
+  sc3.dispose()
+  assert_clean_after_destroy(
+    r, "def04_1c_replace_all_self_destroy", rt3, box3, root3,
+  )
+  cleanup_container(box3)
+
+  // 1D. SetAt where OLD row's on_cleanup calls root.destroy() -> new row must NOT mount.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt4 = @delta.Runtime::new()
+  let sc4 = rt4.create_scope()
+  let box4 = make_container(app)
+  let root4 = @core.create_root(rt4, box4)
+  sc4.with_scope(() => {
+    let items = @delta.rx_list(rt4, ["old-boom", "keep"])
+    let mounted_log : Array[String] = []
+    root4.render(
+      @core.ul()
+      ..rx_list(items, fn(key) {
+        mounted_log.push(key)
+        if key == "old-boom" {
+          @core.component(name="Def04OldCleanupBoom", fn(ctx) {
+            ctx.on_cleanup(fn() { root4.destroy() })
+            @core.li()..text(key).to_view()
+          })
+        } else {
+          @core.li()..text(key).to_view()
+        }
+      })
+      .to_view(),
+    )
+    let err = js_run_catching(fn() { items.set(0, "never-mounted") })
+    r.check_eq_str("DEF-04 1D SetAt old-cleanup destroy no exception", err, "")
+    r.check_eq_str(
+      "DEF-04 1D SetAt old-cleanup skips new row mount",
+      mounted_log.join(","),
+      "old-boom,keep",
+    )
+    r.check_eq_int(
+      "DEF-04 1D SetAt old-cleanup container empty",
+      box4.as_node().child_count(),
+      0,
+    )
+  })
+  sc4.dispose()
+  assert_clean_after_destroy(
+    r, "def04_1d_set_at_old_cleanup_destroy", rt4, box4, root4,
+  )
+  cleanup_container(box4)
+
+  // 1E. SetAt where old row's on_cleanup calls items.clear() -> queued Clear settles cleanly with zero leaks.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt5 = @delta.Runtime::new()
+  let sc5 = rt5.create_scope()
+  let box5 = make_container(app)
+  let root5 = @core.create_root(rt5, box5)
+  sc5.with_scope(() => {
+    let items = @delta.rx_list(rt5, ["clear-me", "other"])
+    let ul_ref5 : @core.Ref[@dom.DomElement] = @core.create_ref()
+    root5.render(
+      @core.ul()
+      ..ref_el(ul_ref5)
+      ..rx_list(items, fn(key) {
+        if key == "clear-me" {
+          @core.component(name="Def04OldCleanupClear", fn(ctx) {
+            ctx.on_cleanup(fn() { items.clear() })
+            @core.li()..text(key).to_view()
+          })
+        } else {
+          @core.li()..text(key).to_view()
+        }
+      })
+      .to_view(),
+    )
+    let err = js_run_catching(fn() { items.set(0, "transient-cleared") })
+    r.check_eq_str("DEF-04 1E SetAt old-cleanup clear no exception", err, "")
+    r.check_eq_int(
+      "DEF-04 1E SetAt old-cleanup clear empties list",
+      items.peek_length(),
+      0,
+    )
+    r.check_eq_int(
+      "DEF-04 1E SetAt old-cleanup clear leaves only <!--rx list-->",
+      ul_ref5.get().unwrap().as_node().child_count(),
+      1,
+    )
+    r.check_eq_int(
+      "DEF-04 1E SetAt old-cleanup clear compact_hosts_active == 0",
+      @core.get_retained_diagnostics(rt5).compact_hosts_active,
+      0,
+    )
+  })
+  root5.destroy()
+  sc5.dispose()
+  assert_clean_after_destroy(
+    r, "def04_1e_set_at_old_cleanup_clear", rt5, box5, root5,
+  )
+  cleanup_container(box5)
+
+  // 1F. Initial mount_rx_list_typed during Root::render where row 0's Component::use_effect calls root.destroy().
+  @core.enable_retained_diagnostics(reset=true)
+  let rt6 = @delta.Runtime::new()
+  let sc6 = rt6.create_scope()
+  let box6 = make_container(app)
+  let root6 = @core.create_root(rt6, box6)
+  sc6.with_scope(() => {
+    let items = @delta.rx_list(rt6, ["boom-init", "never-init"])
+    let mounted_log : Array[String] = []
+    let err = js_run_catching(fn() {
+      root6.render(
+        @core.ul()
+        ..rx_list(items, fn(key) {
+          mounted_log.push(key)
+          if key == "boom-init" {
+            @core.component(name="Def04InitBoom", fn(ctx) {
+              let _a = @delta.atom(ctx.runtime(), 1)
+              ctx.use_effect(fn() {
+                root6.destroy()
+                None
+              })
+              @core.li()..text(key).to_view()
+            })
+          } else {
+            @core.li()..text(key).to_view()
+          }
+        })
+        .to_view(),
+      )
+    })
+    r.check_eq_str("DEF-04 1F initial mount self-destroy no exception", err, "")
+    r.check_eq_str(
+      "DEF-04 1F initial mount stops after boom-init",
+      mounted_log.join(","),
+      "boom-init",
+    )
+    r.check_eq_int(
+      "DEF-04 1F initial mount container empty",
+      box6.as_node().child_count(),
+      0,
+    )
+  })
+  sc6.dispose()
+  assert_clean_after_destroy(
+    r, "def04_1f_initial_mount_self_destroy", rt6, box6, root6,
+  )
+  cleanup_container(box6)
+  @core.set_dev_diagnostics_enabled(false)
+}
+
+///|
+fn test_def05_rx_list_cleanup_connectedness_and_zero_orphans(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.set_dev_diagnostics_enabled(true)
+
+  // 2A. Direct ComponentHost rows: SetAt, Splice partial delete, Splice full delete, Clear, ReplaceAll,
+  //     and Root::destroy() (both direct root parent_handle=false and <ul> parent_handle=true).
+  //     In EVERY path, use_layout_effect cleanup, use_effect cleanup, and on_cleanup MUST observe
+  //     is_connected() == true AND valid ref_el / expose_to handles!
+  let modes : Array[String] = ["direct_comp_in_ul", "nested_comp_in_compact_li"]
+  for mode in modes {
+    @core.enable_retained_diagnostics(reset=true)
+    let rt = @delta.Runtime::new()
+    let sc = rt.create_scope()
+    let box = make_container(app)
+    let root = @core.create_root(rt, box)
+    sc.with_scope(() => {
+      let items = @delta.rx_list(rt, ["r0", "r1", "r2", "r3"])
+      let log : Array[String] = []
+      let row_refs : Map[String, @core.Ref[@dom.DomElement]] = Map([])
+      let expose_refs : Map[String, @core.Ref[String]] = Map([])
+
+      let make_comp = fn(key : String) -> @core.ViewNode {
+        let el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+        let exp_ref : @core.Ref[String] = @core.create_ref()
+        row_refs[key] = el_ref
+        expose_refs[key] = exp_ref
+        @core.component(name="Def05Comp_" + key, fn(ctx) {
+          ctx.expose_to(exp_ref, "handle:" + key)
+          ctx.use_layout_effect(fn() {
+            Some(fn() {
+              let conn = match el_ref.get() {
+                Some(el) => el.as_node().is_connected()
+                None => false
+              }
+              let has_exp = exp_ref.get() == Some("handle:" + key)
+              log.push(
+                key + ":layout:" + conn.to_string() + ":" + has_exp.to_string(),
+              )
+            })
+          })
+          ctx.use_effect(fn() {
+            Some(fn() {
+              let conn = match el_ref.get() {
+                Some(el) => el.as_node().is_connected()
+                None => false
+              }
+              let has_exp = exp_ref.get() == Some("handle:" + key)
+              log.push(
+                key + ":effect:" + conn.to_string() + ":" + has_exp.to_string(),
+              )
+            })
+          })
+          ctx.on_cleanup(fn() {
+            let conn = match el_ref.get() {
+              Some(el) => el.as_node().is_connected()
+              None => false
+            }
+            let has_exp = exp_ref.get() == Some("handle:" + key)
+            log.push(
+              key + ":cleanup:" + conn.to_string() + ":" + has_exp.to_string(),
+            )
+          })
+          @core.span()..ref_el(el_ref)..text(key).to_view()
+        })
+      }
+
+      root.render(
+        @core.ul()
+        ..rx_list(items, fn(key) {
+          if mode == "direct_comp_in_ul" {
+            make_comp(key)
+          } else {
+            @core.li()..child(make_comp(key)).to_view()
+          }
+        })
+        .to_view(),
+      )
+
+      // (1) SetAt
+      log.clear()
+      items.set(0, "r0_new")
+      r.check_eq_str(
+        "DEF-05 " + mode + " SetAt cleanup connected & refs valid",
+        log.join("|"),
+        "r0:layout:true:true|r0:effect:true:true|r0:cleanup:true:true",
+      )
+      r.check(
+        "DEF-05 " + mode + " SetAt old ref detached",
+        row_refs["r0"].get() is None && expose_refs["r0"].get() is None,
+      )
+
+      // (2) Splice partial delete
+      log.clear()
+      ignore(items.splice(1, 1))
+      r.check_eq_str(
+        "DEF-05 " + mode + " Splice partial cleanup connected & refs valid",
+        log.join("|"),
+        "r1:layout:true:true|r1:effect:true:true|r1:cleanup:true:true",
+      )
+      r.check(
+        "DEF-05 " + mode + " Splice partial ref detached",
+        row_refs["r1"].get() is None && expose_refs["r1"].get() is None,
+      )
+
+      // (3) ReplaceAll
+      log.clear()
+      items.replace_data(["x0", "x1"])
+      r.check_eq_str(
+        "DEF-05 " + mode + " ReplaceAll cleanup connected & refs valid",
+        log.join("|"),
+        "r0_new:layout:true:true|r0_new:effect:true:true|r0_new:cleanup:true:true|r2:layout:true:true|r2:effect:true:true|r2:cleanup:true:true|r3:layout:true:true|r3:effect:true:true|r3:cleanup:true:true",
+      )
+
+      // (4) Clear
+      log.clear()
+      items.clear()
+      r.check_eq_str(
+        "DEF-05 " + mode + " Clear cleanup connected & refs valid",
+        log.join("|"),
+        "x0:layout:true:true|x0:effect:true:true|x0:cleanup:true:true|x1:layout:true:true|x1:effect:true:true|x1:cleanup:true:true",
+      )
+
+      // (5) Splice full delete
+      items.push_all(["y0", "y1"])
+      log.clear()
+      ignore(items.splice(0, 2))
+      r.check_eq_str(
+        "DEF-05 " + mode + " Splice full cleanup connected & refs valid",
+        log.join("|"),
+        "y0:layout:true:true|y0:effect:true:true|y0:cleanup:true:true|y1:layout:true:true|y1:effect:true:true|y1:cleanup:true:true",
+      )
+
+      // (6) Root::destroy() (StaticHost ul -> RxListHost parent_handle=true)
+      items.push("z0")
+      log.clear()
+      root.destroy()
+      r.check_eq_str(
+        "DEF-05 " + mode + " Root::destroy(ul) cleanup connected & refs valid",
+        log.join("|"),
+        "z0:layout:true:true|z0:effect:true:true|z0:cleanup:true:true",
+      )
+      r.check(
+        "DEF-05 " + mode + " Root::destroy(ul) ref detached",
+        row_refs["z0"].get() is None && expose_refs["z0"].get() is None,
+      )
+    })
+    sc.dispose()
+    assert_clean_after_destroy(r, "def05_2a_" + mode, rt, box, root)
+    cleanup_container(box)
+  }
+
+  // 2B. Direct root-level RxList (Root::destroy -> RxListHost::destroy(false)) +
+  //     DEF-03-style Component returning FunctionHost whose on_cleanup mutates signal replacing first_node!
+  //     Tested across Splice partial delete, Clear, ReplaceAll, and direct Root::destroy(false).
+  let ops : Array[String] = [
+    "splice_partial", "clear", "replace_all", "root_destroy",
+  ]
+  for op in ops {
+    @core.enable_retained_diagnostics(reset=true)
+    let rt = @delta.Runtime::new()
+    let sc = rt.create_scope()
+    let box = make_container(app)
+    let root = @core.create_root(rt, box)
+    sc.with_scope(() => {
+      let items = @delta.rx_list(rt, ["mut0", "keep1"])
+      let mode_sig = @delta.atom(rt, 0)
+      let f_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+      let saw_conn = Ref(false)
+      let saw_ref = Ref(false)
+
+      root.render(
+        @core.rx_list(items, fn(key) {
+          if key == "mut0" {
+            @core.component(name="Def05FnMutRow", fn(ctx) {
+              ctx.on_cleanup(fn() {
+                saw_ref.val = f_ref.get() is Some(_)
+                saw_conn.val = match f_ref.get() {
+                  Some(el) => el.as_node().is_connected()
+                  None => false
+                }
+                // Mutate signal during cleanup to replace FunctionHost's first DOM node!
+                mode_sig.set(1)
+              })
+              @core.dynamic(fn() {
+                if mode_sig.get() == 0 {
+                  @core.span()..ref_el(f_ref)..text("F0").to_view()
+                } else {
+                  @core.text("F1-REPLACED")
+                }
+              })
+            })
+          } else {
+            @core.span()..text(key).to_view()
+          }
+        }),
+      )
+
+      r.check_eq_str(
+        "DEF-05 2B(" + op + ") initial text",
+        box.as_node().text_content(),
+        "F0keep1",
+      )
+      if op == "splice_partial" {
+        ignore(items.splice(0, 1))
+        r.check_eq_str(
+          "DEF-05 2B(splice_partial) zero orphan text",
+          box.as_node().text_content(),
+          "keep1",
+        )
+        r.check_eq_int(
+          "DEF-05 2B(splice_partial) child_count == 2 (<span> + <!--root-->)",
+          box.as_node().child_count(),
+          2,
+        )
+      } else if op == "clear" {
+        items.clear()
+        r.check_eq_str(
+          "DEF-05 2B(clear) zero orphan text",
+          box.as_node().text_content(),
+          "",
+        )
+        r.check_eq_int(
+          "DEF-05 2B(clear) child_count == 1 (<!--root--> only)",
+          box.as_node().child_count(),
+          1,
+        )
+      } else if op == "replace_all" {
+        items.replace_data(["fresh"])
+        r.check_eq_str(
+          "DEF-05 2B(replace_all) zero orphan text",
+          box.as_node().text_content(),
+          "fresh",
+        )
+        r.check_eq_int(
+          "DEF-05 2B(replace_all) child_count == 2 (<span> + <!--root-->)",
+          box.as_node().child_count(),
+          2,
+        )
+      } else {
+        root.destroy()
+        r.check_eq_str(
+          "DEF-05 2B(root_destroy) zero orphan text",
+          box.as_node().text_content(),
+          "",
+        )
+        r.check_eq_int(
+          "DEF-05 2B(root_destroy) zero orphan child_count",
+          box.as_node().child_count(),
+          0,
+        )
+      }
+      r.check(
+        "DEF-05 2B(" + op + ") saw connected DOM in cleanup",
+        saw_conn.val,
+      )
+      r.check("DEF-05 2B(" + op + ") saw valid ref in cleanup", saw_ref.val)
+      r.check(
+        "DEF-05 2B(" + op + ") ref detached after cleanup",
+        f_ref.get() is None,
+      )
+    })
+    root.destroy()
+    sc.dispose()
+    assert_clean_after_destroy(r, "def05_2b_" + op, rt, box, root)
+    cleanup_container(box)
+  }
+
+  // 2C. Real browser MutationObserver proof of LIS minimal DOM moves (zero moves for LIS rows).
+  @core.enable_retained_diagnostics(reset=true)
+  let rt_mo = @delta.Runtime::new()
+  let sc_mo = rt_mo.create_scope()
+  let box_mo = make_container(app)
+  let root_mo = @core.create_root(rt_mo, box_mo)
+  sc_mo.with_scope(() => {
+    let items = @delta.rx_list(rt_mo, ["a", "b", "c", "d", "e"])
+    let ul_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    root_mo.render(
+      @core.ul()
+      ..id("lis-mo-ul")
+      ..ref_el(ul_ref)
+      ..rx_list(items, fn(k) {
+        @core.li()..attr("data-item", k)..text(k).to_view()
+      })
+      .to_view(),
+    )
+    let _ = ul_ref.get().unwrap()
+    // swap(0, 4): [e, b, c, d, a] -> LIS=[b,c,d] untouched; ONLY a,e move!
+    let moved1 = js_measure_moved_data_items("lis-mo-ul", fn() {
+      items.swap(0, 4)
+    })
+    r.check_eq_str(
+      "LIS MutationObserver swap(0,4) moves only a,e", moved1, "a,e",
+    )
+    // reposition(4 -> 0): [a, e, b, c, d] -> LIS=[e,b,c,d] untouched; ONLY a moves!
+    let moved2 = js_measure_moved_data_items("lis-mo-ul", fn() {
+      items.reposition(4, 0)
+    })
+    r.check_eq_str(
+      "LIS MutationObserver reposition(4->0) moves only a", moved2, "a",
+    )
+    // reposition(1 -> 4): [a, b, c, d, e] -> LIS=[b,c,d] untouched; ONLY e moves!
+    let moved3 = js_measure_moved_data_items("lis-mo-ul", fn() {
+      items.reposition(1, 4)
+    })
+    r.check_eq_str(
+      "LIS MutationObserver reposition(1->4) moves only e", moved3, "e",
+    )
+  })
+  root_mo.destroy()
+  sc_mo.dispose()
+  assert_clean_after_destroy(r, "lis_mutation_observer", rt_mo, box_mo, root_mo)
+  cleanup_container(box_mo)
+  @core.set_dev_diagnostics_enabled(false)
+}
+
+///|
 fn main {
   let r = Runner::new()
   let app = @dom.get_element_by_id("app").unwrap()
@@ -5359,6 +6015,8 @@ fn main {
   test_rx_list_all_patch_variants_and_lis_identity(r, app)
   test_rx_list_row_scope_context_mixed_and_reusable(r, app)
   test_rx_list_dev_diagnostics_invariant_check(r, app)
+  test_def04_rx_list_reentrant_destroy_during_mount(r, app)
+  test_def05_rx_list_cleanup_connectedness_and_zero_orphans(r, app)
   @core.disable_retained_diagnostics()
   r.finish("core_browser_test")
 }
