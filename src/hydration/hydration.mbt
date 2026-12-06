@@ -505,7 +505,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn verify_static_attr(
         None => ()
       }
     SetAttrNS(_, local_name, v) => {
-      let qname = "xlink:" + local_name
+      let qname = @core.canonical_attr_key(name, is_svg)
       let actual = match el.get_attribute(qname) {
         Some(a) => Some(a)
         None => el.get_attribute(local_name)
@@ -518,8 +518,8 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn verify_static_attr(
         )
       }
     }
-    RemoveAttrNS(_, local_name) => {
-      let qname = "xlink:" + local_name
+    RemoveAttrNS(_, _) => {
+      let qname = @core.canonical_attr_key(name, is_svg)
       match el.get_attribute(qname) {
         Some(actual) =>
           self.report_mismatch(
@@ -556,11 +556,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn verify_static_attr(
       }
     }
     SetHtmlPropOrAttr(attr_name, v) => {
-      let lookup = if !is_svg && attr_name == "htmlFor" {
-        "for"
-      } else {
-        attr_name
-      }
+      let lookup = @core.canonical_attr_key(attr_name, is_svg)
       let actual = el.get_attribute(lookup)
       if actual != Some(v) {
         self.report_mismatch(
@@ -571,11 +567,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn verify_static_attr(
       }
     }
     RemoveAttr(attr_name) | RemoveHtmlPropOrAttr(attr_name) => {
-      let lookup = if !is_svg && attr_name == "htmlFor" {
-        "for"
-      } else {
-        attr_name
-      }
+      let lookup = @core.canonical_attr_key(attr_name, is_svg)
       match el.get_attribute(lookup) {
         Some(actual) =>
           self.report_mismatch(
@@ -597,15 +589,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn verify_static_bool_at
   expected,
   is_svg,
 ) {
-  let attr_name = if is_svg &&
-    name != "checked" &&
-    name != "selected" &&
-    name != "multiple" &&
-    name != "disabled" {
-    @dom.normalize_svg_attr_name(name)
-  } else {
-    name
-  }
+  let attr_name = @core.canonical_attr_key(name, is_svg)
   if expected {
     if @dom.preserves_false_attr_literal(attr_name) {
       let actual = el.get_attribute(attr_name)

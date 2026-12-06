@@ -500,3 +500,88 @@ test "SSR reactive StyleSheetBinding slots, Portal RAWTEXT & nested duplicate cl
   assert_eq(raw_child_err.val, "script")
   assert_true(rt.diagnostics().is_clean())
 }
+
+///|
+test "SSR DEF-02 & DEF-03: dangerouslySetInnerHTML, textarea attr(value), attr(style)+style() overlay & cssText reset, htmlFor/for & xlinkHref/xlink:href dedupe" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let mut html_static_inner = ""
+  let mut html_rx_inner = ""
+  let mut html_ta = ""
+  let mut html_style_overlay = ""
+  let mut html_style_reset = ""
+  let mut html_style_clear = ""
+  let mut html_label = ""
+  let mut html_svg = ""
+  scope.with_scope(() => {
+    // DEF-02: static & reactive dangerouslySetInnerHTML
+    html_static_inner = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..attr("dangerouslySetInnerHTML", "<b>bold</b><i>ital</i>")
+        .to_view(),
+      ).html
+    let rx_html = @delta.atom(rt, "<em>v1</em>")
+    html_rx_inner = @ssr.render_to_string(
+        rt,
+        @core.div()..rx_attr("dangerouslySetInnerHTML", rx_html).to_view(),
+      ).html
+
+    // DEF-02: textarea attr("value", ...) and rx_attr("value", ...)
+    let ta_a = @delta.atom(rt, "hello <world>")
+    html_ta = @ssr.render_to_string(
+        rt,
+        @core.textarea()..rx_attr("value", ta_a).to_view(),
+      ).html
+
+    // DEF-03: attr("style", ...) preserved as baseline and overlaid by style(...),
+    // and reset only by style_text(...) / rx_style_text(...)
+    html_style_overlay = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..attr("style", "background:blue")
+        ..style("color", "red")
+        .to_view(),
+      ).html
+    html_style_reset = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..attr("style", "background:blue")
+        ..style_text("padding:4px")
+        ..style("color", "green")
+        .to_view(),
+      ).html
+    html_style_clear = @ssr.render_to_string(
+        rt,
+        @core.div()..attr("style", "background:blue")..style_text("").to_view(),
+      ).html
+
+    // DEF-03: htmlFor <-> for and SVG xlinkHref <-> xlink:href canonical dedupe
+    html_label = @ssr.render_to_string(
+        rt,
+        @core.label()..attr("htmlFor", "a")..attr("for", "b").to_view(),
+      ).html
+    html_svg = @ssr.render_to_string(
+        rt,
+        @core.svg()
+        ..child_el(
+          @core.svg_el("use")..attr("xlinkHref", "#a")..attr("xlink:href", "#b"),
+        )
+        .to_view(),
+      ).html
+  })
+  assert_eq(html_static_inner, "<div><b>bold</b><i>ital</i></div><!--root-->")
+  assert_eq(html_rx_inner, "<div><em>v1</em></div><!--root-->")
+  assert_eq(html_ta, "<textarea>hello &lt;world&gt;</textarea><!--root-->")
+  assert_eq(
+    html_style_overlay, "<div style=\"background:blue;color:red\"></div><!--root-->",
+  )
+  assert_eq(
+    html_style_reset, "<div style=\"padding:4px;color:green\"></div><!--root-->",
+  )
+  assert_eq(html_style_clear, "<div></div><!--root-->")
+  assert_eq(html_label, "<label for=\"b\"></label><!--root-->")
+  assert_eq(html_svg, "<svg><use xlink:href=\"#b\"></use></svg><!--root-->")
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}

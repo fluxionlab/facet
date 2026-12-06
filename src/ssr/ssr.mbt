@@ -559,12 +559,13 @@ fn compose_element_classes_ssr(
 ///|
 fn serialize_inline_styles_ssr(
   rt : @delta.Runtime,
+  base_style_attr : String,
   styles : Array[@core.StyleBinding],
 ) -> String {
   if styles.is_empty() {
-    return ""
+    return base_style_attr
   }
-  let mut css_text_base = ""
+  let mut css_text_base = base_style_attr
   let props = OrderedPairs::new()
   for sb in styles {
     match sb {
@@ -691,7 +692,7 @@ fn apply_bool_attr_ssr(
     }
     return
   }
-  let attr_name = if is_svg { @dom.normalize_svg_attr_name(name) } else { name }
+  let attr_name = @core.canonical_attr_key(name, is_svg)
   if value {
     attrs_out.set(attr_name, "true")
   } else if @dom.preserves_false_attr_literal(attr_name) {
@@ -830,9 +831,21 @@ fn serialize_element(
     }
   }
 
-  let inline_style = serialize_inline_styles_ssr(ctx.rt, bp.styles)
-  if inline_style != "" {
-    attrs_out.set("style", inline_style)
+  if !bp.styles.is_empty() {
+    let base_style = match attrs_out.values.get("style") {
+      Some(s) => s
+      None => ""
+    }
+    let inline_style = serialize_inline_styles_ssr(
+      ctx.rt,
+      base_style,
+      bp.styles,
+    )
+    if inline_style != "" {
+      attrs_out.set("style", inline_style)
+    } else {
+      attrs_out.remove("style")
+    }
   }
 
   for fb in bp.form_bindings {
@@ -973,51 +986,44 @@ fn serialize_element(
   }
   out.write_char('>')
 
-  if !bp.is_svg && @dom.is_void_html_tag(tag_lower) {
-    return
-  }
-
-  match inner_html_override {
-    Some(raw_html) => out.write_string(raw_html)
-    None =>
-      if !bp.is_svg &&
-        tag_lower == "textarea" &&
-        bp.children.is_empty() &&
-        textarea_value is Some(tv) {
-        out.write_string(escape_html_text(tv))
-      } else {
-        let child_select_ctx = if !bp.is_svg && tag_lower == "select" {
-          select_ctx_from_el
-        } else if !bp.is_svg && tag_lower == "optgroup" {
-          parent_select_ctx
-        } else {
-          None
-        }
-        let child_mode = text_mode_for_element(tag_lower, bp.is_svg)
-        if !bp.is_svg &&
-          tag_lower == "table" &&
-          @core.table_needs_tbody_wrap(bp.children) {
-          out.write_string("<tbody>")
-          serialize_children(
-            ctx,
-            out,
-            bp.children,
-            true,
-            TextMode::Normal,
-            None,
-          )
-          out.write_string("</tbody>")
-        } else {
-          serialize_children(
-            ctx,
-            out,
-            bp.children,
-            true,
-            child_mode,
-            child_select_ctx,
-          )
-        }
+  match bp.children_mode() {
+    Void => return
+    InnerHtmlControlled =>
+      match inner_html_override {
+        Some(raw_html) => out.write_string(raw_html)
+        None => ()
       }
+    TextareaValueControlled =>
+      match textarea_value {
+        Some(tv) => out.write_string(escape_html_text(tv))
+        None => ()
+      }
+    NormalChildren => {
+      let child_select_ctx = if !bp.is_svg && tag_lower == "select" {
+        select_ctx_from_el
+      } else if !bp.is_svg && tag_lower == "optgroup" {
+        parent_select_ctx
+      } else {
+        None
+      }
+      let child_mode = text_mode_for_element(tag_lower, bp.is_svg)
+      if !bp.is_svg &&
+        tag_lower == "table" &&
+        @core.table_needs_tbody_wrap(bp.children) {
+        out.write_string("<tbody>")
+        serialize_children(ctx, out, bp.children, true, TextMode::Normal, None)
+        out.write_string("</tbody>")
+      } else {
+        serialize_children(
+          ctx,
+          out,
+          bp.children,
+          true,
+          child_mode,
+          child_select_ctx,
+        )
+      }
+    }
   }
 
   out.write_string("</")
@@ -1072,8 +1078,10 @@ fn apply_string_attr_ssr(
         attrs_out.remove("class")
       }
     RemoveSvgClass => attrs_out.remove("class")
-    SetAttrNS(_, local_name, v) => attrs_out.set("xlink:" + local_name, v)
-    RemoveAttrNS(_, local_name) => attrs_out.remove("xlink:" + local_name)
+    SetAttrNS(_, _, v) =>
+      attrs_out.set(@core.canonical_attr_key(name, is_svg), v)
+    RemoveAttrNS(_, _) =>
+      attrs_out.remove(@core.canonical_attr_key(name, is_svg))
     SetAttr(attr_name, v) => attrs_out.set(attr_name, v)
     RemoveAttr(attr_name) => attrs_out.remove(attr_name)
     SetAttrOnlyProp(attr_name, v) => attrs_out.set(attr_name, v)
@@ -1082,14 +1090,10 @@ fn apply_string_attr_ssr(
         attrs_out, v_opt, is_svg, tag_lower, set_textarea_val, set_select_ctx,
       )
     SetInnerHtml(html) => set_inner_html(html)
-    SetHtmlPropOrAttr(attr_name, v) => {
-      let out_name = if attr_name == "htmlFor" { "for" } else { attr_name }
-      attrs_out.set(out_name, v)
-    }
-    RemoveHtmlPropOrAttr(attr_name) => {
-      let out_name = if attr_name == "htmlFor" { "for" } else { attr_name }
-      attrs_out.remove(out_name)
-    }
+    SetHtmlPropOrAttr(attr_name, v) =>
+      attrs_out.set(@core.canonical_attr_key(attr_name, is_svg), v)
+    RemoveHtmlPropOrAttr(attr_name) =>
+      attrs_out.remove(@core.canonical_attr_key(attr_name, is_svg))
   }
 }
 

@@ -896,3 +896,110 @@ test "extract_static_id resolves effective static id and respects reactive overr
   scope.dispose()
   assert_true(rt.diagnostics().is_clean())
 }
+
+///|
+test "ElementBlueprint::children_mode, canonical_attr_key, and is_static_attr_shadowed single sources of truth" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+
+  // 1. children_mode: Void, InnerHtmlControlled, TextareaValueControlled, NormalChildren
+  assert_eq(
+    @core.br().blueprint().children_mode(),
+    @core.ElementChildrenMode::Void,
+  )
+  assert_eq(
+    @core.svg_el("input").blueprint().children_mode(),
+    @core.ElementChildrenMode::NormalChildren,
+  )
+  assert_eq(
+    @core.div()
+    ..attr("dangerouslySetInnerHTML", "<b>x</b>")
+    .blueprint()
+    .children_mode(),
+    @core.ElementChildrenMode::InnerHtmlControlled,
+  )
+  assert_eq(
+    @core.svg_el("g")
+    ..attr("dangerouslySetInnerHTML", "x")
+    .blueprint()
+    .children_mode(),
+    @core.ElementChildrenMode::NormalChildren,
+  )
+  assert_eq(
+    @core.textarea()..value("a").blueprint().children_mode(),
+    @core.ElementChildrenMode::TextareaValueControlled,
+  )
+  assert_eq(
+    @core.textarea()..attr("value", "a").blueprint().children_mode(),
+    @core.ElementChildrenMode::TextareaValueControlled,
+  )
+  assert_eq(
+    @core.textarea()
+    ..attr("value", "a")
+    ..text("child")
+    .blueprint()
+    .children_mode(),
+    @core.ElementChildrenMode::NormalChildren,
+  )
+  assert_eq(
+    @core.div()..text("normal").blueprint().children_mode(),
+    @core.ElementChildrenMode::NormalChildren,
+  )
+
+  // 2. canonical_attr_key
+  assert_eq(@core.canonical_attr_key("className", false), "class")
+  assert_eq(@core.canonical_attr_key("class", true), "class")
+  assert_eq(@core.canonical_attr_key("htmlFor", false), "for")
+  assert_eq(@core.canonical_attr_key("for", false), "for")
+  assert_eq(@core.canonical_attr_key("htmlFor", true), "htmlFor")
+  assert_eq(@core.canonical_attr_key("xlinkHref", true), "xlink:href")
+  assert_eq(@core.canonical_attr_key("xlink:href", true), "xlink:href")
+  assert_eq(@core.canonical_attr_key("strokeWidth", true), "stroke-width")
+  assert_eq(@core.canonical_attr_key("data-x", false), "data-x")
+
+  // 3. is_static_attr_shadowed across attrs / classes / styles / form_bindings
+  let b_for = @core.label()..attr("htmlFor", "a")..attr("for", "b")
+  assert_eq(b_for.blueprint().is_static_attr_shadowed(0), true)
+  assert_eq(b_for.blueprint().is_static_attr_shadowed(1), false)
+
+  let b_xlink = @core.svg_el("use")
+    ..attr("xlinkHref", "#a")
+    ..attr("xlink:href", "#b")
+  assert_eq(b_xlink.blueprint().is_static_attr_shadowed(0), true)
+  assert_eq(b_xlink.blueprint().is_static_attr_shadowed(1), false)
+
+  let b_style = @core.div()
+    ..attr("style", "background:blue")
+    ..style("color", "red")
+  assert_eq(b_style.blueprint().is_static_attr_shadowed(0), true)
+
+  let b_style_plain = @core.div()..attr("style", "background:blue")
+  assert_eq(b_style_plain.blueprint().is_static_attr_shadowed(0), false)
+
+  let b_val = @core.input()..attr("value", "init")..value("override")
+  assert_eq(b_val.blueprint().is_static_attr_shadowed(0), true)
+
+  let b_chk = @core.input()..bool_attr("checked", true)..checked(false)
+  assert_eq(b_chk.blueprint().is_static_attr_shadowed(0), true)
+
+  let b_sel = @core.option()..bool_attr("selected", true)..selected(false)
+  assert_eq(b_sel.blueprint().is_static_attr_shadowed(0), true)
+
+  scope.with_scope(() => {
+    let a = @delta.atom(rt, "<em>x</em>")
+    assert_eq(
+      @core.div()
+      ..rx_attr("dangerouslySetInnerHTML", a)
+      .blueprint()
+      .children_mode(),
+      @core.ElementChildrenMode::InnerHtmlControlled,
+    )
+    let ta_a = @delta.atom(rt, "hi")
+    assert_eq(
+      @core.textarea()..rx_attr("value", ta_a).blueprint().children_mode(),
+      @core.ElementChildrenMode::TextareaValueControlled,
+    )
+  })
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}

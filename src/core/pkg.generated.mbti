@@ -30,6 +30,8 @@ pub fn br() -> ElementBuilder
 
 pub fn button() -> ElementBuilder
 
+pub fn canonical_attr_key(String, Bool) -> String
+
 pub fn circle() -> ElementBuilder
 
 pub fn code() -> ElementBuilder
@@ -331,6 +333,8 @@ pub(all) struct ElementBlueprint {
   refs : Array[ElementRefBinding]
   children : Array[ViewNode]
 }
+pub fn ElementBlueprint::children_mode(Self) -> ElementChildrenMode
+pub fn ElementBlueprint::is_static_attr_shadowed(Self, Int32) -> Bool
 
 pub struct ElementBuilder {
   // private fields
@@ -426,6 +430,14 @@ pub fn ElementBuilder::text(Self, String) -> Unit
 pub fn ElementBuilder::to_view(Self) -> ViewNode
 pub fn ElementBuilder::value(Self, String) -> Unit
 pub fn ElementBuilder::value_opt(Self, String?) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ElementChildrenMode {
+  Void
+  InnerHtmlControlled
+  TextareaValueControlled
+  NormalChildren
+}
 
 pub(all) enum ElementRefBinding {
   Plain(Ref[@dom.DomElement])

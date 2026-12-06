@@ -922,84 +922,30 @@ fn apply_element_classes(
 }
 
 ///|
-fn attr_binding_name(ab : AttrBinding) -> String {
-  match ab {
-    StaticStr(n, _)
-    | StaticOptStr(n, _)
-    | StaticBool(n, _)
-    | RxStr(n, _)
-    | RxStrComputed(n, _)
-    | RxOptStr(n, _)
-    | RxOptStrComputed(n, _)
-    | RxStrFn(n, _)
-    | RxBool(n, _)
-    | RxBoolComputed(n, _)
-    | RxBoolFn(n, _) => n
-  }
-}
-
-///|
-fn is_attr_overridden_later(
-  attrs : Array[AttrBinding],
-  index : Int32,
-  name : String,
-  is_svg : Bool,
-) -> Bool {
-  let norm_target = if @dom.is_class_attr(name) {
-    "class"
-  } else if is_svg {
-    @dom.normalize_svg_attr_name(name)
-  } else {
-    name
-  }
-  let len = attrs.length()
-  for j = index + 1; j < len; j = j + 1 {
-    let other = attr_binding_name(attrs[j])
-    let norm_other = if @dom.is_class_attr(other) {
-      "class"
-    } else if is_svg {
-      @dom.normalize_svg_attr_name(other)
-    } else {
-      other
-    }
-    if norm_other == norm_target {
-      return true
-    }
-  }
-  false
-}
-
-///|
 fn apply_element_attrs(
   ctx : MountCtx,
   el : @dom.DomElement,
-  is_svg : Bool,
-  attrs : Array[AttrBinding],
+  bp : ElementBlueprint,
   skip_class_attrs : Bool,
   collector : StaticResourceCollector,
   adapter : &HydrateAdapter?,
 ) -> Unit {
+  let is_svg = bp.is_svg
+  let attrs = bp.attrs
   match adapter {
     Some(ad) => {
       // Verify effective (non-shadowed) static attributes against pre-hydration
-      // SSR DOM BEFORE any attribute/property mutation runs.
+      // SSR DOM BEFORE any attribute/property mutation runs, using the single
+      // source of truth `ElementBlueprint::is_static_attr_shadowed`.
       let alen = attrs.length()
       for i = 0; i < alen; i = i + 1 {
+        if bp.is_static_attr_shadowed(i) {
+          continue
+        }
         match attrs[i] {
-          StaticStr(name, v) =>
-            if !(skip_class_attrs && @dom.is_class_attr(name)) &&
-              !is_attr_overridden_later(attrs, i, name, is_svg) {
-              ad.verify_static_attr(el, name, Some(v), is_svg)
-            }
-          StaticOptStr(name, v) =>
-            if !(skip_class_attrs && @dom.is_class_attr(name)) &&
-              !is_attr_overridden_later(attrs, i, name, is_svg) {
-              ad.verify_static_attr(el, name, v, is_svg)
-            }
-          StaticBool(name, v) =>
-            if !is_attr_overridden_later(attrs, i, name, is_svg) {
-              ad.verify_static_bool_attr(el, name, v, is_svg)
-            }
+          StaticStr(name, v) => ad.verify_static_attr(el, name, Some(v), is_svg)
+          StaticOptStr(name, v) => ad.verify_static_attr(el, name, v, is_svg)
+          StaticBool(name, v) => ad.verify_static_bool_attr(el, name, v, is_svg)
           _ => ()
         }
       }
@@ -1012,10 +958,22 @@ fn apply_element_attrs(
         if skip_class_attrs && @dom.is_class_attr(name) {
           continue
         }
+        if adapter is Some(_) &&
+          !is_svg &&
+          name == "dangerouslySetInnerHTML" &&
+          el.inner_html() == v {
+          continue
+        }
         el.set_smart_attribute(name, Some(v), is_svg)
       }
       StaticOptStr(name, v) => {
         if skip_class_attrs && @dom.is_class_attr(name) {
+          continue
+        }
+        if adapter is Some(_) &&
+          !is_svg &&
+          name == "dangerouslySetInnerHTML" &&
+          el.inner_html() == @dom.normalize_optional_text(v) {
           continue
         }
         el.set_smart_attribute(name, v, is_svg)
@@ -1317,15 +1275,7 @@ fn materialize_element(
     collector,
     None,
   )
-  apply_element_attrs(
-    ctx,
-    el,
-    bp.is_svg,
-    bp.attrs,
-    skip_class_attrs,
-    collector,
-    None,
-  )
+  apply_element_attrs(ctx, el, bp, skip_class_attrs, collector, None)
   apply_element_styles(ctx, el, bp.styles, collector)
   apply_element_form_bindings(ctx, el, bp.form_bindings, collector)
   apply_element_events(el, bp.events, collector)
@@ -2339,21 +2289,6 @@ fn mount_view(
 // ---------------------------------------------------------------------------
 
 ///|
-fn has_form_value_binding(bindings : Array[FormBinding]) -> Bool {
-  for fb in bindings {
-    match fb {
-      StaticValue(_)
-      | RxValueAtom(_)
-      | RxValueOptAtom(_)
-      | RxValueComputed(_)
-      | RxValueFn(_) => return true
-      _ => ()
-    }
-  }
-  false
-}
-
-///|
 fn hydrate_element(
   ctx : MountCtx,
   adapter : &HydrateAdapter,
@@ -2376,8 +2311,7 @@ fn hydrate_element(
       apply_element_attrs(
         ctx,
         el,
-        bp.is_svg,
-        bp.attrs,
+        bp,
         skip_class_attrs,
         collector,
         Some(adapter),
@@ -2389,30 +2323,25 @@ fn hydrate_element(
         collector.add_ref({ el, binding: r, })
       }
       let tag_lower = ascii_lower_tag(bp.tag)
-      let skip_children = (!bp.is_svg && @dom.is_void_html_tag(tag_lower)) ||
-        (
-          !bp.is_svg &&
-          tag_lower == "textarea" &&
-          bp.children.is_empty() &&
-          has_form_value_binding(bp.form_bindings)
-        )
-      if !skip_children {
-        if !bp.is_svg &&
-          tag_lower == "table" &&
-          table_needs_tbody_wrap(bp.children) {
-          if adapter.enter_table_tbody(el) {
-            hydrate_children_into(ctx, adapter, bp.children, true, collector)
-            adapter.exit_table_tbody()
+      match bp.children_mode() {
+        Void | InnerHtmlControlled | TextareaValueControlled => ()
+        NormalChildren =>
+          if !bp.is_svg &&
+            tag_lower == "table" &&
+            table_needs_tbody_wrap(bp.children) {
+            if adapter.enter_table_tbody(el) {
+              hydrate_children_into(ctx, adapter, bp.children, true, collector)
+              adapter.exit_table_tbody()
+            } else {
+              adapter.enter_element(el, bp.tag, bp.is_svg)
+              hydrate_children_into(ctx, adapter, bp.children, true, collector)
+              adapter.exit_element()
+            }
           } else {
             adapter.enter_element(el, bp.tag, bp.is_svg)
             hydrate_children_into(ctx, adapter, bp.children, true, collector)
             adapter.exit_element()
           }
-        } else {
-          adapter.enter_element(el, bp.tag, bp.is_svg)
-          hydrate_children_into(ctx, adapter, bp.children, true, collector)
-          adapter.exit_element()
-        }
       }
       if !bp.is_svg && tag_lower == "select" && !bp.form_bindings.is_empty() {
         el.replay_owner_select_value()

@@ -193,3 +193,196 @@ pub fn table_needs_tbody_wrap(children : Array[ViewNode]) -> Bool {
   }
   children_have_bare_table_rows(children)
 }
+
+///|
+/// Single-source-of-truth classification of how an element's children are owned
+/// across SSR (`src/ssr/`) and Hydration (`src/core/` `hydrate_element`).
+#derive(Eq, Debug)
+pub(all) enum ElementChildrenMode {
+  /// HTML void element (`br`, `img`, `input`, etc.): no children and no end tag.
+  Void
+  /// Non-SVG element whose inner HTML is controlled by a static or reactive
+  /// `dangerouslySetInnerHTML` attribute binding.
+  InnerHtmlControlled
+  /// Non-SVG `<textarea>` with empty `bp.children` whose text body is driven by
+  /// a `value` binding in `bp.form_bindings` or `bp.attrs`.
+  TextareaValueControlled
+  /// Normal traversal of `bp.children`.
+  NormalChildren
+}
+
+///|
+fn attr_binding_name(ab : AttrBinding) -> String {
+  match ab {
+    StaticStr(n, _)
+    | StaticOptStr(n, _)
+    | StaticBool(n, _)
+    | RxStr(n, _)
+    | RxStrComputed(n, _)
+    | RxOptStr(n, _)
+    | RxOptStrComputed(n, _)
+    | RxStrFn(n, _)
+    | RxBool(n, _)
+    | RxBoolComputed(n, _)
+    | RxBoolFn(n, _) => n
+  }
+}
+
+///|
+fn attr_binding_is_string_named(ab : AttrBinding, target : String) -> Bool {
+  match ab {
+    StaticStr(n, _)
+    | StaticOptStr(n, _)
+    | RxStr(n, _)
+    | RxStrComputed(n, _)
+    | RxOptStr(n, _)
+    | RxOptStrComputed(n, _)
+    | RxStrFn(n, _) => n == target
+    _ => false
+  }
+}
+
+///|
+fn form_bindings_have_value(bindings : Array[FormBinding]) -> Bool {
+  for fb in bindings {
+    match fb {
+      StaticValue(_)
+      | RxValueAtom(_)
+      | RxValueOptAtom(_)
+      | RxValueComputed(_)
+      | RxValueFn(_) => return true
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn form_bindings_shadow_attr_key(
+  bindings : Array[FormBinding],
+  canonical_key : String,
+) -> Bool {
+  if canonical_key != "value" &&
+    canonical_key != "checked" &&
+    canonical_key != "selected" {
+    return false
+  }
+  for fb in bindings {
+    match fb {
+      StaticValue(_)
+      | RxValueAtom(_)
+      | RxValueOptAtom(_)
+      | RxValueComputed(_)
+      | RxValueFn(_)
+      | StaticSelectValues(_)
+      | RxSelectValuesAtom(_)
+      | RxSelectValuesFn(_) => if canonical_key == "value" { return true }
+      StaticChecked(_)
+      | RxCheckedAtom(_)
+      | RxCheckedComputed(_)
+      | RxCheckedFn(_) => if canonical_key == "checked" { return true }
+      StaticSelected(_)
+      | RxSelectedAtom(_)
+      | RxSelectedComputed(_)
+      | RxSelectedFn(_) => if canonical_key == "selected" { return true }
+    }
+  }
+  false
+}
+
+///|
+/// Single-source-of-truth derivation determining whether an element's children
+/// are skipped/owned by HTML void semantics, `dangerouslySetInnerHTML`, or
+/// `<textarea>` controlled `value` (from `form_bindings` or `attrs`).
+///
+/// Shared by `src/ssr/` (`serialize_element`) and `src/core/` (`hydrate_element`).
+pub fn ElementBlueprint::children_mode(
+  self : ElementBlueprint,
+) -> ElementChildrenMode {
+  if !self.is_svg {
+    let tag_lower = ascii_lower_tag(self.tag)
+    if @dom.is_void_html_tag(tag_lower) {
+      return ElementChildrenMode::Void
+    }
+    for ab in self.attrs {
+      if attr_binding_is_string_named(ab, "dangerouslySetInnerHTML") {
+        return ElementChildrenMode::InnerHtmlControlled
+      }
+    }
+    if tag_lower == "textarea" && self.children.is_empty() {
+      if form_bindings_have_value(self.form_bindings) {
+        return ElementChildrenMode::TextareaValueControlled
+      }
+      for ab in self.attrs {
+        if attr_binding_is_string_named(ab, "value") {
+          return ElementChildrenMode::TextareaValueControlled
+        }
+      }
+    }
+  }
+  ElementChildrenMode::NormalChildren
+}
+
+///|
+/// Single-source-of-truth canonical DOM/HTML attribute key normalization shared
+/// across `src/core/`, `src/ssr/`, and `src/hydration/`.
+///
+/// Normalizes:
+/// - `class` / `className` -> `"class"`
+/// - HTML `htmlFor` -> `"for"`
+/// - SVG `xlink:*` / `xlinkHref` -> `"xlink:<local>"`
+/// - SVG camelCase presentation attrs (`strokeWidth` -> `"stroke-width"`, etc.)
+/// - All other attribute names unchanged.
+pub fn canonical_attr_key(name : String, is_svg : Bool) -> String {
+  if @dom.is_class_attr(name) {
+    return "class"
+  }
+  if is_svg {
+    match @dom.strip_xlink_prefix(name) {
+      Some(local_name) => "xlink:" + local_name
+      None => @dom.normalize_svg_attr_name(name)
+    }
+  } else if name == "htmlFor" {
+    "for"
+  } else {
+    name
+  }
+}
+
+///|
+/// Single-source-of-truth shadowing predicate determining whether a static
+/// attribute at `self.attrs[attr_index]` is shadowed or overlaid by:
+/// - `self.classes` / `self.style_sheets` (for canonical `"class"`),
+/// - a later binding in `self.attrs` with the same `canonical_attr_key`,
+/// - `self.styles` (for canonical `"style"`), or
+/// - `self.form_bindings` (for canonical `"value"`, `"checked"`, or `"selected"`).
+pub fn ElementBlueprint::is_static_attr_shadowed(
+  self : ElementBlueprint,
+  attr_index : Int32,
+) -> Bool {
+  let len = self.attrs.length()
+  if attr_index < 0 || attr_index >= len {
+    return false
+  }
+  let target_key = canonical_attr_key(
+    attr_binding_name(self.attrs[attr_index]),
+    self.is_svg,
+  )
+  if target_key == "class" &&
+    (!self.classes.is_empty() || !self.style_sheets.is_empty()) {
+    return true
+  }
+  if target_key == "style" && !self.styles.is_empty() {
+    return true
+  }
+  if form_bindings_shadow_attr_key(self.form_bindings, target_key) {
+    return true
+  }
+  for j = attr_index + 1; j < len; j = j + 1 {
+    if canonical_attr_key(attr_binding_name(self.attrs[j]), self.is_svg) ==
+      target_key {
+      return true
+    }
+  }
+  false
+}

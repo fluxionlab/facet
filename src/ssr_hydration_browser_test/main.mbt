@@ -2442,6 +2442,443 @@ fn test_ssr_hydrate_e2e_root_variants_and_rx_style_sheet(r : Runner) -> Unit {
 }
 
 ///|
+fn format_mismatches(ms : Array[@hydration.HydrationMismatch]) -> String {
+  if ms.is_empty() {
+    return ""
+  }
+  let buf = StringBuilder()
+  for i = 0; i < ms.length(); i = i + 1 {
+    if i > 0 {
+      buf.write_string(" | ")
+    }
+    buf.write_string(ms[i].kind.name())
+    buf.write_string("(exp=")
+    buf.write_string(ms[i].expected)
+    buf.write_string(",act=")
+    buf.write_string(ms[i].actual)
+    buf.write_char(')')
+  }
+  buf.to_string()
+}
+
+///|
+fn test_def02_dangerously_set_inner_html_and_textarea_attr_value(
+  r : Runner,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  // 1. Static dangerouslySetInnerHTML: 0 mismatches, identity & innerHTML intact.
+  let v1 = @core.div()
+    ..id("d2-static-html")
+    ..attr("dangerouslySetInnerHTML", "<b>bold</b><i>ital</i>")
+    .to_view()
+  let ssr1 = @ssr.render_to_string(rt, v1) catch {
+    _ => abort("unexpected SsrError in DEF-02 static dangerouslySetInnerHTML")
+  }
+  app.set_inner_html(ssr1.html)
+  let orig1 = @dom.get_element_by_id("d2-static-html").unwrap()
+  let orig_b = orig1.as_node().first_child().unwrap()
+  let m1 : Array[@hydration.HydrationMismatch] = []
+  let root1 = @hydration.hydrate_root(
+    rt,
+    app,
+    v1,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m1.push(m) }),
+  )
+  r.check_eq_str(
+    "def02 static dangerouslySetInnerHTML: 0 mismatches",
+    format_mismatches(m1),
+    "",
+  )
+  r.check(
+    "def02 static dangerouslySetInnerHTML: element identity preserved",
+    orig1.same_element(@dom.get_element_by_id("d2-static-html").unwrap()),
+  )
+  r.check(
+    "def02 static dangerouslySetInnerHTML: inner child identity preserved",
+    match orig1.as_node().first_child() {
+      Some(n) => orig_b.same_node(n)
+      None => false
+    },
+  )
+  r.check_eq_str(
+    "def02 static dangerouslySetInnerHTML: innerHTML intact",
+    orig1.inner_html(),
+    "<b>bold</b><i>ital</i>",
+  )
+  root1.destroy()
+  r.check_clean("def02 static dangerouslySetInnerHTML: clean", rt)
+
+  // 2. Reactive dangerouslySetInnerHTML (Atom): 0 mismatches, intact, live update.
+  let html_a = @delta.atom(rt, "<em>v1</em>")
+  let v2 = @core.div()
+    ..id("d2-rx-html")
+    ..rx_attr("dangerouslySetInnerHTML", html_a)
+    .to_view()
+  let ssr2 = @ssr.render_to_string(rt, v2) catch {
+    _ => abort("unexpected SsrError in DEF-02 rx dangerouslySetInnerHTML")
+  }
+  app.set_inner_html(ssr2.html)
+  let orig2 = @dom.get_element_by_id("d2-rx-html").unwrap()
+  let m2 : Array[@hydration.HydrationMismatch] = []
+  let root2 = @hydration.hydrate_root(
+    rt,
+    app,
+    v2,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m2.push(m) }),
+  )
+  r.check_eq_str(
+    "def02 rx dangerouslySetInnerHTML: 0 mismatches",
+    format_mismatches(m2),
+    "",
+  )
+  r.check(
+    "def02 rx dangerouslySetInnerHTML: element identity preserved",
+    orig2.same_element(@dom.get_element_by_id("d2-rx-html").unwrap()),
+  )
+  r.check_eq_str(
+    "def02 rx dangerouslySetInnerHTML: initial innerHTML intact",
+    orig2.inner_html(),
+    "<em>v1</em>",
+  )
+  html_a.set("<strong>v2</strong>")
+  r.check_eq_str(
+    "def02 rx dangerouslySetInnerHTML: live reactive update",
+    orig2.inner_html(),
+    "<strong>v2</strong>",
+  )
+  root2.destroy()
+  html_a.dispose()
+  r.check_clean("def02 rx dangerouslySetInnerHTML: clean", rt)
+
+  // 3. Static textarea attr("value", ...) and reactive rx_attr("value", ...):
+  // 0 mismatches, identity preserved, form value matches CSR.
+  let v3 = @core.textarea()
+    ..id("d2-ta-static")
+    ..attr("value", "hello <world>")
+    .to_view()
+  let ssr3 = @ssr.render_to_string(rt, v3) catch {
+    _ => abort("unexpected SsrError in DEF-02 textarea static attr(value)")
+  }
+  app.set_inner_html(ssr3.html)
+  let orig3 = @dom.get_element_by_id("d2-ta-static").unwrap()
+  let m3 : Array[@hydration.HydrationMismatch] = []
+  let root3 = @hydration.hydrate_root(
+    rt,
+    app,
+    v3,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m3.push(m) }),
+  )
+  r.check_eq_str(
+    "def02 textarea attr(value): 0 mismatches",
+    format_mismatches(m3),
+    "",
+  )
+  r.check(
+    "def02 textarea attr(value): element identity preserved",
+    orig3.same_element(@dom.get_element_by_id("d2-ta-static").unwrap()),
+  )
+  r.check_eq_str(
+    "def02 textarea attr(value): value matches CSR",
+    orig3.get_input_value(),
+    "hello <world>",
+  )
+  root3.destroy()
+  r.check_clean("def02 textarea attr(value): clean", rt)
+
+  let ta_val = @delta.atom(rt, "rx-init")
+  let v4 = @core.textarea()..id("d2-ta-rx")..rx_attr("value", ta_val).to_view()
+  let ssr4 = @ssr.render_to_string(rt, v4) catch {
+    _ => abort("unexpected SsrError in DEF-02 textarea rx_attr(value)")
+  }
+  app.set_inner_html(ssr4.html)
+  let orig4 = @dom.get_element_by_id("d2-ta-rx").unwrap()
+  let m4 : Array[@hydration.HydrationMismatch] = []
+  let root4 = @hydration.hydrate_root(
+    rt,
+    app,
+    v4,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m4.push(m) }),
+  )
+  r.check_eq_str(
+    "def02 textarea rx_attr(value): 0 mismatches",
+    format_mismatches(m4),
+    "",
+  )
+  r.check_eq_str(
+    "def02 textarea rx_attr(value): initial value",
+    orig4.get_input_value(),
+    "rx-init",
+  )
+  ta_val.set("rx-next")
+  r.check_eq_str(
+    "def02 textarea rx_attr(value): reactive update",
+    orig4.get_input_value(),
+    "rx-next",
+  )
+  root4.destroy()
+  ta_val.dispose()
+  r.check_clean("def02 textarea rx_attr(value): clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
+fn test_def03_style_overlay_canonical_keys_and_cross_binding_shadowing(
+  r : Runner,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  // 1. attr("style", "background:blue") + style("color", "red"):
+  // SSR preserves background:blue like CSR, Hydration reports 0 mismatches.
+  let v_style = @core.div()
+    ..id("d3-style-overlay")
+    ..attr("style", "background:blue")
+    ..style("color", "red")
+    .to_view()
+  let ssr_style = @ssr.render_to_string(rt, v_style) catch {
+    _ => abort("unexpected SsrError in DEF-03 attr(style)+style()")
+  }
+  app.set_inner_html(ssr_style.html)
+  let orig_style_el = @dom.get_element_by_id("d3-style-overlay").unwrap()
+  r.check_eq_str(
+    "def03 SSR preserves attr(style) background before hydrate",
+    orig_style_el.get_style_property("background-color"),
+    "blue",
+  )
+  r.check_eq_str(
+    "def03 SSR applies style(color) before hydrate",
+    orig_style_el.get_style_property("color"),
+    "red",
+  )
+  let m_style : Array[@hydration.HydrationMismatch] = []
+  let root_style = @hydration.hydrate_root(
+    rt,
+    app,
+    v_style,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_style.push(m) }),
+  )
+  r.check_eq_str(
+    "def03 attr(style)+style(): 0 mismatches",
+    format_mismatches(m_style),
+    "",
+  )
+  r.check(
+    "def03 attr(style)+style(): element identity preserved",
+    orig_style_el.same_element(
+      @dom.get_element_by_id("d3-style-overlay").unwrap(),
+    ),
+  )
+  r.check_eq_str(
+    "def03 attr(style)+style(): hydrated background matches CSR",
+    orig_style_el.get_style_property("background-color"),
+    "blue",
+  )
+  r.check_eq_str(
+    "def03 attr(style)+style(): hydrated color matches CSR",
+    orig_style_el.get_style_property("color"),
+    "red",
+  )
+  root_style.destroy()
+  r.check_clean("def03 attr(style)+style(): clean", rt)
+
+  // 2. attr("style", "background:blue") + style_text("padding:4px") resets baseline.
+  let v_reset = @core.div()
+    ..id("d3-style-reset")
+    ..attr("style", "background:blue")
+    ..style_text("padding:4px")
+    .to_view()
+  let ssr_reset = @ssr.render_to_string(rt, v_reset) catch {
+    _ => abort("unexpected SsrError in DEF-03 attr(style)+style_text()")
+  }
+  app.set_inner_html(ssr_reset.html)
+  let orig_reset_el = @dom.get_element_by_id("d3-style-reset").unwrap()
+  let m_reset : Array[@hydration.HydrationMismatch] = []
+  let root_reset = @hydration.hydrate_root(
+    rt,
+    app,
+    v_reset,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_reset.push(m) }),
+  )
+  r.check_eq_str(
+    "def03 attr(style)+style_text(): 0 mismatches",
+    format_mismatches(m_reset),
+    "",
+  )
+  r.check_eq_str(
+    "def03 attr(style)+style_text(): background cleared like CSR",
+    orig_reset_el.get_style_property("background-color"),
+    "",
+  )
+  r.check_eq_str(
+    "def03 attr(style)+style_text(): padding preserved",
+    orig_reset_el.get_style_property("padding-top"),
+    "4px",
+  )
+  root_reset.destroy()
+  r.check_clean("def03 attr(style)+style_text(): clean", rt)
+
+  // 3. htmlFor + for, xlinkHref + xlink:href, attr(value) + value(),
+  //    bool_attr(checked) + checked(), bool_attr(selected) + selected() -> 0 mismatches!
+  let v_shadow = @core.div()
+    ..id("d3-shadow-wrap")
+    ..child_el(
+      @core.label()..id("d3-lbl")..attr("htmlFor", "a")..attr("for", "b"),
+    )
+    ..child_el(
+      @core.svg()..child_el(
+        @core.svg_el("use")
+        ..id("d3-use")
+        ..attr("xlinkHref", "#old")
+        ..attr("xlink:href", "#new"),
+      ),
+    )
+    ..child_el(
+      @core.input()
+      ..id("d3-in-val")
+      ..input_type("text")
+      ..attr("value", "init")
+      ..value("override"),
+    )
+    ..child_el(
+      @core.input()
+      ..id("d3-in-chk")
+      ..input_type("checkbox")
+      ..bool_attr("checked", true)
+      ..checked(false),
+    )
+    ..child_el(
+      @core.select()
+      ..id("d3-sel")
+      ..child_el(
+        @core.option()
+        ..id("d3-opt-a")
+        ..value("a")
+        ..bool_attr("selected", true)
+        ..selected(false)
+        ..text("A"),
+      )
+      ..child_el(
+        @core.option()..id("d3-opt-b")..value("b")..selected(true)..text("B"),
+      ),
+    )
+    .to_view()
+  let ssr_shadow = @ssr.render_to_string(rt, v_shadow) catch {
+    _ => abort("unexpected SsrError in DEF-03 cross-binding shadow")
+  }
+  app.set_inner_html(ssr_shadow.html)
+  let orig_lbl = @dom.get_element_by_id("d3-lbl").unwrap()
+  let orig_use = @dom.get_element_by_id("d3-use").unwrap()
+  let orig_in_val = @dom.get_element_by_id("d3-in-val").unwrap()
+  let orig_in_chk = @dom.get_element_by_id("d3-in-chk").unwrap()
+  let orig_opt_a = @dom.get_element_by_id("d3-opt-a").unwrap()
+
+  let m_shadow : Array[@hydration.HydrationMismatch] = []
+  let root_shadow = @hydration.hydrate_root(
+    rt,
+    app,
+    v_shadow,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) {
+      m_shadow.push(m)
+    }),
+  )
+  r.check_eq_str(
+    "def03 canonical keys & form shadowing: 0 mismatches",
+    format_mismatches(m_shadow),
+    "",
+  )
+  r.check(
+    "def03 label/use/input/option identities preserved",
+    orig_lbl.same_element(@dom.get_element_by_id("d3-lbl").unwrap()) &&
+    orig_use.same_element(@dom.get_element_by_id("d3-use").unwrap()) &&
+    orig_in_val.same_element(@dom.get_element_by_id("d3-in-val").unwrap()) &&
+    orig_in_chk.same_element(@dom.get_element_by_id("d3-in-chk").unwrap()) &&
+    orig_opt_a.same_element(@dom.get_element_by_id("d3-opt-a").unwrap()),
+  )
+  r.check_eq_str(
+    "def03 label for='b'",
+    match orig_lbl.get_attribute("for") {
+      Some(v) => v
+      None => ""
+    },
+    "b",
+  )
+  r.check_eq_str(
+    "def03 input value='override'",
+    orig_in_val.get_input_value(),
+    "override",
+  )
+  r.check("def03 checkbox checked=false", orig_in_chk.get_checked() == false)
+  r.check("def03 option A selected=false", orig_opt_a.get_selected() == false)
+  root_shadow.destroy()
+  r.check_clean("def03 canonical keys & form shadowing: clean", rt)
+
+  // 4. Positive AttrDrift control: genuine server-side drift on non-shadowed static
+  //    htmlFor, xlinkHref, attr(style) (without bp.styles), and attr(value) (without form_bindings)
+  //    MUST still trigger AttrDrift and self-heal!
+  app.set_inner_html(
+    "<div id=\"d3-drift\" style=\"background:green\"><label id=\"d3-drift-lbl\" for=\"stale\"></label><input id=\"d3-drift-in\" value=\"stale\"></div><!--root-->",
+  )
+  let orig_drift = @dom.get_element_by_id("d3-drift").unwrap()
+  let orig_drift_lbl = @dom.get_element_by_id("d3-drift-lbl").unwrap()
+  let orig_drift_in = @dom.get_element_by_id("d3-drift-in").unwrap()
+  let m_drift : Array[@hydration.HydrationMismatch] = []
+  let root_drift = @hydration.hydrate_root(
+    rt,
+    app,
+    @core.div()
+    ..id("d3-drift")
+    ..attr("style", "background:blue")
+    ..child_el(@core.label()..id("d3-drift-lbl")..attr("htmlFor", "fresh"))
+    ..child_el(@core.input()..id("d3-drift-in")..attr("value", "fresh"))
+    .to_view(),
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_drift.push(m) }),
+  )
+  r.check_eq_int(
+    "def03 positive AttrDrift control: 3 AttrDrifts detected",
+    m_drift.length(),
+    3,
+  )
+  r.check(
+    "def03 positive AttrDrift control: all 3 are AttrDrift",
+    m_drift.length() == 3 &&
+    m_drift[0].kind == @hydration.HydrationMismatchKind::AttrDrift &&
+    m_drift[1].kind == @hydration.HydrationMismatchKind::AttrDrift &&
+    m_drift[2].kind == @hydration.HydrationMismatchKind::AttrDrift,
+  )
+  r.check(
+    "def03 positive AttrDrift control: element identities preserved on AttrDrift",
+    orig_drift.same_element(@dom.get_element_by_id("d3-drift").unwrap()) &&
+    orig_drift_lbl.same_element(@dom.get_element_by_id("d3-drift-lbl").unwrap()) &&
+    orig_drift_in.same_element(@dom.get_element_by_id("d3-drift-in").unwrap()),
+  )
+  r.check_eq_str(
+    "def03 positive AttrDrift control: style healed to blue",
+    orig_drift.get_style_property("background-color"),
+    "blue",
+  )
+  r.check_eq_str(
+    "def03 positive AttrDrift control: label for healed to fresh",
+    match orig_drift_lbl.get_attribute("for") {
+      Some(v) => v
+      None => ""
+    },
+    "fresh",
+  )
+  r.check_eq_str(
+    "def03 positive AttrDrift control: input value healed to fresh",
+    orig_drift_in.get_input_value(),
+    "fresh",
+  )
+  root_drift.destroy()
+  r.check_clean("def03 positive AttrDrift control: clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
 fn main {
   let r = Runner::new()
   test_portal_element_id_and_selector_targets(r)
@@ -2461,5 +2898,7 @@ fn main {
   test_ssr_hydrate_e2e_empty_sentinel_and_ssr_style_preservation(r)
   test_ssr_hydrate_e2e_basic_drift_local_self_heal(r)
   test_ssr_hydrate_e2e_root_variants_and_rx_style_sheet(r)
+  test_def02_dangerously_set_inner_html_and_textarea_attr_value(r)
+  test_def03_style_overlay_canonical_keys_and_cross_binding_shadowing(r)
   r.report("ssr_hydration_browser_test")
 }
