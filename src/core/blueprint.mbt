@@ -146,6 +146,7 @@ pub(all) enum ViewNode {
   Component(ComponentBlueprint)
   Reusable(ReusableHandle)
   ContextProvider(ContextProviderBlueprint)
+  RxList(RxListBlueprint)
 }
 
 ///|

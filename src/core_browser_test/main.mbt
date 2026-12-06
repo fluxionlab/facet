@@ -4303,6 +4303,1040 @@ fn test_m02_2_adversarial_edge_cases(r : Runner, app : @dom.DomElement) -> Unit 
 }
 
 ///|
+fn count_comments_with_data(
+  parent : @dom.DomNode,
+  expected_data : String,
+) -> Int32 {
+  let mut count : Int32 = 0
+  for kid in parent.child_nodes() {
+    match kid.as_comment() {
+      Some(c) => if c.data() == expected_data { count = count + 1 }
+      None => ()
+    }
+  }
+  count
+}
+
+///|
+fn count_all_comments(parent : @dom.DomNode) -> Int32 {
+  let mut count : Int32 = 0
+  for kid in parent.child_nodes() {
+    if kid.node_type() == 8 {
+      count = count + 1
+    }
+  }
+  count
+}
+
+///|
+fn collect_list_texts(parent : @dom.DomNode) -> Array[String] {
+  let out : Array[String] = []
+  for kid in parent.child_nodes() {
+    if kid.node_type() == 1 {
+      out.push(kid.text_content())
+    }
+  }
+  out
+}
+
+///|
+fn test_compact_element_host_zero_comments_and_lifecycle(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+
+  scope.with_scope(() => {
+    let items = @delta.rx_list(rt, ["A", "B", "C"])
+    let suffix = @delta.atom(rt, "!")
+    let clicked : Array[String] = []
+    let refs : Array[@core.Ref[@dom.DomElement]] = []
+    let list_ul_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+
+    root.render(
+      @core.ul()
+      ..id("compact-ul")
+      ..ref_el(list_ul_ref)
+      ..rx_list(items, fn(item) {
+        let el_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+        refs.push(el_ref)
+        @core.li()
+        ..class("row-item")
+        ..attr("data-key", item)
+        ..ref_el(el_ref)
+        ..on_click(fn(_e) { clicked.push(item) })
+        ..text(item)
+        ..rx_text(suffix)
+        .to_view()
+      })
+      .to_view(),
+    )
+
+    let ul_el = list_ul_ref.get().unwrap()
+    let ul_node = ul_el.as_node()
+    // Strictly 3 <li> elements + 1 <!--rx list--> comment = 4 children; ZERO <!--rx list item-->.
+    r.check_eq_int(
+      "compact initial ul child_count == 4",
+      ul_node.child_count(),
+      4,
+    )
+    r.check_eq_int(
+      "compact initial total comment count == 1",
+      count_all_comments(ul_node),
+      1,
+    )
+    r.check_eq_int(
+      "compact initial <!--rx list--> count == 1",
+      count_comments_with_data(ul_node, "rx list"),
+      1,
+    )
+    r.check_eq_int(
+      "compact initial <!--rx list item--> count == 0",
+      count_comments_with_data(ul_node, "rx list item"),
+      0,
+    )
+    r.check_eq_str(
+      "compact initial texts",
+      collect_list_texts(ul_node).join(","),
+      "A!,B!,C!",
+    )
+
+    let snap0 = @core.get_retained_diagnostics(rt)
+    r.check_eq_int(
+      "compact_hosts_active == 3 (100% hit)",
+      snap0.compact_hosts_active,
+      3,
+    )
+    r.check_eq_int(
+      "active_hosts_of(CompactElementHost) == 3",
+      snap0.active_hosts_of(@core.HostKind::CompactElementHost),
+      3,
+    )
+    r.check_eq_int(
+      "active_hosts_of(RxListHost) == 1",
+      snap0.active_hosts_of(@core.HostKind::RxListHost),
+      1,
+    )
+    r.check_eq_int(
+      "compact dom_listeners_active == 3",
+      snap0.dom_listeners_active,
+      3,
+    )
+
+    // Verify all 3 row refs attached and reactive updates preserve element identity.
+    r.check("compact row 0 ref attached", refs[0].get() is Some(_))
+    r.check("compact row 1 ref attached", refs[1].get() is Some(_))
+    r.check("compact row 2 ref attached", refs[2].get() is Some(_))
+    let li0 = refs[0].get().unwrap()
+    let li1 = refs[1].get().unwrap()
+    li1.click()
+    r.check_eq_str("compact click listener fired", clicked.join(","), "B")
+
+    suffix.set("?")
+    r.check_eq_str(
+      "compact reactive text updated",
+      collect_list_texts(ul_node).join(","),
+      "A?,B?,C?",
+    )
+    let ul_kids_after = ul_node.child_nodes()
+    r.check(
+      "compact li0 same_element after reactive update",
+      ul_kids_after[0].same_node(li0.as_node()),
+    )
+
+    // Push & remove rows: compact count and listeners track accurately, refs detach on removal.
+    items.push("D")
+    r.check_eq_int(
+      "compact_hosts_active == 4 after push",
+      @core.get_retained_diagnostics(rt).compact_hosts_active,
+      4,
+    )
+    r.check_eq_int(
+      "compact still zero <!--rx list item--> after push",
+      count_comments_with_data(ul_node, "rx list item"),
+      0,
+    )
+    r.check("compact row 3 ref attached after push", refs[3].get() is Some(_))
+
+    ignore(items.splice(1, 1))
+    r.check("compact removed row 1 ref detached", refs[1].get() is None)
+    r.check(
+      "compact surviving row 0 ref still attached",
+      refs[0].get() is Some(_),
+    )
+    r.check_eq_int(
+      "compact_hosts_active == 3 after splice delete",
+      @core.get_retained_diagnostics(rt).compact_hosts_active,
+      3,
+    )
+    r.check_eq_int(
+      "compact dom_listeners_active == 3 after splice delete",
+      @core.get_retained_diagnostics(rt).dom_listeners_active,
+      3,
+    )
+
+    items.clear()
+    r.check_eq_int(
+      "compact ul child_count == 1 after clear",
+      ul_node.child_count(),
+      1,
+    )
+    r.check_eq_int(
+      "compact_hosts_active == 0 after clear",
+      @core.get_retained_diagnostics(rt).compact_hosts_active,
+      0,
+    )
+    r.check_eq_int(
+      "compact dom_listeners_active == 0 after clear",
+      @core.get_retained_diagnostics(rt).dom_listeners_active,
+      0,
+    )
+    r.check("compact row 0 ref detached after clear", refs[0].get() is None)
+    r.check("compact row 2 ref detached after clear", refs[2].get() is None)
+    r.check("compact row 3 ref detached after clear", refs[3].get() is None)
+
+    // Refill after clear and verify SVG compact rows too.
+    items.push_all(["X", "Y"])
+    r.check_eq_int(
+      "compact_hosts_active == 2 after refill",
+      @core.get_retained_diagnostics(rt).compact_hosts_active,
+      2,
+    )
+    r.check_eq_str(
+      "compact texts after refill",
+      collect_list_texts(ul_node).join(","),
+      "X?,Y?",
+    )
+  })
+  root.destroy()
+  scope.dispose()
+  assert_clean_after_destroy(r, "compact_element_host", rt, box, root)
+  cleanup_container(box)
+
+  // SVG single-element list rows also 100% hit CompactElementHost with SVG namespace.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt_svg = @delta.Runtime::new()
+  let sc_svg = rt_svg.create_scope()
+  let box_svg = make_container(app)
+  let root_svg = @core.create_root(rt_svg, box_svg)
+  sc_svg.with_scope(() => {
+    let radii = @delta.rx_list(rt_svg, ["4", "8", "12"])
+    let svg_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    root_svg.render(
+      @core.svg()
+      ..ref_el(svg_ref)
+      ..rx_list(radii, fn(rad) { @core.circle()..attr("r", rad).to_view() })
+      .to_view(),
+    )
+    let svg_el = svg_ref.get().unwrap()
+    let svg_node = svg_el.as_node()
+    r.check_eq_int(
+      "svg compact_hosts_active == 3",
+      @core.get_retained_diagnostics(rt_svg).compact_hosts_active,
+      3,
+    )
+    r.check_eq_int(
+      "svg compact zero <!--rx list item-->",
+      count_comments_with_data(svg_node, "rx list item"),
+      0,
+    )
+    let circles = svg_el.query_selector_all("circle")
+    r.check_eq_int("svg compact circle count == 3", circles.length(), 3)
+    r.check(
+      "svg compact circle namespace is SVG",
+      circles[0].namespace_uri() == @dom.SVG_NAMESPACE,
+    )
+    radii.push("16")
+    r.check_eq_int(
+      "svg compact circle count == 4 after push",
+      svg_el.query_selector_all("circle").length(),
+      4,
+    )
+    r.check_eq_int(
+      "svg compact_hosts_active == 4 after push",
+      @core.get_retained_diagnostics(rt_svg).compact_hosts_active,
+      4,
+    )
+  })
+  root_svg.destroy()
+  sc_svg.dispose()
+  assert_clean_after_destroy(r, "compact_svg_rows", rt_svg, box_svg, root_svg)
+  cleanup_container(box_svg)
+  @core.set_dev_diagnostics_enabled(false)
+}
+
+///|
+fn test_rx_list_all_patch_variants_and_lis_identity(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+
+  scope.with_scope(() => {
+    let items = @delta.rx_list(rt, ["a", "b", "c", "d", "e"])
+    let ul_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let dev_errors : Array[String] = []
+    ignore(root.on_error(fn(msg) { dev_errors.push(msg) }))
+
+    root.render(
+      @core.ul()
+      ..ref_el(ul_ref)
+      ..rx_list_indexed(items, fn(item, idx) {
+        @core.li()
+        ..attr("data-item", item)
+        ..rx_text_int(idx)
+        ..text(":" + item)
+        .to_view()
+      })
+      .to_view(),
+    )
+
+    let ul_node = ul_ref.get().unwrap().as_node()
+    r.check_eq_str(
+      "rx_list_indexed initial",
+      collect_list_texts(ul_node).join(","),
+      "0:a,1:b,2:c,3:d,4:e",
+    )
+
+    // Snapshot original <li> DOM nodes by item key for identity checks across Reorder.
+    let kids0 = ul_node.child_nodes()
+    let node_a = kids0[0]
+    let node_b = kids0[1]
+    let node_c = kids0[2]
+    let node_d = kids0[3]
+    let node_e = kids0[4]
+
+    // 1. Reorder: Swap(0, 4) -> [e, b, c, d, a]; LIS=[b,c,d] stay fixed, all 5 keep identity!
+    items.swap(0, 4)
+    r.check_eq_str(
+      "swap(0,4) indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:e,1:b,2:c,3:d,4:a",
+    )
+    let kids1 = ul_node.child_nodes()
+    r.check("swap(0,4) node_e identity", kids1[0].same_node(node_e))
+    r.check("swap(0,4) node_b identity", kids1[1].same_node(node_b))
+    r.check("swap(0,4) node_c identity", kids1[2].same_node(node_c))
+    r.check("swap(0,4) node_d identity", kids1[3].same_node(node_d))
+    r.check("swap(0,4) node_a identity", kids1[4].same_node(node_a))
+
+    // 2. Reorder: block swap(0, 3, limit=2) -> [d, a, c, e, b]
+    items.swap(0, 3, limit=2)
+    r.check_eq_str(
+      "block swap(0,3,2) indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:d,1:a,2:c,3:e,4:b",
+    )
+    let kids2 = ul_node.child_nodes()
+    r.check("block swap node_d identity", kids2[0].same_node(node_d))
+    r.check("block swap node_a identity", kids2[1].same_node(node_a))
+    r.check("block swap node_c identity", kids2[2].same_node(node_c))
+    r.check("block swap node_e identity", kids2[3].same_node(node_e))
+    r.check("block swap node_b identity", kids2[4].same_node(node_b))
+
+    // 3. Reorder: Reposition(start=3, new_start=1, limit=2) -> [d, e, b, a, c]
+    items.reposition(3, 1, limit=2)
+    r.check_eq_str(
+      "reposition(3,1,2) indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:d,1:e,2:b,3:a,4:c",
+    )
+    let kids3 = ul_node.child_nodes()
+    r.check("reposition node_d identity", kids3[0].same_node(node_d))
+    r.check("reposition node_e identity", kids3[1].same_node(node_e))
+    r.check("reposition node_b identity", kids3[2].same_node(node_b))
+    r.check("reposition node_a identity", kids3[3].same_node(node_a))
+    r.check("reposition node_c identity", kids3[4].same_node(node_c))
+
+    // 4. Reorder: Sort ascending -> [a, b, c, d, e], all 5 preserve identity!
+    items.sort_self(fn(x, y) { x.compare(y) })
+    r.check_eq_str(
+      "sort_self asc indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:a,1:b,2:c,3:d,4:e",
+    )
+    let kids4 = ul_node.child_nodes()
+    r.check("sort asc node_a identity", kids4[0].same_node(node_a))
+    r.check("sort asc node_b identity", kids4[1].same_node(node_b))
+    r.check("sort asc node_c identity", kids4[2].same_node(node_c))
+    r.check("sort asc node_d identity", kids4[3].same_node(node_d))
+    r.check("sort asc node_e identity", kids4[4].same_node(node_e))
+
+    // 5. Reorder: general cyclic permutation [(0,2),(2,4),(4,1),(1,3),(3,0)] -> [d, e, a, b, c]
+    items.reorder([(0, 2), (2, 4), (4, 1), (1, 3), (3, 0)])
+    r.check_eq_str(
+      "cyclic reorder indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:d,1:e,2:a,3:b,4:c",
+    )
+    let kids5 = ul_node.child_nodes()
+    r.check("cyclic node_d identity", kids5[0].same_node(node_d))
+    r.check("cyclic node_e identity", kids5[1].same_node(node_e))
+    r.check("cyclic node_a identity", kids5[2].same_node(node_a))
+    r.check("cyclic node_b identity", kids5[3].same_node(node_b))
+    r.check("cyclic node_c identity", kids5[4].same_node(node_c))
+
+    // 6. SetAt: head (0), middle (2), tail (4) preserve untouched neighbors' DOM identity.
+    items.set(2, "A2")
+    r.check_eq_str(
+      "set(2, A2) indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:d,1:e,2:A2,3:b,4:c",
+    )
+    let kids6 = ul_node.child_nodes()
+    r.check("set(2) neighbor 1 identity", kids6[1].same_node(node_e))
+    r.check("set(2) replaced node is new", !kids6[2].same_node(node_a))
+    r.check("set(2) neighbor 3 identity", kids6[3].same_node(node_b))
+
+    items.set(0, "D0")
+    items.set(4, "C4")
+    r.check_eq_str(
+      "set head & tail indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:D0,1:e,2:A2,3:b,4:C4",
+    )
+
+    // 7. Splice variants: unshift, shift, pop, middle splice delete+insert.
+    items.unshift("HEAD")
+    r.check_eq_str(
+      "unshift indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:HEAD,1:D0,2:e,3:A2,4:b,5:C4",
+    )
+    ignore(items.shift())
+    ignore(items.pop())
+    r.check_eq_str(
+      "shift+pop indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:D0,1:e,2:A2,3:b",
+    )
+    ignore(items.splice(1, 2, inserted=["M1", "M2", "M3"]))
+    r.check_eq_str(
+      "splice(1,2,[M1,M2,M3]) indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:D0,1:M1,2:M2,3:M3,4:b",
+    )
+    r.check(
+      "splice preserved surviving tail node_b identity",
+      ul_node.child_nodes()[4].same_node(node_b),
+    )
+
+    // 8. Batched multi-patch: push + set + swap + splice in one rt.batch!
+    rt.batch(fn() {
+      items.push("TAIL")
+      items.set(0, "D00")
+      items.swap(0, 5)
+      ignore(items.splice(2, 1, inserted=["Z"]))
+    })
+    r.check_eq_str(
+      "batched multi-patch indexed texts",
+      collect_list_texts(ul_node).join(","),
+      "0:TAIL,1:M1,2:Z,3:M3,4:b,5:D00",
+    )
+
+    // 9. ReplaceAll: shrink, empty, grow.
+    items.replace_data(["p", "q"])
+    r.check_eq_str(
+      "replace_data shrink",
+      collect_list_texts(ul_node).join(","),
+      "0:p,1:q",
+    )
+    r.check_eq_int(
+      "replace_data compact_hosts_active == 2",
+      @core.get_retained_diagnostics(rt).compact_hosts_active,
+      2,
+    )
+    items.replace_data([])
+    r.check_eq_int(
+      "replace_data empty ul child_count == 1",
+      ul_node.child_count(),
+      1,
+    )
+    r.check_eq_int(
+      "replace_data empty compact_hosts_active == 0",
+      @core.get_retained_diagnostics(rt).compact_hosts_active,
+      0,
+    )
+    items.replace_data(["r1", "r2", "r3"])
+    r.check_eq_str(
+      "replace_data grow from empty",
+      collect_list_texts(ul_node).join(","),
+      "0:r1,1:r2,2:r3",
+    )
+
+    // 10. Clear.
+    items.clear()
+    r.check_eq_int("clear ul child_count == 1", ul_node.child_count(), 1)
+    r.check_eq_int(
+      "clear compact_hosts_active == 0",
+      @core.get_retained_diagnostics(rt).compact_hosts_active,
+      0,
+    )
+    r.check_eq_int(
+      "no dev diagnostic errors during valid patches",
+      dev_errors.length(),
+      0,
+    )
+  })
+  root.destroy()
+  scope.dispose()
+  assert_clean_after_destroy(r, "rx_list_all_patches_and_lis", rt, box, root)
+  cleanup_container(box)
+
+  // Also test RxList with leading & trailing siblings (exercises Range::deleteContents, NOT replaceChildren).
+  @core.enable_retained_diagnostics(reset=true)
+  let rt2 = @delta.Runtime::new()
+  let sc2 = rt2.create_scope()
+  let box2 = make_container(app)
+  let root2 = @core.create_root(rt2, box2)
+  sc2.with_scope(() => {
+    let items2 = @delta.rx_list(rt2, ["1", "2", "3"])
+    let wrap_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    root2.render(
+      @core.div()
+      ..ref_el(wrap_ref)
+      ..child_el(@core.span()..text("BEFORE"))
+      ..rx_list(items2, fn(s) { @core.span()..text(s).to_view() })
+      ..child_el(@core.span()..text("AFTER"))
+      .to_view(),
+    )
+    let wrap = wrap_ref.get().unwrap().as_node()
+    r.check_eq_str(
+      "siblings list initial",
+      collect_list_texts(wrap).join("|"),
+      "BEFORE|1|2|3|AFTER",
+    )
+    items2.clear()
+    r.check_eq_str(
+      "siblings preserved after clear",
+      collect_list_texts(wrap).join("|"),
+      "BEFORE|AFTER",
+    )
+    items2.replace_data(["x", "y"])
+    r.check_eq_str(
+      "siblings preserved after replace_data",
+      collect_list_texts(wrap).join("|"),
+      "BEFORE|x|y|AFTER",
+    )
+    ignore(items2.splice(0, 2))
+    r.check_eq_str(
+      "siblings preserved after full splice delete",
+      collect_list_texts(wrap).join("|"),
+      "BEFORE|AFTER",
+    )
+  })
+  root2.destroy()
+  sc2.dispose()
+  assert_clean_after_destroy(r, "rx_list_with_siblings", rt2, box2, root2)
+  cleanup_container(box2)
+  @core.set_dev_diagnostics_enabled(false)
+}
+
+///|
+fn test_rx_list_row_scope_context_mixed_and_reusable(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+
+  scope.with_scope(() => {
+    // A. Row-level OwnerScope cleanup + ancestor Context propagation & isolation.
+    let theme : @core.Context[String] = @core.create_context("light")
+    let items = @delta.rx_list(rt, ["r0", "r1", "r2"])
+    let disposed_log : Array[String] = []
+    let autorun_log : Array[String] = []
+    let pulse = @delta.atom(rt, 0)
+    let ul_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+
+    root.render(
+      theme.provide(
+        "dark",
+        @core.ul()
+        ..ref_el(ul_ref)
+        ..rx_list(items, fn(key) {
+          let t = theme.get()
+          let local_atom = @delta.atom(rt, key)
+          let derived = @delta.computed(rt, fn() { t + ":" + local_atom.get() })
+          ignore(
+            @delta.autorun(rt, fn() {
+              autorun_log.push(key + "#" + pulse.get().to_string())
+            }),
+          )
+          rt.on_cleanup(fn() { disposed_log.push(key) })
+          @core.li()..rx_text_computed(derived).to_view()
+        })
+        .to_view(),
+      ),
+    )
+
+    let ul_node = ul_ref.get().unwrap().as_node()
+    r.check_eq_str(
+      "row_scope+ctx initial texts",
+      collect_list_texts(ul_node).join(","),
+      "dark:r0,dark:r1,dark:r2",
+    )
+    r.check_eq_int("row_scope initial cleanups == 0", disposed_log.length(), 0)
+
+    // Mutate inside a conflicting caller Context::with_value -> list must replay "dark", not "conflict".
+    let caller_after = Ref("")
+    theme.with_value("conflict", () => {
+      items.push("r3")
+      items.set(1, "r1_new")
+      caller_after.val = theme.get()
+    })
+    r.check_eq_str(
+      "row_scope+ctx conflicting caller restored",
+      caller_after.val,
+      "conflict",
+    )
+    r.check_eq_int("row_scope+ctx stack depth 0 after", theme.stack_depth(), 0)
+    r.check_eq_str(
+      "row_scope+ctx texts after push+set",
+      collect_list_texts(ul_node).join(","),
+      "dark:r0,dark:r1_new,dark:r2,dark:r3",
+    )
+    r.check_eq_str(
+      "row_scope set(1) disposed old r1",
+      disposed_log.join(","),
+      "r1",
+    )
+
+    // Verify disposed row's autorun no longer fires when pulse changes.
+    autorun_log.clear()
+    pulse.set(1)
+    r.check_eq_str(
+      "row_scope autorun only live rows",
+      autorun_log.join(","),
+      "r0#1,r2#1,r3#1,r1_new#1",
+    )
+
+    // Splice remove r0 & r2 -> their scopes dispose immediately.
+    ignore(items.splice(0, 1))
+    ignore(items.splice(1, 1))
+    r.check_eq_str(
+      "row_scope splice disposed r0 and r2",
+      disposed_log.join(","),
+      "r1,r0,r2",
+    )
+    items.clear()
+    r.check_eq_str(
+      "row_scope clear disposed remaining r1_new and r3",
+      disposed_log.join(","),
+      "r1,r0,r2,r1_new,r3",
+    )
+    autorun_log.clear()
+    pulse.set(2)
+    r.check_eq_int(
+      "row_scope zero autoruns after clear",
+      autorun_log.length(),
+      0,
+    )
+  })
+  root.destroy()
+  scope.dispose()
+  assert_clean_after_destroy(r, "rx_list_row_scope_and_context", rt, box, root)
+  cleanup_container(box)
+
+  // B. Mixed non-compact + compact rows + Run-Once Component + ReusableHost rescue across Splice/Reorder/Clear!
+  @core.enable_retained_diagnostics(reset=true)
+  let rt2 = @delta.Runtime::new()
+  let sc2 = rt2.create_scope()
+  let box2 = make_container(app)
+  let root2 = @core.create_root(rt2, box2)
+  sc2.with_scope(() => {
+    let comp_exec = Ref(0)
+    let reuse_exec = Ref(0)
+    let reuse_input_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let parked_elsewhere = @delta.atom(rt2, false)
+    let reuse_handle = @core.create_reusable(
+      @core.component(name="RowReuseComp", fn(_ctx) {
+        reuse_exec.val = reuse_exec.val + 1
+        @core.div()
+        ..id("list-reused-box")
+        ..child_el(
+          @core.input()
+          ..id("list-reused-input")
+          ..ref_el(reuse_input_ref)
+          ..value("seed"),
+        )
+        .to_view()
+      }),
+    )
+
+    let atom_txt = @delta.atom(rt2, "AT")
+    let kinds = @delta.rx_list(rt2, [
+      "el", "frag", "empty", "text", "atom", "comp", "reused_in_el", "reused_direct",
+    ])
+    let container_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+
+    root2.render(
+      @core.div()
+      ..child_el(
+        @core.div()
+        ..id("mixed-list-host")
+        ..ref_el(container_ref)
+        ..rx_list(kinds, fn(k) {
+          if k == "el" {
+            @core.span()..text("[EL]").to_view()
+          } else if k == "frag" {
+            @core.fragment([
+              @core.view(@core.span()..text("[F1")),
+              @core.view(@core.span()..text("F2]")),
+            ])
+          } else if k == "empty" {
+            @core.empty()
+          } else if k == "text" {
+            @core.text("[TX]")
+          } else if k == "atom" {
+            @core.atom_text(atom_txt)
+          } else if k == "comp" {
+            @core.component(name="MixedRowComp", fn(_c) {
+              comp_exec.val = comp_exec.val + 1
+              @core.span()..text("[CP]").to_view()
+            })
+          } else if k == "reused_in_el" {
+            @core.div()
+            ..class("wrap-reuse")
+            ..child(reuse_handle.view())
+            .to_view()
+          } else {
+            @core.text("[TAIL]")
+          }
+        }),
+      )
+      ..dynamic(fn() {
+        if parked_elsewhere.get() {
+          @core.section()
+          ..id("parking-lot")
+          ..child(reuse_handle.view())
+          .to_view()
+        } else {
+          @core.empty()
+        }
+      })
+      .to_view(),
+    )
+
+    let mixed_el = container_ref.get().unwrap()
+    let mixed_node = mixed_el.as_node()
+    r.check_eq_str(
+      "mixed initial text_content",
+      mixed_node.text_content(),
+      "[EL][F1F2][TX]AT[CP][TAIL]",
+    )
+    r.check_eq_int("mixed component exec == 1", comp_exec.val, 1)
+    r.check_eq_int("mixed reusable exec == 1", reuse_exec.val, 1)
+    r.check(
+      "RxListHost propagates force_handle_element through CompactElementHost",
+      root2.force_handle_element(),
+    )
+    // Compact rows are "el" and "reused_in_el" = 2 CompactElementHosts.
+    r.check_eq_int(
+      "mixed compact_hosts_active == 2",
+      @core.get_retained_diagnostics(rt2).compact_hosts_active,
+      2,
+    )
+
+    let orig_reuse_input = reuse_input_ref.get().unwrap()
+    orig_reuse_input.set_input_value(Some("typed-in-list"))
+
+    // Reorder mixed multi-node + compact rows (swap frag and comp, reposition reused_in_el).
+    kinds.swap(1, 5)
+    r.check_eq_str(
+      "mixed after swap(1,5)",
+      mixed_node.text_content(),
+      "[EL][CP][TX]AT[F1F2][TAIL]",
+    )
+    r.check_eq_int(
+      "mixed comp still Run-Once == 1 after swap",
+      comp_exec.val,
+      1,
+    )
+    kinds.reposition(6, 0)
+    r.check_eq_str(
+      "mixed after reposition(6,0)",
+      mixed_node.text_content(),
+      "[EL][CP][TX]AT[F1F2][TAIL]",
+    )
+    let after_move_input = box2.query_selector("#list-reused-input").unwrap()
+    r.check(
+      "reusable input same_element after list reorder",
+      orig_reuse_input.same_element(after_move_input),
+    )
+    r.check_eq_str(
+      "reusable input value preserved after list reorder",
+      after_move_input.get_input_value(),
+      "typed-in-list",
+    )
+
+    // Clear the ENTIRE list: force_handle_element must rescue reuse_handle instead of deleting it!
+    kinds.clear()
+    r.check_eq_int(
+      "mixed compact_hosts_active == 0 after clear",
+      @core.get_retained_diagnostics(rt2).compact_hosts_active,
+      0,
+    )
+    r.check(
+      "reusable handle still alive after list clear",
+      reuse_handle.is_mounted(),
+    )
+    // Remount reuse_handle outside the list -> same DOM element & typed value!
+    parked_elsewhere.set(true)
+    let parked_input = box2
+      .query_selector("#parking-lot #list-reused-input")
+      .unwrap()
+    r.check(
+      "reusable input same_element after list clear & remount",
+      orig_reuse_input.same_element(parked_input),
+    )
+    r.check_eq_str(
+      "reusable input value preserved after list clear & remount",
+      parked_input.get_input_value(),
+      "typed-in-list",
+    )
+    r.check_eq_int("reusable exec still == 1", reuse_exec.val, 1)
+  })
+  root2.destroy()
+  sc2.dispose()
+  assert_clean_after_destroy(r, "rx_list_mixed_and_reusable", rt2, box2, root2)
+  cleanup_container(box2)
+  @core.set_dev_diagnostics_enabled(false)
+}
+
+///|
+fn test_rx_list_dev_diagnostics_invariant_check(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let box = make_container(app)
+  let root = @core.create_root(rt, box)
+
+  scope.with_scope(() => {
+    let items = @delta.rx_list(rt, ["x0", "x1", "x2"])
+    let ul_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let errors : Array[String] = []
+    ignore(root.on_error(fn(msg) { errors.push(msg) }))
+
+    root.render(
+      @core.ul()
+      ..ref_el(ul_ref)
+      ..rx_list(items, fn(s) { @core.li()..text(s).to_view() })
+      .to_view(),
+    )
+
+    let ul_node = ul_ref.get().unwrap().as_node()
+    // Valid patch while dev diagnostics enabled -> 0 errors.
+    items.push("x3")
+    r.check_eq_int("dev diag valid push -> 0 errors", errors.length(), 0)
+
+    // Externally tamper DOM order: move row 2 before row 0 behind RxListHost's back.
+    let kids = ul_node.child_nodes()
+    ul_node.insert_before(kids[2], Some(kids[0]))
+    // Next patch triggers dev invariant check and reports order violation!
+    items.push("x4")
+    r.check("dev diag detected tampered DOM order", errors.length() >= 1)
+    r.check(
+      "dev diag error mentions RxListHost invariant",
+      errors[0].contains("RxListHost invariant broken"),
+    )
+
+    // Restore valid DOM order (move x2 back before x3) and disable dev diagnostics -> patches succeed cleanly.
+    ul_node.insert_before(kids[2], Some(kids[3]))
+    @core.set_dev_diagnostics_enabled(false)
+    errors.clear()
+    items.clear()
+    items.push_all(["ok0", "ok1"])
+    r.check_eq_int("dev diag off -> 0 errors", errors.length(), 0)
+    r.check_eq_str(
+      "dev diag off list recovered",
+      collect_list_texts(ul_node).join(","),
+      "ok0,ok1",
+    )
+  })
+  root.destroy()
+  scope.dispose()
+  assert_clean_after_destroy(r, "rx_list_dev_diagnostics", rt, box, root)
+  cleanup_container(box)
+
+  // Also test direct root-level rx_list (zero row comments), direct ReusableHandle row across
+  // Reorder + SetAt(same handle) + Clear, and use_layout_effect mutating list during initial attach.
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt_adv = @delta.Runtime::new()
+  let sc_adv = rt_adv.create_scope()
+  let box_adv = make_container(app)
+  let root_adv = @core.create_root(rt_adv, box_adv)
+  sc_adv.with_scope(() => {
+    let direct_items = @delta.rx_list(rt_adv, ["d0", "d1"])
+    root_adv.render(
+      @core.rx_list(direct_items, fn(s) { @core.div()..text(s).to_view() }),
+    )
+    let box_node = box_adv.as_node()
+    r.check_eq_int(
+      "direct root rx_list total comments == 1 (<!--root--> only)",
+      count_all_comments(box_node),
+      1,
+    )
+    r.check_eq_int(
+      "direct root rx_list zero <!--rx list item-->",
+      count_comments_with_data(box_node, "rx list item"),
+      0,
+    )
+    r.check_eq_int(
+      "direct root rx_list compact_hosts_active == 2",
+      @core.get_retained_diagnostics(rt_adv).compact_hosts_active,
+      2,
+    )
+    direct_items.clear()
+    r.check_eq_int(
+      "direct root rx_list child_count == 1 after clear",
+      box_node.child_count(),
+      1,
+    )
+  })
+  root_adv.destroy()
+  sc_adv.dispose()
+  assert_clean_after_destroy(
+    r, "rx_list_direct_root", rt_adv, box_adv, root_adv,
+  )
+  cleanup_container(box_adv)
+
+  // Direct ReusableHandle row in rx_list_views: Reorder + SetAt(same handle) + Clear.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt_ru = @delta.Runtime::new()
+  let sc_ru = rt_ru.create_scope()
+  let box_ru = make_container(app)
+  let root_ru = @core.create_root(rt_ru, box_ru)
+  sc_ru.with_scope(() => {
+    let ru_in_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    let ru = @core.create_reusable(
+      @core.div()
+      ..id("direct-ru-row")
+      ..child_el(
+        @core.input()..id("direct-ru-input")..ref_el(ru_in_ref)..value("v0"),
+      )
+      .to_view(),
+    )
+    let views = @delta.rx_list(rt_ru, [
+      @core.view(@core.span()..text("L0")),
+      ru.view(),
+      @core.view(@core.span()..text("L2")),
+    ])
+    let host_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    root_ru.render(
+      @core.div()..ref_el(host_ref)..rx_list_views(views).to_view(),
+    )
+    let orig_in = ru_in_ref.get().unwrap()
+    orig_in.set_input_value(Some("direct-keep"))
+    r.check(
+      "direct ReusableHandle row propagates force_handle_element",
+      root_ru.force_handle_element(),
+    )
+    views.swap(0, 1)
+    let after_swap = box_ru.query_selector("#direct-ru-input").unwrap()
+    r.check(
+      "direct ReusableHandle row same_element after swap",
+      orig_in.same_element(after_swap),
+    )
+    r.check_eq_str(
+      "direct ReusableHandle row value after swap",
+      after_swap.get_input_value(),
+      "direct-keep",
+    )
+    // SetAt replacing row 0 with the SAME ReusableHandle must rescue & remount cleanly!
+    views.set(0, ru.view())
+    let after_set = box_ru.query_selector("#direct-ru-input").unwrap()
+    r.check(
+      "direct ReusableHandle row same_element after SetAt same handle",
+      orig_in.same_element(after_set),
+    )
+    r.check_eq_str(
+      "direct ReusableHandle row value after SetAt same handle",
+      after_set.get_input_value(),
+      "direct-keep",
+    )
+    // Splice replacing row 0 with same handle works too.
+    ignore(views.splice(0, 1, inserted=[ru.view()]))
+    let after_splice = box_ru.query_selector("#direct-ru-input").unwrap()
+    r.check(
+      "direct ReusableHandle row same_element after Splice same handle",
+      orig_in.same_element(after_splice),
+    )
+    views.clear()
+    r.check(
+      "direct ReusableHandle still mounted/alive after clear",
+      ru.is_mounted(),
+    )
+  })
+  root_ru.destroy()
+  sc_ru.dispose()
+  assert_clean_after_destroy(
+    r, "rx_list_direct_reusable_row", rt_ru, box_ru, root_ru,
+  )
+  cleanup_container(box_ru)
+
+  // Initial row use_layout_effect mutating list during mount attach_queue flush.
+  @core.enable_retained_diagnostics(reset=true)
+  let rt_le = @delta.Runtime::new()
+  let sc_le = rt_le.create_scope()
+  let box_le = make_container(app)
+  let root_le = @core.create_root(rt_le, box_le)
+  sc_le.with_scope(() => {
+    let le_items = @delta.rx_list(rt_le, ["seed"])
+    let pushed_once = Ref(false)
+    let le_ul_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
+    root_le.render(
+      @core.ul()
+      ..ref_el(le_ul_ref)
+      ..rx_list(le_items, fn(item) {
+        @core.component(name="LayoutPushRow", fn(ctx) {
+          ctx.use_layout_effect(fn() {
+            if !pushed_once.val {
+              pushed_once.val = true
+              le_items.push("from-layout")
+            }
+            None
+          })
+          @core.li()..text(item).to_view()
+        })
+      })
+      .to_view(),
+    )
+    r.check_eq_str(
+      "initial use_layout_effect list.push observed by RxListHost",
+      collect_list_texts(le_ul_ref.get().unwrap().as_node()).join(","),
+      "seed,from-layout",
+    )
+  })
+  root_le.destroy()
+  sc_le.dispose()
+  assert_clean_after_destroy(
+    r, "rx_list_layout_effect_push", rt_le, box_le, root_le,
+  )
+  cleanup_container(box_le)
+  @core.set_dev_diagnostics_enabled(false)
+}
+
+///|
 fn main {
   let r = Runner::new()
   let app = @dom.get_element_by_id("app").unwrap()
@@ -4321,6 +5355,10 @@ fn main {
   test_reusable_host_cross_parent_and_lifecycle(r, app)
   test_lazy_component_lifecycle_and_races(r, app)
   test_m02_2_adversarial_edge_cases(r, app)
+  test_compact_element_host_zero_comments_and_lifecycle(r, app)
+  test_rx_list_all_patch_variants_and_lis_identity(r, app)
+  test_rx_list_row_scope_context_mixed_and_reusable(r, app)
+  test_rx_list_dev_diagnostics_invariant_check(r, app)
   @core.disable_retained_diagnostics()
   r.finish("core_browser_test")
 }

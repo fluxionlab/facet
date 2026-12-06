@@ -1242,6 +1242,12 @@ fn materialize_children_into(
             collector,
           )
         })
+      ViewNode::RxList(list_bp) => {
+        let ph = @dom.create_comment("rx list").as_node()
+        parent.append_child(ph)
+        let h = mount_rx_list_host(ctx, list_bp, ph)
+        collector.add_child_host(h)
+      }
     }
   }
 }
@@ -2028,5 +2034,7 @@ fn mount_view(
         }
         mount_view(child_ctx, cp_bp.child, placeholder)
       })
+    ViewNode::RxList(list_bp) =>
+      mount_rx_list_host(ctx, list_bp, placeholder) as &Host
   }
 }

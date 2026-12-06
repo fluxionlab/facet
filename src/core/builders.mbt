@@ -841,6 +841,35 @@ pub fn ElementBuilder::rx_child(
   self.bp.children.push(ViewNode::Dynamic(render))
 }
 
+///|
+/// Appends a reactive `ViewNode::RxList` child directly driven by `list`'s `ListPatch` stream.
+pub fn[T] ElementBuilder::rx_list(
+  self : ElementBuilder,
+  list : @delta.RxList[T],
+  render : (T) -> ViewNode,
+) -> Unit {
+  self.bp.children.push(rx_list(list, render))
+}
+
+///|
+/// Appends an indexed reactive `ViewNode::RxList` child passing each row an `@delta.Atom[Int32]` index.
+pub fn[T] ElementBuilder::rx_list_indexed(
+  self : ElementBuilder,
+  list : @delta.RxList[T],
+  render : (T, @delta.Atom[Int32]) -> ViewNode,
+) -> Unit {
+  self.bp.children.push(rx_list_indexed(list, render))
+}
+
+///|
+/// Appends a reactive `ViewNode::RxList` child directly from an `@delta.RxList[ViewNode]`.
+pub fn ElementBuilder::rx_list_views(
+  self : ElementBuilder,
+  list : @delta.RxList[ViewNode],
+) -> Unit {
+  self.bp.children.push(rx_list_views(list))
+}
+
 // ---------------------------------------------------------------------------
 // Global Static HTML Builders
 // ---------------------------------------------------------------------------

@@ -33,6 +33,12 @@ fn collect_blueprint_tags(node : @core.ViewNode, out : Array[String]) -> Unit {
       defer (cp.pop)()
       collect_blueprint_tags(cp.child, out)
     }
+    @core.ViewNode::RxList(bp) => {
+      out.push("#rx_list:" + bp.peek_length().to_string())
+      for row in bp.peek_views() {
+        collect_blueprint_tags(row, out)
+      }
+    }
   }
 }
 
@@ -493,5 +499,87 @@ test "lazy_component and lazy_component_with defer loader until mount without DO
   assert_eq(pfb_tags, ["#empty"])
   assert_eq(prop_calls.val, 0)
   assert_eq(lazy_p.is_started(), false)
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "rx_list, rx_list_indexed, and rx_list_views are host-decoupled with zero intermediate RxList" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  scope.with_scope(() => {
+    let items = @delta.rx_list(rt, ["alpha", "beta"])
+    let before = rt.diagnostics()
+
+    // Constructing blueprints allocates ZERO intermediate RxLists, atoms, effects, or subscriptions.
+    let v_plain = @core.rx_list(items, fn(item) {
+      @core.li()..text(item).to_view()
+    })
+    let v_indexed = @core.rx_list_indexed(items, fn(item, idx) {
+      @core.li()..rx_text_int(idx)..text(":" + item).to_view()
+    })
+    let ul_node = @core.ul()
+      ..rx_list(items, fn(item) { @core.li()..text(item).to_view() })
+      .to_view()
+
+    let after_build = rt.diagnostics()
+    assert_eq(after_build.total_active_signals(), before.total_active_signals())
+    assert_eq(after_build.active_custom_signals, before.active_custom_signals)
+    assert_eq(after_build.active_atoms, before.active_atoms)
+    assert_eq(after_build.active_effects, before.active_effects)
+    assert_eq(after_build.active_scopes, before.active_scopes)
+
+    // Traverse all blueprints in Node / native / wasm-gc without DOM.
+    let tags_plain : Array[String] = []
+    collect_blueprint_tags(v_plain, tags_plain)
+    assert_eq(tags_plain, [
+      "#rx_list:2", "li", "#text:alpha", "li", "#text:beta",
+    ])
+
+    let tags_indexed : Array[String] = []
+    collect_blueprint_tags(v_indexed, tags_indexed)
+    assert_eq(tags_indexed, [
+      "#rx_list:2", "li", "#atom:0", "#text::alpha", "li", "#atom:1", "#text::beta",
+    ])
+
+    let tags_ul : Array[String] = []
+    collect_blueprint_tags(ul_node, tags_ul)
+    assert_eq(tags_ul, [
+      "ul", "#rx_list:2", "li", "#text:alpha", "li", "#text:beta",
+    ])
+
+    // Mutate source list and confirm blueprint peek reflects latest items with zero extra allocations.
+    items.push("gamma")
+    let tags_after : Array[String] = []
+    collect_blueprint_tags(v_indexed, tags_after)
+    assert_eq(tags_after, [
+      "#rx_list:3", "li", "#atom:0", "#text::alpha", "li", "#atom:1", "#text::beta",
+      "li", "#atom:2", "#text::gamma",
+    ])
+    let after_traverse = rt.diagnostics()
+    assert_eq(
+      after_traverse.total_active_signals(),
+      before.total_active_signals(),
+    )
+    assert_eq(
+      after_traverse.active_custom_signals,
+      before.active_custom_signals,
+    )
+    assert_eq(after_traverse.active_atoms, before.active_atoms)
+    assert_eq(after_traverse.active_effects, before.active_effects)
+
+    // rx_list_views blueprint traversal with heterogeneous ViewNodes.
+    let view_items = @delta.rx_list(rt, [
+      @core.view(@core.span()..text("v0")),
+      @core.empty(),
+      @core.text("v2"),
+    ])
+    let v_views = @core.rx_list_views(view_items)
+    let tags_views : Array[String] = []
+    collect_blueprint_tags(v_views, tags_views)
+    assert_eq(tags_views, [
+      "#rx_list:3", "span", "#text:v0", "#empty", "#text:v2",
+    ])
+  })
+  scope.dispose()
   assert_true(rt.diagnostics().is_clean())
 }

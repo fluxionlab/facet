@@ -2,6 +2,7 @@
 package "fluxionlab/facet/core"
 
 import {
+  "fluxionlab/delta/list",
   "fluxionlab/facet/dom",
   "moonbitlang/core/debug",
 }
@@ -141,6 +142,12 @@ pub fn reset_retained_diagnostics() -> Unit
 
 pub fn reusable(ReusableHandle) -> ViewNode
 
+pub fn[T] rx_list(@list.RxList[T], (T) -> ViewNode) -> ViewNode
+
+pub fn[T] rx_list_indexed(@list.RxList[T], (T, @fluxionlab/delta/core.Atom[Int32]) -> ViewNode) -> ViewNode
+
+pub fn rx_list_views(@list.RxList[ViewNode]) -> ViewNode
+
 pub fn section() -> ElementBuilder
 
 pub fn select() -> ElementBuilder
@@ -231,6 +238,11 @@ pub(all) enum ClassBinding {
   RxClassToggleComputed(String, @fluxionlab/delta/core.Computed[Bool])
   RxClassToggleFn(String, () -> Bool)
 }
+
+pub struct CompactElementHost {
+  // private fields
+}
+pub impl Host for CompactElementHost
 
 pub(all) struct ComponentBlueprint {
   name : String
@@ -339,6 +351,9 @@ pub fn ElementBuilder::rx_class_toggle(Self, String, @fluxionlab/delta/core.Atom
 pub fn ElementBuilder::rx_class_toggle_computed(Self, String, @fluxionlab/delta/core.Computed[Bool]) -> Unit
 pub fn ElementBuilder::rx_class_toggle_fn(Self, String, () -> Bool) -> Unit
 pub fn ElementBuilder::rx_disabled(Self, @fluxionlab/delta/core.Atom[Bool]) -> Unit
+pub fn[T] ElementBuilder::rx_list(Self, @list.RxList[T], (T) -> ViewNode) -> Unit
+pub fn[T] ElementBuilder::rx_list_indexed(Self, @list.RxList[T], (T, @fluxionlab/delta/core.Atom[Int32]) -> ViewNode) -> Unit
+pub fn ElementBuilder::rx_list_views(Self, @list.RxList[ViewNode]) -> Unit
 pub fn ElementBuilder::rx_ref_el(Self, RxRef[@dom.DomElement]) -> Unit
 pub fn ElementBuilder::rx_select_values(Self, @fluxionlab/delta/core.Atom[Array[String]]) -> Unit
 pub fn ElementBuilder::rx_select_values_fn(Self, () -> Array[String]) -> Unit
@@ -519,6 +534,18 @@ pub fn Root::render(Self, ViewNode) -> Unit
 pub fn Root::render_el(Self, ElementBuilder) -> Unit
 pub fn Root::runtime(Self) -> @fluxionlab/delta/core.Runtime
 
+pub struct RxListBlueprint {
+  // private fields
+}
+pub fn RxListBlueprint::peek_length(Self) -> Int32
+pub fn RxListBlueprint::peek_views(Self) -> Array[ViewNode]
+
+pub struct RxListHost {
+  // private fields
+}
+pub fn RxListHost::row_count(Self) -> Int32
+pub impl Host for RxListHost
+
 pub struct RxRef[T] {
   atom : @fluxionlab/delta/core.Atom[T?]
 }
@@ -562,6 +589,7 @@ pub(all) enum ViewNode {
   Component(ComponentBlueprint)
   Reusable(ReusableHandle)
   ContextProvider(ContextProviderBlueprint)
+  RxList(RxListBlueprint)
 }
 
 // Type aliases
