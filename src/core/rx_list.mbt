@@ -29,7 +29,19 @@ fn mount_compact_element_host(
 ) -> CompactElementHost {
   let diag_epoch = track_host_created(HostKind::CompactElementHost)
   let collector = StaticResourceCollector::new()
-  let el = materialize_element(ctx, bp, collector)
+  let mut el_opt : @dom.DomElement? = None
+  let mat_err = @dom.run_catching_abort(fn() {
+    el_opt = Some(materialize_element(ctx, bp, collector))
+  })
+  match mat_err {
+    Some(msg) => {
+      collector.cleanup_on_abort()
+      track_host_destroyed(HostKind::CompactElementHost, diag_epoch)
+      abort(msg)
+    }
+    None => ()
+  }
+  let el = el_opt.unwrap()
   let element = el.as_node()
   frag_node.append_child(element)
   let attach_cancels = schedule_element_refs(ctx, collector.refs)
@@ -114,6 +126,7 @@ pub impl Host for CompactElementHost with fn destroy(self, parent_handle) {
   }
   self.destroyed = true
   track_host_destroyed(HostKind::CompactElementHost, self.diag_epoch)
+  let mut unhandled_error : String? = None
   match self.attach_cancels {
     Some(cancels) =>
       for c in cancels {
@@ -124,7 +137,13 @@ pub impl Host for CompactElementHost with fn destroy(self, parent_handle) {
   match self.bindings {
     Some(bindings) =>
       for b in bindings {
-        b.dispose()
+        match @dom.run_catching_abort(fn() { b.dispose() }) {
+          Some(msg) =>
+            if unhandled_error is None {
+              unhandled_error = Some(msg)
+            }
+          None => ()
+        }
       }
     None => ()
   }
@@ -139,7 +158,14 @@ pub impl Host for CompactElementHost with fn destroy(self, parent_handle) {
   match self.child_hosts {
     Some(hosts) =>
       for h in hosts {
-        h.destroy(!h.force_handle_element())
+        match
+          @dom.run_catching_abort(fn() { h.destroy(!h.force_handle_element()) }) {
+          Some(msg) =>
+            if unhandled_error is None {
+              unhandled_error = Some(msg)
+            }
+          None => ()
+        }
       }
     None => ()
   }
@@ -155,6 +181,10 @@ pub impl Host for CompactElementHost with fn destroy(self, parent_handle) {
   }
   if !parent_handle {
     self.element.remove()
+  }
+  match unhandled_error {
+    Some(msg) => abort(msg)
+    None => ()
   }
 }
 
@@ -707,11 +737,13 @@ fn[T] mount_rx_list_rows_guarded(
           ignore(@dom.run_catching_abort(fn() { r.destroy(false) }))
         }
         let full_msg = "RxListHost row render error: " + msg
-        let unhandled : String? = if host.root.dispatch_error(full_msg) {
-          None
-        } else {
-          Some(full_msg)
+        let handled = host.root.dispatch_error(full_msg)
+        // DEF-02: if `on_error` synchronously destroyed the Root/RxListHost,
+        // never allocate fallback EmptyHosts that would leak after teardown.
+        if host.is_dead() {
+          return RowBatchResult::Dead
         }
+        let unhandled : String? = if handled { None } else { Some(full_msg) }
         let (fb_frag, fb_rows) = build_fallback_empty_rows(len)
         return RowBatchResult::FailedFallback(fb_frag, fb_rows, unhandled)
       }
@@ -790,32 +822,48 @@ fn RxListHost::destroy_rows_and_dom(
             } else {
               p1.replace_children_with_node(self.placeholder)
             }
-          } else {
-            safe_delete_range(first_node, last_node)
-          }
-          let mut unhandled_row_err : String? = None
-          for row in deleted_rows {
-            // If DOM was externally tampered while dev_diagnostics was off, a row's
-            // nodes may have been moved outside [first_node..last_node]; remove them
-            // individually so teardown never leaves orphan DOM nodes.
-            let still_in_dom = row.host.first_node().parent_node() is Some(_) ||
-              row.host.last_node().parent_node() is Some(_)
-            match @dom.run_catching_abort(fn() { row.destroy(!still_in_dom) }) {
-              Some(msg) =>
-                if unhandled_row_err is None {
-                  unhandled_row_err = Some(msg)
-                }
+            let mut unhandled_row_err : String? = None
+            for row in deleted_rows {
+              match @dom.run_catching_abort(fn() { row.destroy(true) }) {
+                Some(msg) =>
+                  if unhandled_row_err is None {
+                    unhandled_row_err = Some(msg)
+                  }
+                None => ()
+              }
+            }
+            match unhandled_row_err {
+              Some(msg) => abort(msg)
               None => ()
             }
+            return
+          } else if is_range_reachable(first_node, last_node) {
+            // Only take bulk delete_node_range when [first_node..last_node] is
+            // actually ordered; otherwise fall through to individual row.destroy(false)
+            // so inverted multi-node Fragment rows remove all interior children (DEF-01).
+            @dom.delete_node_range(first_node, last_node)
+            let mut unhandled_row_err : String? = None
+            for row in deleted_rows {
+              let still_in_dom = row.host.first_node().parent_node() is Some(_) ||
+                row.host.last_node().parent_node() is Some(_)
+              match
+                @dom.run_catching_abort(fn() { row.destroy(!still_in_dom) }) {
+                Some(msg) =>
+                  if unhandled_row_err is None {
+                    unhandled_row_err = Some(msg)
+                  }
+                None => ()
+              }
+            }
+            if include_placeholder && self.placeholder.parent_node() is Some(_) {
+              self.placeholder.remove()
+            }
+            match unhandled_row_err {
+              Some(msg) => abort(msg)
+              None => ()
+            }
+            return
           }
-          if include_placeholder && self.placeholder.parent_node() is Some(_) {
-            self.placeholder.remove()
-          }
-          match unhandled_row_err {
-            Some(msg) => abort(msg)
-            None => ()
-          }
-          return
         }
       }
       _ => ()
@@ -1353,7 +1401,13 @@ fn[T] mount_rx_list_typed(
     })
     host.subscription = Some(sub)
     if !host.is_dead() && len > 0 && placeholder.is_connected() {
-      ctx.gen.flush_attach_queue()
+      match @dom.run_catching_abort(fn() { ctx.gen.flush_attach_queue() }) {
+        Some(msg) => {
+          ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
+          abort(msg)
+        }
+        None => ()
+      }
     }
   }
   host
@@ -1367,7 +1421,19 @@ fn mount_compact_element_host_hydrate(
 ) -> CompactElementHost {
   let diag_epoch = track_host_created(HostKind::CompactElementHost)
   let collector = StaticResourceCollector::new()
-  let el = hydrate_element(ctx, adapter, bp, collector)
+  let mut el_opt : @dom.DomElement? = None
+  let hyd_err = @dom.run_catching_abort(fn() {
+    el_opt = Some(hydrate_element(ctx, adapter, bp, collector))
+  })
+  match hyd_err {
+    Some(msg) => {
+      collector.cleanup_on_abort()
+      track_host_destroyed(HostKind::CompactElementHost, diag_epoch)
+      abort(msg)
+    }
+    None => ()
+  }
+  let el = el_opt.unwrap()
   let element = el.as_node()
   let attach_cancels = schedule_element_refs(ctx, collector.refs)
   {
@@ -1422,10 +1488,16 @@ fn[T] mount_rx_list_row_hydrate(
   } else {
     Some(row_scope)
   }
-  let host : &Host = match view {
+  let mut host_opt : &Host? = None
+  let mut row_ph_opt : @dom.DomNode? = None
+  let mount_err : String? = match view {
     ViewNode::Element(el_bp) =>
       ctx.rt.without_owner(fn() {
-        mount_compact_element_host_hydrate(ctx, adapter, el_bp) as &Host
+        @dom.run_catching_abort(fn() {
+          host_opt = Some(
+            mount_compact_element_host_hydrate(ctx, adapter, el_bp) as &Host,
+          )
+        })
       })
     _ =>
       match adapter.enter_slot("rx list item") {
@@ -1440,25 +1512,50 @@ fn[T] mount_rx_list_row_hydrate(
           }
           let frag = @dom.create_document_fragment()
           let row_ph = @dom.create_comment("rx list item").as_node()
+          row_ph_opt = Some(row_ph)
           frag.as_node().append_child(row_ph)
-          let h = ctx.rt.without_owner(fn() {
-            mount_view(csr_ctx, view, row_ph)
+          let err = ctx.rt.without_owner(fn() {
+            @dom.run_catching_abort(fn() {
+              host_opt = Some(mount_view(csr_ctx, view, row_ph))
+            })
           })
-          if ctx.gen.alive {
+          if err is None && ctx.gen.alive {
             parent.insert_before(frag.as_node(), ref_node)
           }
-          h
+          err
         }
         SlotEnter::Hydrate(mark) => {
           defer adapter.exit_slot(mark)
-          let (h, _row_ph) = ctx.rt.without_owner(fn() {
-            mount_view_hydrate(ctx, adapter, view, "rx list item")
+          ctx.rt.without_owner(fn() {
+            @dom.run_catching_abort(fn() {
+              let (h, _row_ph) = mount_view_hydrate(
+                ctx, adapter, view, "rx list item",
+              )
+              host_opt = Some(h)
+            })
           })
-          h
         }
       }
   }
-  Ok({ host, scope: kept_scope, index_atom: idx_atom, })
+  match mount_err {
+    Some(msg) => {
+      match row_ph_opt {
+        Some(ph) => ph.remove()
+        None => ()
+      }
+      match kept_scope {
+        Some(sc) => ignore(@dom.run_catching_abort(fn() { sc.dispose() }))
+        None => ()
+      }
+      match idx_atom {
+        Some(a) => a.dispose()
+        None => ()
+      }
+      return Err(msg)
+    }
+    None => ()
+  }
+  Ok({ host: host_opt.unwrap(), scope: kept_scope, index_atom: idx_atom, })
 }
 
 ///|
@@ -1509,7 +1606,11 @@ fn[T] mount_rx_list_typed_hydrate(
         }
         Err(msg) => {
           let full_msg = "RxListHost row render error: " + msg
-          if !ctx.root.dispatch_error(full_msg) {
+          let handled = ctx.root.dispatch_error(full_msg)
+          if !ctx.gen.alive {
+            break
+          }
+          if !handled {
             for r in rows {
               ignore(@dom.run_catching_abort(fn() { r.destroy(false) }))
             }
@@ -1528,7 +1629,11 @@ fn[T] mount_rx_list_typed_hydrate(
         Ok(row) => rows.push(row)
         Err(msg) => {
           let full_msg = "RxListHost row render error: " + msg
-          if !ctx.root.dispatch_error(full_msg) {
+          let handled = ctx.root.dispatch_error(full_msg)
+          if !ctx.gen.alive {
+            break
+          }
+          if !handled {
             for r in rows {
               ignore(@dom.run_catching_abort(fn() { r.destroy(false) }))
             }

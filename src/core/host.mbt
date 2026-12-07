@@ -352,47 +352,82 @@ fn mount_static_array_host(
   let child_hosts : Array[&Host] = []
   let mut direct_nodes : Array[@dom.DomNode]? = None
   let mut first_child : FirstArrayChild? = None
-  for item in items {
-    if !ctx.gen.alive {
-      break
+  let mount_err = @dom.run_catching_abort(fn() {
+    for item in items {
+      if !ctx.gen.alive {
+        break
+      }
+      match item {
+        ViewNode::Text(s) => {
+          let tn = @dom.create_text_node(s).as_node()
+          frag.as_node().append_child(tn)
+          match direct_nodes {
+            Some(arr) => arr.push(tn)
+            None => direct_nodes = Some([tn])
+          }
+          if first_child is None {
+            first_child = Some(FirstArrayChild::DirectNode(tn))
+          }
+        }
+        ViewNode::BoolText(b) => {
+          let tn = @dom.create_text_node(@dom.normalize_bool_text(b)).as_node()
+          frag.as_node().append_child(tn)
+          match direct_nodes {
+            Some(arr) => arr.push(tn)
+            None => direct_nodes = Some([tn])
+          }
+          if first_child is None {
+            first_child = Some(FirstArrayChild::DirectNode(tn))
+          }
+        }
+        _ => {
+          let item_ph = @dom.create_comment("array item").as_node()
+          frag.as_node().append_child(item_ph)
+          let h = mount_view(ctx, item, item_ph)
+          child_hosts.push(h)
+          if first_child is None {
+            first_child = Some(FirstArrayChild::ChildHost(h))
+          }
+        }
+      }
     }
-    match item {
-      ViewNode::Text(s) => {
-        let tn = @dom.create_text_node(s).as_node()
-        frag.as_node().append_child(tn)
-        match direct_nodes {
-          Some(arr) => arr.push(tn)
-          None => direct_nodes = Some([tn])
-        }
-        if first_child is None {
-          first_child = Some(FirstArrayChild::DirectNode(tn))
-        }
+  })
+  match mount_err {
+    Some(msg) => {
+      for h in child_hosts {
+        ignore(@dom.run_catching_abort(fn() { h.destroy(false) }))
       }
-      ViewNode::BoolText(b) => {
-        let tn = @dom.create_text_node(@dom.normalize_bool_text(b)).as_node()
-        frag.as_node().append_child(tn)
-        match direct_nodes {
-          Some(arr) => arr.push(tn)
-          None => direct_nodes = Some([tn])
-        }
-        if first_child is None {
-          first_child = Some(FirstArrayChild::DirectNode(tn))
-        }
+      match direct_nodes {
+        Some(nodes) =>
+          for n in nodes {
+            n.remove()
+          }
+        None => ()
       }
-      _ => {
-        let item_ph = @dom.create_comment("array item").as_node()
-        frag.as_node().append_child(item_ph)
-        let h = mount_view(ctx, item, item_ph)
-        child_hosts.push(h)
-        if first_child is None {
-          first_child = Some(FirstArrayChild::ChildHost(h))
-        }
-      }
+      track_host_destroyed(HostKind::StaticArrayHost, diag_epoch)
+      abort(msg)
     }
+    None => ()
   }
   insert_node_before_placeholder(frag.as_node(), placeholder)
   if ctx.gen.alive && placeholder.is_connected() {
-    ctx.gen.flush_attach_queue()
+    match @dom.run_catching_abort(fn() { ctx.gen.flush_attach_queue() }) {
+      Some(msg) => {
+        for h in child_hosts {
+          ignore(@dom.run_catching_abort(fn() { h.destroy(false) }))
+        }
+        match direct_nodes {
+          Some(nodes) =>
+            for n in nodes {
+              n.remove()
+            }
+          None => ()
+        }
+        track_host_destroyed(HostKind::StaticArrayHost, diag_epoch)
+        abort(msg)
+      }
+      None => ()
+    }
   }
   {
     placeholder,
@@ -518,6 +553,52 @@ priv struct StaticResourceCollector {
 ///|
 fn StaticResourceCollector::new() -> StaticResourceCollector {
   { bindings: None, listeners: None, child_hosts: None, refs: None, }
+}
+
+///|
+/// Releases all bindings, DOM listeners, child hosts, and refs accumulated so
+/// far when an uncaught `abort` interrupts element/fragment materialization
+/// before the enclosing `StaticHost` / `CompactElementHost` is constructed.
+fn StaticResourceCollector::cleanup_on_abort(
+  self : StaticResourceCollector,
+) -> Unit {
+  match self.bindings {
+    Some(bindings) => {
+      self.bindings = None
+      for b in bindings {
+        ignore(@dom.run_catching_abort(fn() { b.dispose() }))
+      }
+    }
+    None => ()
+  }
+  match self.listeners {
+    Some(listeners) => {
+      self.listeners = None
+      for l in listeners {
+        l.el.remove_event_listener(l.event_name, l.capture, l.handle)
+        track_dom_listener_destroyed(l.diag_epoch)
+      }
+    }
+    None => ()
+  }
+  match self.child_hosts {
+    Some(hosts) => {
+      self.child_hosts = None
+      for h in hosts {
+        ignore(@dom.run_catching_abort(fn() { h.destroy(false) }))
+      }
+    }
+    None => ()
+  }
+  match self.refs {
+    Some(refs) => {
+      self.refs = None
+      for r in refs {
+        detach_element_ref(r)
+      }
+    }
+    None => ()
+  }
 }
 
 ///|
@@ -1557,14 +1638,23 @@ fn mount_static_element_host(
 ) -> StaticHost {
   let diag_epoch = track_host_created(HostKind::StaticHost)
   let collector = StaticResourceCollector::new()
-  let el = materialize_element(ctx, bp, collector)
+  let mut el_opt : @dom.DomElement? = None
+  let mat_err = @dom.run_catching_abort(fn() {
+    el_opt = Some(materialize_element(ctx, bp, collector))
+  })
+  match mat_err {
+    Some(msg) => {
+      collector.cleanup_on_abort()
+      track_host_destroyed(HostKind::StaticHost, diag_epoch)
+      abort(msg)
+    }
+    None => ()
+  }
+  let el = el_opt.unwrap()
   let first = el.as_node()
   insert_node_before_placeholder(first, placeholder)
   let attach_cancels = schedule_element_refs(ctx, collector.refs)
-  if placeholder.is_connected() {
-    ctx.gen.flush_attach_queue()
-  }
-  {
+  let host : StaticHost = {
     first,
     placeholder,
     fragment_nodes: None,
@@ -1577,6 +1667,17 @@ fn mount_static_element_host(
     destroyed: false,
     diag_epoch,
   }
+  if placeholder.is_connected() {
+    match @dom.run_catching_abort(fn() { ctx.gen.flush_attach_queue() }) {
+      Some(msg) => {
+        ignore(@dom.run_catching_abort(fn() { Host::destroy(host, true) }))
+        first.remove()
+        abort(msg)
+      }
+      None => ()
+    }
+  }
+  host
 }
 
 ///|
@@ -1590,14 +1691,21 @@ fn mount_static_fragment_host(
   let frag_start = @dom.create_comment("fragment start").as_node()
   let frag = @dom.create_document_fragment()
   frag.as_node().append_child(frag_start)
-  materialize_children_into(ctx, frag.as_node(), children, false, collector)
+  let mat_err = @dom.run_catching_abort(fn() {
+    materialize_children_into(ctx, frag.as_node(), children, false, collector)
+  })
+  match mat_err {
+    Some(msg) => {
+      collector.cleanup_on_abort()
+      track_host_destroyed(HostKind::StaticHost, diag_epoch)
+      abort(msg)
+    }
+    None => ()
+  }
   let frag_nodes = frag.as_node().child_nodes()
   insert_node_before_placeholder(frag.as_node(), placeholder)
   let attach_cancels = schedule_element_refs(ctx, collector.refs)
-  if placeholder.is_connected() {
-    ctx.gen.flush_attach_queue()
-  }
-  {
+  let host : StaticHost = {
     first: frag_start,
     placeholder,
     fragment_nodes: Some(frag_nodes),
@@ -1610,6 +1718,19 @@ fn mount_static_fragment_host(
     destroyed: false,
     diag_epoch,
   }
+  if placeholder.is_connected() {
+    match @dom.run_catching_abort(fn() { ctx.gen.flush_attach_queue() }) {
+      Some(msg) => {
+        ignore(@dom.run_catching_abort(fn() { Host::destroy(host, true) }))
+        for n in frag_nodes {
+          n.remove()
+        }
+        abort(msg)
+      }
+      None => ()
+    }
+  }
+  host
 }
 
 ///|
@@ -2061,7 +2182,10 @@ fn mount_function_host(
     })
   })
   match init_apply_unhandled {
-    Some(msg) => abort(msg)
+    Some(msg) => {
+      ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
+      abort(msg)
+    }
     None => ()
   }
   host
@@ -2326,10 +2450,28 @@ fn mount_component_host(
   let body_view = body_view_opt.unwrap()
   // Mount inner subtree at the shared placeholder outside comp_scope so child
   // Host-owned bindings & child ComponentHosts manage their own lifetimes cleanly.
-  let inner_host : &Host? = if ctx.gen.alive {
-    Some(ctx.rt.without_owner(fn() { mount_view(ctx, body_view, placeholder) }))
-  } else {
-    None
+  let mut inner_host : &Host? = None
+  if ctx.gen.alive {
+    let inner_err = ctx.rt.without_owner(fn() {
+      @dom.run_catching_abort(fn() {
+        inner_host = Some(mount_view(ctx, body_view, placeholder))
+      })
+    })
+    match inner_err {
+      Some(msg) => {
+        match comp_ctx.reusable_handles {
+          Some(handles) =>
+            for handle in handles {
+              handle.destroy()
+            }
+          None => ()
+        }
+        ignore(@dom.run_catching_abort(fn() { comp_scope.dispose() }))
+        track_host_destroyed(HostKind::ComponentHost, diag_epoch)
+        abort(msg)
+      }
+      None => ()
+    }
   }
   let host : ComponentHost = {
     rt: ctx.rt,
@@ -2379,7 +2521,10 @@ fn mount_component_host(
         })
       })
       match eff_unhandled {
-        Some(msg) => abort(msg)
+        Some(msg) => {
+          ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
+          abort(msg)
+        }
         None => ()
       }
     }
@@ -2444,7 +2589,13 @@ fn mount_component_host(
       }
     }
     if ctx.root.is_attached() && placeholder.is_connected() {
-      run_attach_and_layout()
+      match @dom.run_catching_abort(fn() { run_attach_and_layout() }) {
+        Some(msg) => {
+          ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
+          abort(msg)
+        }
+        None => ()
+      }
     } else {
       let cancel = ctx.gen.defer_until_attached(
         placeholder, run_attach_and_layout,
@@ -3090,67 +3241,89 @@ fn mount_static_array_host_hydrate(
   let child_hosts : Array[&Host] = []
   let mut direct_nodes : Array[@dom.DomNode]? = None
   let mut first_child : FirstArrayChild? = None
-  for item in items {
-    if !ctx.gen.alive {
-      break
-    }
-    match item {
-      ViewNode::Text(s) => {
-        let tn = adapter.claim_text(s).as_node()
-        match direct_nodes {
-          Some(arr) => arr.push(tn)
-          None => direct_nodes = Some([tn])
-        }
-        if first_child is None {
-          first_child = Some(FirstArrayChild::DirectNode(tn))
-        }
+  let hyd_err = @dom.run_catching_abort(fn() {
+    for item in items {
+      if !ctx.gen.alive {
+        break
       }
-      ViewNode::BoolText(b) => {
-        let tn = adapter.claim_text(@dom.normalize_bool_text(b)).as_node()
-        match direct_nodes {
-          Some(arr) => arr.push(tn)
-          None => direct_nodes = Some([tn])
-        }
-        if first_child is None {
-          first_child = Some(FirstArrayChild::DirectNode(tn))
-        }
-      }
-      _ => {
-        let h : &Host = match adapter.enter_slot("array item") {
-          SlotEnter::FallbackCsr(parent, ref_node) => {
-            let csr_ctx : MountCtx = {
-              rt: ctx.rt,
-              root: ctx.root,
-              gen: ctx.gen,
-              context_env: ctx.context_env,
-              hydrate: None,
-              in_controlled_select: ctx.in_controlled_select,
-            }
-            let frag = @dom.create_document_fragment()
-            let item_ph = @dom.create_comment("array item").as_node()
-            frag.as_node().append_child(item_ph)
-            let mounted = mount_view(csr_ctx, item, item_ph)
-            if ctx.gen.alive {
-              parent.insert_before(frag.as_node(), ref_node)
-            }
-            mounted
+      match item {
+        ViewNode::Text(s) => {
+          let tn = adapter.claim_text(s).as_node()
+          match direct_nodes {
+            Some(arr) => arr.push(tn)
+            None => direct_nodes = Some([tn])
           }
-          SlotEnter::Hydrate(mark) => {
-            defer adapter.exit_slot(mark)
-            let (mounted, _ph) = mount_view_hydrate(
-              ctx, adapter, item, "array item",
-            )
-            mounted
+          if first_child is None {
+            first_child = Some(FirstArrayChild::DirectNode(tn))
           }
         }
-        child_hosts.push(h)
-        if first_child is None {
-          first_child = Some(FirstArrayChild::ChildHost(h))
+        ViewNode::BoolText(b) => {
+          let tn = adapter.claim_text(@dom.normalize_bool_text(b)).as_node()
+          match direct_nodes {
+            Some(arr) => arr.push(tn)
+            None => direct_nodes = Some([tn])
+          }
+          if first_child is None {
+            first_child = Some(FirstArrayChild::DirectNode(tn))
+          }
+        }
+        _ => {
+          let h : &Host = match adapter.enter_slot("array item") {
+            SlotEnter::FallbackCsr(parent, ref_node) => {
+              let csr_ctx : MountCtx = {
+                rt: ctx.rt,
+                root: ctx.root,
+                gen: ctx.gen,
+                context_env: ctx.context_env,
+                hydrate: None,
+                in_controlled_select: ctx.in_controlled_select,
+              }
+              let frag = @dom.create_document_fragment()
+              let item_ph = @dom.create_comment("array item").as_node()
+              frag.as_node().append_child(item_ph)
+              let mounted = mount_view(csr_ctx, item, item_ph)
+              if ctx.gen.alive {
+                parent.insert_before(frag.as_node(), ref_node)
+              }
+              mounted
+            }
+            SlotEnter::Hydrate(mark) => {
+              defer adapter.exit_slot(mark)
+              let mut mounted_opt : &Host? = None
+              let slot_err = @dom.run_catching_abort(fn() {
+                let (mounted, _ph) = mount_view_hydrate(
+                  ctx, adapter, item, "array item",
+                )
+                mounted_opt = Some(mounted)
+              })
+              match slot_err {
+                Some(msg) => {
+                  adapter.exit_slot(mark)
+                  abort(msg)
+                }
+                None => mounted_opt.unwrap()
+              }
+            }
+          }
+          child_hosts.push(h)
+          if first_child is None {
+            first_child = Some(FirstArrayChild::ChildHost(h))
+          }
         }
       }
     }
+  })
+  match hyd_err {
+    Some(msg) => {
+      for h in child_hosts {
+        ignore(@dom.run_catching_abort(fn() { h.destroy(false) }))
+      }
+      track_host_destroyed(HostKind::StaticArrayHost, diag_epoch)
+      abort(msg)
+    }
+    None => ()
   }
-  let placeholder = if ctx.gen.alive {
+  let placeholder = if ctx.gen.alive || adapter.is_at_comment(anchor_label) {
     adapter.claim_comment(anchor_label)
   } else {
     @dom.create_comment(anchor_label).as_node()
@@ -3304,11 +3477,26 @@ fn mount_function_host_hydrate(
           let frag = @dom.create_document_fragment()
           let child_ph = @dom.create_comment("computed node").as_node()
           frag.as_node().append_child(child_ph)
-          let inner = ctx.rt.untrack(fn() {
+          let mut inner_opt : &Host? = None
+          let inner_err = ctx.rt.untrack(fn() {
             ctx.rt.without_owner(fn() {
-              mount_view(csr_ctx, initial_view, child_ph)
+              @dom.run_catching_abort(fn() {
+                inner_opt = Some(mount_view(csr_ctx, initial_view, child_ph))
+              })
             })
           })
+          match inner_err {
+            Some(msg) => {
+              claiming = false
+              host.placeholder = child_ph
+              ignore(
+                @dom.run_catching_abort(fn() { Host::destroy(host, false) }),
+              )
+              abort(msg)
+            }
+            None => ()
+          }
+          let inner = inner_opt.unwrap()
           if host.is_dead() {
             inner.destroy(false)
             claiming = false
@@ -3340,11 +3528,30 @@ fn mount_function_host_hydrate(
         }
         SlotEnter::Hydrate(mark) => {
           defer adapter.exit_slot(mark)
-          let (inner, child_ph) = ctx.rt.untrack(fn() {
+          let mut inner_pair_opt : (&Host, @dom.DomNode)? = None
+          let inner_err = ctx.rt.untrack(fn() {
             ctx.rt.without_owner(fn() {
-              mount_view_hydrate(ctx, adapter, initial_view, "computed node")
+              @dom.run_catching_abort(fn() {
+                inner_pair_opt = Some(
+                  mount_view_hydrate(
+                    ctx, adapter, initial_view, "computed node",
+                  ),
+                )
+              })
             })
           })
+          match inner_err {
+            Some(msg) => {
+              adapter.exit_slot(mark)
+              claiming = false
+              ignore(
+                @dom.run_catching_abort(fn() { Host::destroy(host, true) }),
+              )
+              abort(msg)
+            }
+            None => ()
+          }
+          let (inner, child_ph) = inner_pair_opt.unwrap()
           if host.is_dead() {
             adapter.exit_slot(mark)
             inner.destroy(false)
@@ -3380,7 +3587,10 @@ fn mount_function_host_hydrate(
     // Re-probe and re-attach a fresh tracked autorun because the deferred
     // firing during claiming cleared the old effect's tracked dependencies.
     match host.dispose_reactive_tracking() {
-      Some(msg) => abort(msg)
+      Some(msg) => {
+        ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
+        abort(msg)
+      }
       None => ()
     }
     let next_scope = ctx.rt.create_detached_scope()
@@ -3399,6 +3609,7 @@ fn mount_function_host_hydrate(
         next_scope.dispose()
         let full_msg = "FunctionHost recompute error: " + msg
         if !ctx.root.dispatch_error(full_msg) {
+          ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
           abort(full_msg)
         }
         return (host, ph)
@@ -3425,9 +3636,27 @@ fn mount_function_host_hydrate(
     } else {
       host.static_eval_scope = Some(next_scope)
     }
+    let mut pending_apply_unhandled : String? = None
     ctx.rt.untrack(fn() {
-      ctx.rt.without_owner(fn() { host.apply_view(next_view) })
+      ctx.rt.without_owner(fn() {
+        match @dom.run_catching_abort(fn() { host.apply_view(next_view) }) {
+          Some(msg) => {
+            let full_msg = "FunctionHost apply_view error: " + msg
+            if !ctx.root.dispatch_error(full_msg) {
+              pending_apply_unhandled = Some(full_msg)
+            }
+          }
+          None => ()
+        }
+      })
     })
+    match pending_apply_unhandled {
+      Some(msg) => {
+        ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
+        abort(msg)
+      }
+      None => ()
+    }
   }
   (host, ph)
 }
@@ -3487,13 +3716,33 @@ fn mount_component_host_hydrate(
     None => ()
   }
   let body_view = body_view_opt.unwrap()
-  let (inner_host, placeholder) : (&Host?, @dom.DomNode) = if ctx.gen.alive {
-    let (h, ph) = ctx.rt.without_owner(fn() {
-      mount_view_hydrate(ctx, adapter, body_view, anchor_label)
+  let mut inner_host : &Host? = None
+  let mut placeholder = @dom.DomNode::null_handle()
+  if ctx.gen.alive {
+    let inner_err = ctx.rt.without_owner(fn() {
+      @dom.run_catching_abort(fn() {
+        let (h, ph) = mount_view_hydrate(ctx, adapter, body_view, anchor_label)
+        inner_host = Some(h)
+        placeholder = ph
+      })
     })
-    (Some(h), ph)
+    match inner_err {
+      Some(msg) => {
+        match comp_ctx.reusable_handles {
+          Some(handles) =>
+            for handle in handles {
+              handle.destroy()
+            }
+          None => ()
+        }
+        ignore(@dom.run_catching_abort(fn() { comp_scope.dispose() }))
+        track_host_destroyed(HostKind::ComponentHost, diag_epoch)
+        abort(msg)
+      }
+      None => ()
+    }
   } else {
-    (None, @dom.create_comment(anchor_label).as_node())
+    placeholder = @dom.create_comment(anchor_label).as_node()
   }
   let host : ComponentHost = {
     rt: ctx.rt,
@@ -3542,7 +3791,10 @@ fn mount_component_host_hydrate(
         })
       })
       match eff_unhandled {
-        Some(msg) => abort(msg)
+        Some(msg) => {
+          ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
+          abort(msg)
+        }
         None => ()
       }
     }
@@ -3666,11 +3918,27 @@ fn mount_view_hydrate(
     ViewNode::Element(bp) => {
       let diag_epoch = track_host_created(HostKind::StaticHost)
       let collector = StaticResourceCollector::new()
-      let el = hydrate_element(ctx, adapter, bp, collector)
+      let mut el_opt : @dom.DomElement? = None
+      let hyd_err = @dom.run_catching_abort(fn() {
+        el_opt = Some(hydrate_element(ctx, adapter, bp, collector))
+      })
+      match hyd_err {
+        Some(msg) => {
+          collector.cleanup_on_abort()
+          track_host_destroyed(HostKind::StaticHost, diag_epoch)
+          abort(msg)
+        }
+        None => ()
+      }
+      let el = el_opt.unwrap()
       let placeholder = if ctx.gen.alive {
         adapter.claim_comment(anchor_label)
       } else {
-        @dom.create_comment(anchor_label).as_node()
+        match el.as_node().next_sibling() {
+          Some(sib) if sib.node_type() == 8 && sib.node_value() == anchor_label =>
+            sib
+          _ => @dom.create_comment(anchor_label).as_node()
+        }
       }
       let attach_cancels = schedule_element_refs(ctx, collector.refs)
       let h : StaticHost = {
@@ -3692,8 +3960,18 @@ fn mount_view_hydrate(
       let diag_epoch = track_host_created(HostKind::StaticHost)
       let collector = StaticResourceCollector::new()
       let frag_start = adapter.claim_comment("fragment start")
-      hydrate_children_into(ctx, adapter, children, false, collector)
-      let placeholder = if ctx.gen.alive {
+      let hyd_err = @dom.run_catching_abort(fn() {
+        hydrate_children_into(ctx, adapter, children, false, collector)
+      })
+      match hyd_err {
+        Some(msg) => {
+          collector.cleanup_on_abort()
+          track_host_destroyed(HostKind::StaticHost, diag_epoch)
+          abort(msg)
+        }
+        None => ()
+      }
+      let placeholder = if ctx.gen.alive || adapter.is_at_comment(anchor_label) {
         adapter.claim_comment(anchor_label)
       } else {
         @dom.create_comment(anchor_label).as_node()

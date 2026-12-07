@@ -300,9 +300,21 @@ fn mount_reusable_host(
       let diag_epoch = track_host_created(HostKind::ReusableHost)
       let inner_placeholder = @dom.create_comment("reusable").as_node()
       insert_node_before_placeholder(inner_placeholder, placeholder)
-      let inner_host = ctx.rt.without_owner(fn() {
-        mount_view(ctx, handle.view, inner_placeholder)
+      let mut inner_host_opt : &Host? = None
+      let inner_err = ctx.rt.without_owner(fn() {
+        @dom.run_catching_abort(fn() {
+          inner_host_opt = Some(mount_view(ctx, handle.view, inner_placeholder))
+        })
       })
+      match inner_err {
+        Some(msg) => {
+          inner_placeholder.remove()
+          track_host_destroyed(HostKind::ReusableHost, diag_epoch)
+          abort(msg)
+        }
+        None => ()
+      }
+      let inner_host = inner_host_opt.unwrap()
       let reusable_host : ReusableHost = {
         inner_host,
         inner_placeholder,
@@ -368,8 +380,8 @@ fn mount_reusable_host_hydrate(
         ctx.gen.register_reusable(handle)
       }
       let diag_epoch = track_host_created(HostKind::ReusableHost)
-      let (inner_host, inner_placeholder) = match
-        adapter.enter_slot("reusable") {
+      let mut inner_pair_opt : (&Host, @dom.DomNode)? = None
+      let inner_err : String? = match adapter.enter_slot("reusable") {
         SlotEnter::FallbackCsr(parent, ref_node) => {
           let csr_ctx : MountCtx = {
             rt: ctx.rt,
@@ -382,21 +394,36 @@ fn mount_reusable_host_hydrate(
           let frag = @dom.create_document_fragment()
           let inner_ph = @dom.create_comment("reusable").as_node()
           frag.as_node().append_child(inner_ph)
-          let inner = ctx.rt.without_owner(fn() {
-            mount_view(csr_ctx, handle.view, inner_ph)
+          let err = ctx.rt.without_owner(fn() {
+            @dom.run_catching_abort(fn() {
+              let inner = mount_view(csr_ctx, handle.view, inner_ph)
+              inner_pair_opt = Some((inner, inner_ph))
+            })
           })
-          if ctx.gen.alive {
+          if err is None && ctx.gen.alive {
             parent.insert_before(frag.as_node(), ref_node)
           }
-          (inner, inner_ph)
+          err
         }
         SlotEnter::Hydrate(mark) => {
           defer adapter.exit_slot(mark)
           ctx.rt.without_owner(fn() {
-            mount_view_hydrate(ctx, adapter, handle.view, "reusable")
+            @dom.run_catching_abort(fn() {
+              inner_pair_opt = Some(
+                mount_view_hydrate(ctx, adapter, handle.view, "reusable"),
+              )
+            })
           })
         }
       }
+      match inner_err {
+        Some(msg) => {
+          track_host_destroyed(HostKind::ReusableHost, diag_epoch)
+          abort(msg)
+        }
+        None => ()
+      }
+      let (inner_host, inner_placeholder) = inner_pair_opt.unwrap()
       let placeholder = if ctx.gen.alive {
         adapter.claim_comment(anchor_label)
       } else {

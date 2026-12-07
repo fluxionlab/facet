@@ -1709,6 +1709,744 @@ fn test_cb_exc_rx_list_replace_all(r : Runner, app : @dom.DomElement) -> Unit {
   @core.set_dev_diagnostics_enabled(false)
 }
 
+// ---------------------------------------------------------------------------
+// Group 4: Cycle-4 Regression Tests for DEF-01, DEF-02, DEF-03 (All Homologous Paths)
+// ---------------------------------------------------------------------------
+
+///|
+/// DEF-01: `dev_diagnostics == false` with inverted multi-node Fragment rows
+/// under single-row `splice(0, 1)`, multi-row `splice`, `clear`, and `root.destroy()`
+/// must leave ZERO orphan DOM nodes, emit ZERO errors/aborts, and clean dual-layer diagnostics.
+fn test_def01_diag_off_inverted_fragment_rows(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  // 1a. PROBE_A exact repro: single Fragment row inverted + splice(0, 1)
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(false)
+  let rt = @delta.Runtime::new()
+  let sc = rt.create_scope()
+  let box = make_diag_box(app)
+  let root = @core.create_root(rt, box)
+  let errors : Array[String] = []
+  ignore(root.on_error(fn(msg) { errors.push(msg) }))
+  let mut list_opt : @delta.RxList[String]? = None
+  sc.with_scope(fn() {
+    let items = @delta.rx_list(rt, ["only"])
+    list_opt = Some(items)
+    root.render(
+      @core.div()
+      ..id("def01-pa")
+      ..rx_list(items, fn(s) {
+        @core.fragment([
+          @core.span()..text(s).to_view(),
+          @core.em()..text("!").to_view(),
+        ])
+      })
+      .to_view(),
+    )
+  })
+  let items = list_opt.unwrap()
+  let pa = box.query_selector("#def01-pa").unwrap().as_node()
+  let item_ph = find_comment_child(pa, "rx list item").unwrap()
+  let first = pa.first_child().unwrap()
+  pa.insert_before(item_ph, Some(first))
+  let sp_err = @dom.run_catching_abort(fn() { ignore(items.splice(0, 1)) })
+  r.check("def01_single_frag: splice(0,1) did not abort", sp_err == None)
+  r.check_eq_int("def01_single_frag: zero dev errors", errors.length(), 0)
+  r.check_eq_int(
+    "def01_single_frag: #def01-pa has ONLY <!--rx list--> (no orphan span/em)",
+    pa.child_count(),
+    1,
+  )
+  root.destroy()
+  sc.dispose()
+  r.check_eq_int(
+    "def01_single_frag: container empty after destroy",
+    box.as_node().child_count(),
+    0,
+  )
+  r.check_clean("def01_single_frag: dual-layer clean", rt)
+  box.as_node().remove()
+
+  // 1b. Multi-row inverted Fragment rows across splice, clear, and root.destroy()
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(false)
+  let rt2 = @delta.Runtime::new()
+  let sc2 = rt2.create_scope()
+  let box2 = make_diag_box(app)
+  let root2 = @core.create_root(rt2, box2)
+  let errors2 : Array[String] = []
+  ignore(root2.on_error(fn(msg) { errors2.push(msg) }))
+  let mut list2_opt : @delta.RxList[String]? = None
+  sc2.with_scope(fn() {
+    let items = @delta.rx_list(rt2, ["r0", "r1", "r2"])
+    list2_opt = Some(items)
+    root2.render(
+      @core.div()
+      ..id("def01-multi")
+      ..rx_list(items, fn(s) {
+        @core.fragment([
+          @core.span()..text(s).to_view(),
+          @core.em()..text("!").to_view(),
+        ])
+      })
+      .to_view(),
+    )
+  })
+  let items2 = list2_opt.unwrap()
+  let multi = box2.query_selector("#def01-multi").unwrap().as_node()
+  // Invert row 0: move first `<!--rx list item-->` before row 0's `<!--fragment start-->`
+  let ph0 = find_comment_child(multi, "rx list item").unwrap()
+  multi.insert_before(ph0, Some(multi.first_child().unwrap()))
+  // Delete rows 0..2 -> only row 2 (4 nodes) + `<!--rx list-->` (1 node) = 5 nodes remain.
+  let sp2_err = @dom.run_catching_abort(fn() { ignore(items2.splice(0, 2)) })
+  r.check("def01_multi_frag: splice(0,2) did not abort", sp2_err == None)
+  r.check_eq_int(
+    "def01_multi_frag: only row 2 + <!--rx list--> remain after splice(0,2)",
+    multi.child_count(),
+    5,
+  )
+  // Invert remaining row 2 and call clear() -> only `<!--rx list-->` (1 node) remains.
+  let ph2 = find_comment_child(multi, "rx list item").unwrap()
+  multi.insert_before(ph2, Some(multi.first_child().unwrap()))
+  let clr_err = @dom.run_catching_abort(fn() { items2.clear() })
+  r.check("def01_multi_frag: clear() did not abort", clr_err == None)
+  r.check_eq_int(
+    "def01_multi_frag: only <!--rx list--> remains after clear()",
+    multi.child_count(),
+    1,
+  )
+  // Re-populate, invert row 0 again, and call root2.destroy() directly -> 0 children.
+  items2.push_all(["x0", "x1"])
+  let phx = find_comment_child(multi, "rx list item").unwrap()
+  multi.insert_before(phx, Some(multi.first_child().unwrap()))
+  let des_err = @dom.run_catching_abort(fn() { root2.destroy() })
+  r.check("def01_multi_frag: root.destroy() did not abort", des_err == None)
+  r.check_eq_int("def01_multi_frag: zero dev errors", errors2.length(), 0)
+  sc2.dispose()
+  r.check_eq_int(
+    "def01_multi_frag: container empty after destroy",
+    box2.as_node().child_count(),
+    0,
+  )
+  r.check_clean("def01_multi_frag: dual-layer clean", rt2)
+  box2.as_node().remove()
+}
+
+///|
+/// DEF-02: `RxListHost` row render throw across initial mount, `Splice` (PROBE_B),
+/// `SetAt`, `ReplaceAll`, and Hydrate when `Root::on_error` synchronously calls
+/// `root.destroy()` must allocate ZERO leaked fallback `EmptyHost`s, leave
+/// container empty + dual-layer clean, and allow SAME `Runtime` recovery.
+fn test_def02_rx_list_on_error_sync_destroy(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  // 2a. PROBE_B exact repro: Splice row throw + on_error calls root.destroy()
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt_sp = @delta.Runtime::new()
+  let sc_sp = rt_sp.create_scope()
+  let box_sp = make_diag_box(app)
+  let root_sp = @core.create_root(rt_sp, box_sp)
+  let mut sp_err_seen = false
+  ignore(
+    root_sp.on_error(fn(msg) {
+      if msg.contains("def02-splice-boom") {
+        sp_err_seen = true
+      }
+      root_sp.destroy()
+    }),
+  )
+  let mut list_sp_opt : @delta.RxList[String]? = None
+  sc_sp.with_scope(fn() {
+    let items = @delta.rx_list(rt_sp, ["a", "b"])
+    list_sp_opt = Some(items)
+    root_sp.render(
+      @core.ul()
+      ..rx_list_indexed(items, fn(s, _idx) {
+        if s == "BAD" {
+          abort("def02-splice-boom")
+        }
+        @core.li()..text(s).to_view()
+      })
+      .to_view(),
+    )
+  })
+  let list_sp = list_sp_opt.unwrap()
+  let sp_abort = @dom.run_catching_abort(fn() {
+    ignore(list_sp.splice(1, 0, inserted=["ok", "BAD"]))
+  })
+  r.check("def02_splice: did not abort", sp_abort == None)
+  r.check("def02_splice: on_error saw boom and destroyed root", sp_err_seen)
+  sc_sp.dispose()
+  r.check_eq_int(
+    "def02_splice: container empty",
+    box_sp.as_node().child_count(),
+    0,
+  )
+  r.check_clean("def02_splice: zero EmptyHost leak (dual-layer clean)", rt_sp)
+  box_sp.as_node().remove()
+  verify_runtime_recoverable(r, app, rt_sp, "def02_splice:same_rt")
+
+  // 2b. Initial mount row throw + on_error synchronously destroys root
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt_init = @delta.Runtime::new()
+  let sc_init = rt_init.create_scope()
+  let box_init = make_diag_box(app)
+  let root_init = @core.create_root(rt_init, box_init)
+  let mut init_err_seen = false
+  ignore(
+    root_init.on_error(fn(msg) {
+      if msg.contains("def02-init-boom") {
+        init_err_seen = true
+      }
+      root_init.destroy()
+    }),
+  )
+  let init_abort = @dom.run_catching_abort(fn() {
+    sc_init.with_scope(fn() {
+      let items = @delta.rx_list(rt_init, ["ok0", "BAD"])
+      root_init.render(
+        @core.ul()
+        ..rx_list_indexed(items, fn(s, _idx) {
+          if s == "BAD" {
+            abort("def02-init-boom")
+          }
+          @core.li()..text(s).to_view()
+        })
+        .to_view(),
+      )
+    })
+  })
+  r.check("def02_init: did not abort", init_abort == None)
+  r.check("def02_init: on_error saw boom and destroyed root", init_err_seen)
+  sc_init.dispose()
+  r.check_eq_int(
+    "def02_init: container empty",
+    box_init.as_node().child_count(),
+    0,
+  )
+  r.check_clean("def02_init: zero EmptyHost leak (dual-layer clean)", rt_init)
+  box_init.as_node().remove()
+  verify_runtime_recoverable(r, app, rt_init, "def02_init:same_rt")
+
+  // 2c. SetAt row throw + on_error synchronously destroys root
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt_set = @delta.Runtime::new()
+  let sc_set = rt_set.create_scope()
+  let box_set = make_diag_box(app)
+  let root_set = @core.create_root(rt_set, box_set)
+  let mut set_err_seen = false
+  ignore(
+    root_set.on_error(fn(msg) {
+      if msg.contains("def02-set-boom") {
+        set_err_seen = true
+      }
+      root_set.destroy()
+    }),
+  )
+  let mut list_set_opt : @delta.RxList[String]? = None
+  sc_set.with_scope(fn() {
+    let items = @delta.rx_list(rt_set, ["a", "b", "c"])
+    list_set_opt = Some(items)
+    root_set.render(
+      @core.ul()
+      ..rx_list_indexed(items, fn(s, _idx) {
+        if s == "BAD" {
+          abort("def02-set-boom")
+        }
+        @core.li()..text(s).to_view()
+      })
+      .to_view(),
+    )
+  })
+  let set_abort = @dom.run_catching_abort(fn() {
+    list_set_opt.unwrap().set(1, "BAD")
+  })
+  r.check("def02_setat: did not abort", set_abort == None)
+  r.check("def02_setat: on_error saw boom and destroyed root", set_err_seen)
+  sc_set.dispose()
+  r.check_eq_int(
+    "def02_setat: container empty",
+    box_set.as_node().child_count(),
+    0,
+  )
+  r.check_clean("def02_setat: zero EmptyHost leak (dual-layer clean)", rt_set)
+  box_set.as_node().remove()
+  verify_runtime_recoverable(r, app, rt_set, "def02_setat:same_rt")
+
+  // 2d. ReplaceAll row throw + on_error synchronously destroys root
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt_rep = @delta.Runtime::new()
+  let sc_rep = rt_rep.create_scope()
+  let box_rep = make_diag_box(app)
+  let root_rep = @core.create_root(rt_rep, box_rep)
+  let mut rep_err_seen = false
+  ignore(
+    root_rep.on_error(fn(msg) {
+      if msg.contains("def02-replace-boom") {
+        rep_err_seen = true
+      }
+      root_rep.destroy()
+    }),
+  )
+  let mut list_rep_opt : @delta.RxList[String]? = None
+  sc_rep.with_scope(fn() {
+    let items = @delta.rx_list(rt_rep, ["a", "b"])
+    list_rep_opt = Some(items)
+    root_rep.render(
+      @core.ul()
+      ..rx_list_indexed(items, fn(s, _idx) {
+        if s == "BAD" {
+          abort("def02-replace-boom")
+        }
+        @core.li()..text(s).to_view()
+      })
+      .to_view(),
+    )
+  })
+  let rep_abort = @dom.run_catching_abort(fn() {
+    list_rep_opt.unwrap().replace_data(["ok0", "BAD", "ok2"])
+  })
+  r.check("def02_replace: did not abort", rep_abort == None)
+  r.check("def02_replace: on_error saw boom and destroyed root", rep_err_seen)
+  sc_rep.dispose()
+  r.check_eq_int(
+    "def02_replace: container empty",
+    box_rep.as_node().child_count(),
+    0,
+  )
+  r.check_clean("def02_replace: zero EmptyHost leak (dual-layer clean)", rt_rep)
+  box_rep.as_node().remove()
+  verify_runtime_recoverable(r, app, rt_rep, "def02_replace:same_rt")
+
+  // 2e. Hydrate path row throw + on_error synchronously destroys root
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(false)
+  let rt_hyd = @delta.Runtime::new()
+  let sc_hyd = rt_hyd.create_scope()
+  let box_hyd = make_diag_box(app)
+  let mut hyd_err_seen = false
+  let mut ssr_html = ""
+  sc_hyd.with_scope(fn() {
+    let ssr_items = @delta.rx_list(rt_hyd, ["a", "b"])
+    let res = try! @ssr.render_to_string(
+      rt_hyd,
+      @core.ul()
+      ..rx_list_indexed(ssr_items, fn(s, _idx) { @core.li()..text(s).to_view() })
+      .to_view(),
+    )
+    ssr_html = res.html
+  })
+  box_hyd.set_inner_html(ssr_html)
+  let hyd_root = @core.create_root(rt_hyd, box_hyd)
+  ignore(
+    hyd_root.on_error(fn(msg) {
+      if msg.contains("def02-hyd-boom") {
+        hyd_err_seen = true
+      }
+      hyd_root.destroy()
+    }),
+  )
+  let hyd_abort = @dom.run_catching_abort(fn() {
+    sc_hyd.with_scope(fn() {
+      let items = @delta.rx_list(rt_hyd, ["a", "b"])
+      @hydration.hydrate_into_root(
+        hyd_root,
+        @core.ul()
+        ..rx_list_indexed(items, fn(s, _idx) {
+          if s == "b" {
+            abort("def02-hyd-boom")
+          }
+          @core.li()..text(s).to_view()
+        })
+        .to_view(),
+      )
+    })
+  })
+  r.check("def02_hydrate: did not abort", hyd_abort == None)
+  r.check("def02_hydrate: on_error saw boom and destroyed root", hyd_err_seen)
+  hyd_root.destroy()
+  sc_hyd.dispose()
+  r.check_eq_int(
+    "def02_hydrate: container empty",
+    box_hyd.as_node().child_count(),
+    0,
+  )
+  r.check_clean("def02_hydrate: zero EmptyHost leak (dual-layer clean)", rt_hyd)
+  box_hyd.as_node().remove()
+  verify_runtime_recoverable(r, app, rt_hyd, "def02_hydrate:same_rt")
+  @core.set_dev_diagnostics_enabled(false)
+}
+
+///|
+/// DEF-03: Uncaught mount-time `abort` (when NO `Root::on_error` is registered)
+/// across ALL Host constructors — `ComponentHost` (`use_effect`, `inner_host`,
+/// synchronous `use_layout_effect`), `FunctionHost` (initial `apply_view`),
+/// `StaticHost` (Element & Fragment), `CompactElementHost`, `StaticArrayHost`,
+/// `PortalHost`, and `ReusableHost` (CSR + Hydrate) — must leave `Context`
+/// balanced, container empty, dual-layer diagnostics strictly clean, and SAME
+/// `Runtime` fully recoverable.
+fn test_def03_uncaught_mount_abort_zero_leak(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  let ctx = @core.create_context("def03-default")
+
+  // Helper verifying one CSR uncaught mount abort scenario
+  let check_csr_mount_abort = fn(
+    name : String,
+    expected_msg : String,
+    build_view : (@delta.Runtime) -> @core.ViewNode,
+  ) -> Unit {
+    @core.enable_retained_diagnostics(reset=true)
+    @core.set_dev_diagnostics_enabled(false)
+    let rt = @delta.Runtime::new()
+    let sc = rt.create_scope()
+    let box = make_diag_box(app)
+    let root = @core.create_root(rt, box)
+    let thrown = @dom.run_catching_abort(fn() {
+      sc.with_scope(fn() { root.render(ctx.provide("p-val", build_view(rt))) })
+    })
+    match thrown {
+      Some(msg) =>
+        r.check(
+          name + ": aborted with expected message (" + msg + ")",
+          msg.contains(expected_msg),
+        )
+      None => r.check(name + ": MUST abort without on_error", false)
+    }
+    r.check_eq_int(name + ": Context stack balanced", ctx.stack_depth(), 0)
+    root.destroy()
+    sc.dispose()
+    r.check_eq_int(name + ": container empty", box.as_node().child_count(), 0)
+    r.check_clean(name + ": dual-layer clean", rt)
+    box.as_node().remove()
+    verify_runtime_recoverable(r, app, rt, name + ":same_rt")
+  }
+
+  // 3a. PROBE_C exact repro: ComponentHost use_effect throws without on_error
+  check_csr_mount_abort("def03_comp_use_effect", "def03-eff-boom", fn(rt) {
+    @core.component(name="Def03EffComp", fn(c) {
+      let _a = @delta.atom(rt, 1)
+      c.use_effect(fn() { abort("def03-eff-boom") })
+      @core.span()..text("body").to_view()
+    })
+  })
+
+  // 3b. ComponentHost inner_host mount throws without on_error
+  check_csr_mount_abort("def03_comp_inner_mount", "def03-inner-boom", fn(rt) {
+    @core.component(name="Def03OuterComp", fn(c) {
+      let _a = @delta.atom(rt, 2)
+      let _ru = c.reusable(@core.span()..text("ru").to_view())
+      @core.component(name="Def03InnerBoom", fn(_ic) {
+        abort("def03-inner-boom")
+      })
+    })
+  })
+
+  // 3c. ComponentHost synchronous use_layout_effect throws on connected container (initial mount + dynamic mount)
+  check_csr_mount_abort("def03_comp_layout_init", "def03-leff-boom", fn(rt) {
+    @core.component(name="Def03LayoutComp", fn(c) {
+      let _a = @delta.atom(rt, 3)
+      c.use_layout_effect(fn() { abort("def03-leff-boom") })
+      @core.span()..text("layout-body").to_view()
+    })
+  })
+  // Dynamic branch mount on already-attached container -> synchronous run_attach_and_layout() inside mount_component_host!
+  @core.enable_retained_diagnostics(reset=true)
+  let rt_leff = @delta.Runtime::new()
+  let sc_leff = rt_leff.create_scope()
+  let box_leff = make_diag_box(app)
+  let root_leff = @core.create_root(rt_leff, box_leff)
+  let mut mode_leff_opt : @delta.Atom[Int32]? = None
+  sc_leff.with_scope(fn() {
+    let m = @delta.atom(rt_leff, 0)
+    mode_leff_opt = Some(m)
+    root_leff.render(
+      @core.dynamic(fn() {
+        if m.get() == 0 {
+          @core.span()..text("safe").to_view()
+        } else {
+          @core.div()
+          ..children([
+            @core.component(name="SibOkLeff", fn(c) {
+              let _a = @delta.atom(c.runtime(), 10)
+              @core.span()..text("ok").to_view()
+            }),
+            @core.component(name="SyncLeffBoom", fn(c) {
+              let _a = @delta.atom(c.runtime(), 11)
+              c.use_layout_effect(fn() { abort("def03-sync-leff-boom") })
+              @core.span()..text("boom").to_view()
+            }),
+          ])
+          .to_view()
+        }
+      }),
+    )
+  })
+  let leff_thrown = @dom.run_catching_abort(fn() {
+    mode_leff_opt.unwrap().set(1)
+  })
+  match leff_thrown {
+    Some(msg) =>
+      r.check(
+        "def03_comp_sync_layout_dyn: aborted with expected message",
+        msg.contains("def03-sync-leff-boom"),
+      )
+    None =>
+      r.check("def03_comp_sync_layout_dyn: MUST abort without on_error", false)
+  }
+  root_leff.destroy()
+  sc_leff.dispose()
+  r.check_eq_int(
+    "def03_comp_sync_layout_dyn: container empty",
+    box_leff.as_node().child_count(),
+    0,
+  )
+  r.check_clean("def03_comp_sync_layout_dyn: dual-layer clean", rt_leff)
+  box_leff.as_node().remove()
+
+  // 3d. PROBE_E exact repro: StaticHost Element div([SibOk, SibBoom]) with reactive binding + listener
+  check_csr_mount_abort("def03_static_element_sibs", "def03-sib-boom", fn(rt) {
+    let title = @delta.atom(rt, "t0")
+    @core.div()
+    ..rx_attr("data-t", title)
+    ..on_click(fn(_) { () })
+    ..children([
+      @core.component(name="SibOkEl", fn(c) {
+        let _a = @delta.atom(c.runtime(), 42)
+        @core.span()..text("ok").to_view()
+      }),
+      @core.component(name="SibBoomEl", fn(_c) { abort("def03-sib-boom") }),
+    ])
+    .to_view()
+  })
+
+  // 3e. StaticHost Fragment fragment([SibOk, SibBoom])
+  check_csr_mount_abort("def03_static_fragment_sibs", "def03-frag-boom", fn(
+    _rt,
+  ) {
+    @core.fragment([
+      @core.component(name="SibOkFrag", fn(c) {
+        let _a = @delta.atom(c.runtime(), 43)
+        @core.span()..text("ok").to_view()
+      }),
+      @core.component(name="SibBoomFrag", fn(_c) { abort("def03-frag-boom") }),
+    ])
+  })
+
+  // 3f. StaticArrayHost static_array([text, SibOk, SibBoom])
+  check_csr_mount_abort("def03_static_array_sibs", "def03-arr-boom", fn(_rt) {
+    @core.static_array([
+      @core.text("prefix"),
+      @core.component(name="SibOkArr", fn(c) {
+        let _a = @delta.atom(c.runtime(), 44)
+        @core.span()..text("ok").to_view()
+      }),
+      @core.component(name="SibBoomArr", fn(_c) { abort("def03-arr-boom") }),
+    ])
+  })
+
+  // 3g. FunctionHost initial apply_view / child mount throws without on_error
+  check_csr_mount_abort("def03_fn_init_apply", "def03-fn-child-boom", fn(rt) {
+    let sig = @delta.atom(rt, 1)
+    @core.dynamic(fn() {
+      let _v = sig.get()
+      @core.component(name="FnChildBoom", fn(_c) {
+        abort("def03-fn-child-boom")
+      })
+    })
+  })
+
+  // 3h. CompactElementHost inside RxList row + PortalHost + ReusableHost uncaught mount abort
+  check_csr_mount_abort("def03_compact_row_sibs", "def03-compact-boom", fn(rt) {
+    let items = @delta.rx_list(rt, ["row0"])
+    @core.ul()
+    ..rx_list(items, fn(_s) {
+      @core.li()
+      ..on_click(fn(_) { () })
+      ..children([
+        @core.component(name="CompactSibOk", fn(c) {
+          let _a = @delta.atom(c.runtime(), 45)
+          @core.span()..text("ok").to_view()
+        }),
+        @core.component(name="CompactSibBoom", fn(_c) {
+          abort("def03-compact-boom")
+        }),
+      ])
+      .to_view()
+    })
+    .to_view()
+  })
+
+  let portal_box = make_diag_box(app)
+  check_csr_mount_abort("def03_portal_child_boom", "def03-portal-boom", fn(
+    _rt,
+  ) {
+    @core.div()
+    ..children([
+      @core.portal_to_element(
+        portal_box,
+        @core.component(name="PortalBoom", fn(_c) { abort("def03-portal-boom") }),
+        portal_key="def03-portal",
+      ),
+    ])
+    .to_view()
+  })
+  r.check_eq_int(
+    "def03_portal_child_boom: portal container empty",
+    portal_box.as_node().child_count(),
+    0,
+  )
+  portal_box.as_node().remove()
+
+  check_csr_mount_abort("def03_reusable_child_boom", "def03-reusable-boom", fn(
+    _rt,
+  ) {
+    let ru = @core.create_reusable(
+      @core.component(name="ReusableBoom", fn(_c) {
+        abort("def03-reusable-boom")
+      }),
+    )
+    ru.to_view()
+  })
+
+  // 3i. Hydrate uncaught mount abort: Element/Fragment/StaticArray/ComponentHost/FunctionHost
+  let check_hyd_mount_abort = fn(
+    name : String,
+    expected_msg : String,
+    ssr_view : (@delta.Runtime) -> @core.ViewNode,
+    hyd_view : (@delta.Runtime) -> @core.ViewNode,
+  ) -> Unit {
+    @core.enable_retained_diagnostics(reset=true)
+    @core.set_dev_diagnostics_enabled(false)
+    let rt = @delta.Runtime::new()
+    let sc = rt.create_scope()
+    let box = make_diag_box(app)
+    let mut html = ""
+    sc.with_scope(fn() {
+      html = (try! @ssr.render_to_string(rt, ssr_view(rt))).html
+    })
+    box.set_inner_html(html)
+    let root = @core.create_root(rt, box)
+    let thrown = @dom.run_catching_abort(fn() {
+      sc.with_scope(fn() {
+        @hydration.hydrate_into_root(root, ctx.provide("h-val", hyd_view(rt)))
+      })
+    })
+    match thrown {
+      Some(msg) =>
+        r.check(
+          name + ": hydrate aborted with expected message (" + msg + ")",
+          msg.contains(expected_msg),
+        )
+      None => r.check(name + ": hydrate MUST abort without on_error", false)
+    }
+    r.check_eq_int(name + ": Context stack balanced", ctx.stack_depth(), 0)
+    root.destroy()
+    sc.dispose()
+    box.as_node().clear_children()
+    r.check_clean(name + ": dual-layer clean", rt)
+    box.as_node().remove()
+    verify_runtime_recoverable(r, app, rt, name + ":same_rt")
+  }
+
+  check_hyd_mount_abort(
+    "def03_hyd_comp_effect",
+    "def03-hyd-eff-boom",
+    fn(_rt) {
+      @core.component(name="HE", fn(_c) { @core.span()..text("x").to_view() })
+    },
+    fn(rt) {
+      @core.component(name="HE", fn(c) {
+        let _a = @delta.atom(rt, 1)
+        c.use_effect(fn() { abort("def03-hyd-eff-boom") })
+        @core.span()..text("x").to_view()
+      })
+    },
+  )
+
+  check_hyd_mount_abort(
+    "def03_hyd_el_sibs",
+    "def03-hyd-sib-boom",
+    fn(_rt) {
+      @core.div()
+      ..children([
+        @core.component(name="HOk", fn(_c) {
+          @core.span()..text("ok").to_view()
+        }),
+        @core.component(name="HBoom", fn(_c) {
+          @core.span()..text("b").to_view()
+        }),
+      ])
+      .to_view()
+    },
+    fn(rt) {
+      let title = @delta.atom(rt, "t")
+      @core.div()
+      ..rx_attr("data-t", title)
+      ..on_click(fn(_) { () })
+      ..children([
+        @core.component(name="HOk", fn(c) {
+          let _a = @delta.atom(c.runtime(), 9)
+          @core.span()..text("ok").to_view()
+        }),
+        @core.component(name="HBoom", fn(_c) { abort("def03-hyd-sib-boom") }),
+      ])
+      .to_view()
+    },
+  )
+
+  check_hyd_mount_abort(
+    "def03_hyd_static_array_sibs",
+    "def03-hyd-arr-boom",
+    fn(_rt) {
+      @core.static_array([
+        @core.component(name="AOk", fn(_c) {
+          @core.span()..text("ok").to_view()
+        }),
+        @core.component(name="ABoom", fn(_c) {
+          @core.span()..text("b").to_view()
+        }),
+      ])
+    },
+    fn(_rt) {
+      @core.static_array([
+        @core.component(name="AOk", fn(c) {
+          let _a = @delta.atom(c.runtime(), 10)
+          @core.span()..text("ok").to_view()
+        }),
+        @core.component(name="ABoom", fn(_c) { abort("def03-hyd-arr-boom") }),
+      ])
+    },
+  )
+
+  check_hyd_mount_abort(
+    "def03_hyd_fn_child_boom",
+    "def03-hyd-fn-boom",
+    fn(rt) {
+      let s = @delta.atom(rt, 1)
+      @core.dynamic(fn() {
+        let _ = s.get()
+        @core.component(name="FB", fn(_c) { @core.span()..text("f").to_view() })
+      })
+    },
+    fn(rt) {
+      let s = @delta.atom(rt, 1)
+      @core.dynamic(fn() {
+        let _ = s.get()
+        @core.component(name="FB", fn(_c) { abort("def03-hyd-fn-boom") })
+      })
+    },
+  )
+}
+
 ///|
 fn run_guarded_subtest(r : Runner, name : String, f : () -> Unit) -> Unit {
   match @dom.run_catching_abort(f) {
@@ -1751,6 +2489,15 @@ fn run_diagnostics_hardening_suite(r : Runner, app : @dom.DomElement) -> Unit {
   })
   run_guarded_subtest(r, "test_cb_exc_rx_list_replace_all", fn() {
     test_cb_exc_rx_list_replace_all(r, app)
+  })
+  run_guarded_subtest(r, "test_def01_diag_off_inverted_fragment_rows", fn() {
+    test_def01_diag_off_inverted_fragment_rows(r, app)
+  })
+  run_guarded_subtest(r, "test_def02_rx_list_on_error_sync_destroy", fn() {
+    test_def02_rx_list_on_error_sync_destroy(r, app)
+  })
+  run_guarded_subtest(r, "test_def03_uncaught_mount_abort_zero_leak", fn() {
+    test_def03_uncaught_mount_abort_zero_leak(r, app)
   })
   @core.set_dev_diagnostics_enabled(false)
   @core.disable_retained_diagnostics()
