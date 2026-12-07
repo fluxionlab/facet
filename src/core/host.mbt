@@ -2426,6 +2426,32 @@ fn hydrate_element(
 }
 
 ///|
+fn mount_unhandled_child_csr_fallback(
+  ctx : MountCtx,
+  parent : @dom.DomNode,
+  ref_node : @dom.DomNode?,
+  child : ViewNode,
+  collector : StaticResourceCollector,
+) -> Unit {
+  let csr_ctx : MountCtx = {
+    rt: ctx.rt,
+    root: ctx.root,
+    gen: ctx.gen,
+    context_env: ctx.context_env,
+    hydrate: None,
+    in_controlled_select: ctx.in_controlled_select,
+  }
+  let frag = @dom.create_document_fragment()
+  let ph = @dom.create_comment("unhandledChild").as_node()
+  frag.as_node().append_child(ph)
+  let h = mount_view(csr_ctx, child, ph)
+  collector.add_child_host(h)
+  if ctx.gen.alive {
+    parent.insert_before(frag.as_node(), ref_node)
+  }
+}
+
+///|
 fn hydrate_children_into(
   ctx : MountCtx,
   adapter : &HydrateAdapter,
@@ -2453,61 +2479,112 @@ fn hydrate_children_into(
           let h = mount_empty_host(empty_node, Some(empty_node))
           collector.add_child_host(h)
         } else {
-          let empty_node = adapter.claim_comment("empty")
-          let ph = adapter.claim_comment("unhandledChild")
-          let diag_epoch = track_host_created(HostKind::EmptyHost)
-          let h : EmptyHost = {
-            empty_node,
-            placeholder: ph,
-            destroyed: false,
-            diag_epoch,
+          match adapter.enter_slot("unhandledChild") {
+            SlotEnter::FallbackCsr(parent, ref_node) =>
+              mount_unhandled_child_csr_fallback(
+                ctx, parent, ref_node, child, collector,
+              )
+            SlotEnter::Hydrate(mark) => {
+              defer adapter.exit_slot(mark)
+              let empty_node = adapter.claim_comment("empty")
+              let ph = adapter.claim_comment("unhandledChild")
+              let diag_epoch = track_host_created(HostKind::EmptyHost)
+              let h : EmptyHost = {
+                empty_node,
+                placeholder: ph,
+                destroyed: false,
+                diag_epoch,
+              }
+              collector.add_child_host(h)
+            }
           }
-          collector.add_child_host(h)
         }
       ViewNode::AtomText(source) =>
         if is_element_parent {
           let (h, _ph) = mount_atom_host_hydrate(ctx, adapter, source, None)
           collector.add_child_host(h)
         } else {
-          let (h, _ph) = mount_atom_host_hydrate(
-            ctx,
-            adapter,
-            source,
-            Some("unhandledChild"),
-          )
-          collector.add_child_host(h)
+          match adapter.enter_slot("unhandledChild") {
+            SlotEnter::FallbackCsr(parent, ref_node) =>
+              mount_unhandled_child_csr_fallback(
+                ctx, parent, ref_node, child, collector,
+              )
+            SlotEnter::Hydrate(mark) => {
+              defer adapter.exit_slot(mark)
+              let (h, _ph) = mount_atom_host_hydrate(
+                ctx,
+                adapter,
+                source,
+                Some("unhandledChild"),
+              )
+              collector.add_child_host(h)
+            }
+          }
         }
-      ViewNode::StaticArray(items) => {
-        let (h, _ph) = mount_static_array_host_hydrate(
-          ctx, adapter, items, "unhandledChild",
-        )
-        collector.add_child_host(h)
-      }
+      ViewNode::StaticArray(items) =>
+        match adapter.enter_slot("unhandledChild") {
+          SlotEnter::FallbackCsr(parent, ref_node) =>
+            mount_unhandled_child_csr_fallback(
+              ctx, parent, ref_node, child, collector,
+            )
+          SlotEnter::Hydrate(mark) => {
+            defer adapter.exit_slot(mark)
+            let (h, _ph) = mount_static_array_host_hydrate(
+              ctx, adapter, items, "unhandledChild",
+            )
+            collector.add_child_host(h)
+          }
+        }
       ViewNode::Dynamic(render) =>
         if is_element_parent {
           let (h, _ph) = mount_function_host_hydrate(ctx, adapter, render, None)
           collector.add_child_host(h)
         } else {
-          let (h, _ph) = mount_function_host_hydrate(
-            ctx,
-            adapter,
-            render,
-            Some("unhandledChild"),
-          )
-          collector.add_child_host(h)
+          match adapter.enter_slot("unhandledChild") {
+            SlotEnter::FallbackCsr(parent, ref_node) =>
+              mount_unhandled_child_csr_fallback(
+                ctx, parent, ref_node, child, collector,
+              )
+            SlotEnter::Hydrate(mark) => {
+              defer adapter.exit_slot(mark)
+              let (h, _ph) = mount_function_host_hydrate(
+                ctx,
+                adapter,
+                render,
+                Some("unhandledChild"),
+              )
+              collector.add_child_host(h)
+            }
+          }
         }
-      ViewNode::Component(comp_bp) => {
-        let (h, _ph) = mount_component_host_hydrate(
-          ctx, adapter, comp_bp, "unhandledChild",
-        )
-        collector.add_child_host(h)
-      }
-      ViewNode::Reusable(handle) => {
-        let (h, _ph) = mount_reusable_host_hydrate(
-          ctx, adapter, handle, "unhandledChild",
-        )
-        collector.add_child_host(h)
-      }
+      ViewNode::Component(comp_bp) =>
+        match adapter.enter_slot("unhandledChild") {
+          SlotEnter::FallbackCsr(parent, ref_node) =>
+            mount_unhandled_child_csr_fallback(
+              ctx, parent, ref_node, child, collector,
+            )
+          SlotEnter::Hydrate(mark) => {
+            defer adapter.exit_slot(mark)
+            let (h, _ph) = mount_component_host_hydrate(
+              ctx, adapter, comp_bp, "unhandledChild",
+            )
+            collector.add_child_host(h)
+          }
+        }
+      ViewNode::Reusable(handle) =>
+        match adapter.enter_slot("unhandledChild") {
+          SlotEnter::FallbackCsr(parent, ref_node) =>
+            mount_unhandled_child_csr_fallback(
+              ctx, parent, ref_node, child, collector,
+            )
+          SlotEnter::Hydrate(mark) => {
+            defer adapter.exit_slot(mark)
+            let (h, _ph) = mount_reusable_host_hydrate(
+              ctx, adapter, handle, "unhandledChild",
+            )
+            collector.add_child_host(h)
+          }
+        }
       ViewNode::ContextProvider(cp_bp) =>
         push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
           let child_ctx : MountCtx = {
@@ -2542,13 +2619,24 @@ fn hydrate_children_into(
           )
           collector.add_child_host(h)
         } else {
-          let (h, _ph) = mount_portal_host_hydrate(
-            ctx,
-            adapter,
-            portal_bp,
-            Some("unhandledChild"),
-          )
-          collector.add_child_host(h)
+          match adapter.enter_slot("unhandledChild") {
+            SlotEnter::FallbackCsr(parent, ref_node) => {
+              let (h, _ph) = mount_portal_host_hydrate_fallback(
+                ctx, adapter, portal_bp, parent, ref_node, "unhandledChild",
+              )
+              collector.add_child_host(h)
+            }
+            SlotEnter::Hydrate(mark) => {
+              defer adapter.exit_slot(mark)
+              let (h, _ph) = mount_portal_host_hydrate(
+                ctx,
+                adapter,
+                portal_bp,
+                Some("unhandledChild"),
+              )
+              collector.add_child_host(h)
+            }
+          }
         }
     }
   }
@@ -2641,7 +2729,33 @@ fn mount_static_array_host_hydrate(
         }
       }
       _ => {
-        let (h, _ph) = mount_view_hydrate(ctx, adapter, item, "array item")
+        let h : &Host = match adapter.enter_slot("array item") {
+          SlotEnter::FallbackCsr(parent, ref_node) => {
+            let csr_ctx : MountCtx = {
+              rt: ctx.rt,
+              root: ctx.root,
+              gen: ctx.gen,
+              context_env: ctx.context_env,
+              hydrate: None,
+              in_controlled_select: ctx.in_controlled_select,
+            }
+            let frag = @dom.create_document_fragment()
+            let item_ph = @dom.create_comment("array item").as_node()
+            frag.as_node().append_child(item_ph)
+            let mounted = mount_view(csr_ctx, item, item_ph)
+            if ctx.gen.alive {
+              parent.insert_before(frag.as_node(), ref_node)
+            }
+            mounted
+          }
+          SlotEnter::Hydrate(mark) => {
+            defer adapter.exit_slot(mark)
+            let (mounted, _ph) = mount_view_hydrate(
+              ctx, adapter, item, "array item",
+            )
+            mounted
+          }
+        }
         child_hosts.push(h)
         if first_child is None {
           first_child = Some(FirstArrayChild::ChildHost(h))
@@ -2755,8 +2869,8 @@ fn mount_function_host_hydrate(
       }
     }
     _ =>
-      match adapter.enter_function_structure(anchor_label) {
-        FunctionStructureEnter::FallbackCsr(parent, ref_node) => {
+      match adapter.enter_slot("computed node") {
+        SlotEnter::FallbackCsr(parent, ref_node) => {
           let csr_ctx : MountCtx = {
             rt: ctx.rt,
             root: ctx.root,
@@ -2802,14 +2916,15 @@ fn mount_function_host_hydrate(
             }
           }
         }
-        FunctionStructureEnter::Hydrate => {
+        SlotEnter::Hydrate(mark) => {
+          defer adapter.exit_slot(mark)
           let (inner, child_ph) = ctx.rt.untrack(fn() {
             ctx.rt.without_owner(fn() {
               mount_view_hydrate(ctx, adapter, initial_view, "computed node")
             })
           })
           if host.is_dead() {
-            adapter.exit_function_structure()
+            adapter.exit_slot(mark)
             inner.destroy(false)
             claiming = false
             let dead_ph = match anchor_label {

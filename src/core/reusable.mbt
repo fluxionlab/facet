@@ -368,9 +368,35 @@ fn mount_reusable_host_hydrate(
         ctx.gen.register_reusable(handle)
       }
       let diag_epoch = track_host_created(HostKind::ReusableHost)
-      let (inner_host, inner_placeholder) = ctx.rt.without_owner(fn() {
-        mount_view_hydrate(ctx, adapter, handle.view, "reusable")
-      })
+      let (inner_host, inner_placeholder) = match
+        adapter.enter_slot("reusable") {
+        SlotEnter::FallbackCsr(parent, ref_node) => {
+          let csr_ctx : MountCtx = {
+            rt: ctx.rt,
+            root: ctx.root,
+            gen: ctx.gen,
+            context_env: ctx.context_env,
+            hydrate: None,
+            in_controlled_select: ctx.in_controlled_select,
+          }
+          let frag = @dom.create_document_fragment()
+          let inner_ph = @dom.create_comment("reusable").as_node()
+          frag.as_node().append_child(inner_ph)
+          let inner = ctx.rt.without_owner(fn() {
+            mount_view(csr_ctx, handle.view, inner_ph)
+          })
+          if ctx.gen.alive {
+            parent.insert_before(frag.as_node(), ref_node)
+          }
+          (inner, inner_ph)
+        }
+        SlotEnter::Hydrate(mark) => {
+          defer adapter.exit_slot(mark)
+          ctx.rt.without_owner(fn() {
+            mount_view_hydrate(ctx, adapter, handle.view, "reusable")
+          })
+        }
+      }
       let placeholder = if ctx.gen.alive {
         adapter.claim_comment(anchor_label)
       } else {

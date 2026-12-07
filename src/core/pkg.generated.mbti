@@ -184,6 +184,10 @@ pub fn show(() -> Bool, () -> ViewNode, fallback? : () -> ViewNode) -> ViewNode
 
 pub fn span() -> ElementBuilder
 
+pub fn ssr_slot_close_anchor(String) -> String?
+
+pub fn ssr_slot_open_marker(String) -> String?
+
 pub fn static_array(Array[ViewNode]) -> ViewNode
 
 pub fn strong() -> ElementBuilder
@@ -488,11 +492,6 @@ pub struct FunctionHost {
 }
 pub impl Host for FunctionHost
 
-pub(all) enum FunctionStructureEnter {
-  Hydrate
-  FallbackCsr(@dom.DomNode, @dom.DomNode?)
-}
-
 #derive(Eq, @debug.Debug)
 pub(all) enum HostKind {
   StaticHost
@@ -645,6 +644,11 @@ pub fn[T] RxRef::get(Self[T]) -> T?
 pub fn[T] RxRef::peek(Self[T]) -> T?
 pub fn[T] RxRef::set(Self[T], T?) -> Unit
 
+pub(all) enum SlotEnter {
+  Hydrate(Int32)
+  FallbackCsr(@dom.DomNode, @dom.DomNode?)
+}
+
 pub struct StaticArrayHost {
   // private fields
 }
@@ -725,11 +729,9 @@ pub(open) trait HydrateAdapter {
   fn claim_text(Self, String) -> @dom.DomText
   fn claim_comment(Self, String) -> @dom.DomNode
   fn reconcile_rx_list_tail(Self, String) -> @dom.DomNode
-  fn strip_rx_list_item_start(Self) -> Unit = _
-  fn prepare_rx_list_non_element_row(Self) -> (@dom.DomNode, @dom.DomNode?)? = _
+  fn enter_slot(Self, String) -> SlotEnter = _
+  fn exit_slot(Self, Int32) -> Unit = _
   fn claim_function_text(Self, String, String?) -> @dom.DomText = _
-  fn enter_function_structure(Self, String?) -> FunctionStructureEnter = _
-  fn exit_function_structure(Self) -> Unit = _
   fn is_at_comment(Self, String) -> Bool
   fn current_insertion_point(Self) -> (@dom.DomNode, @dom.DomNode?)
   fn report_list_length_mismatch(Self, Int32, Int32) -> Unit

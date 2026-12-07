@@ -784,16 +784,16 @@ test "SSR M-02 matrix: all 13 ViewNode variants in element-child vs host-slot po
   })
 
   assert_eq(
-    frag_host_html, "<!--fragment start--><!--facet:t-->a<!--facet:/t--><!--empty--><!--unhandledChild--><!--facet:t-->s<!--facet:/t--><!--unhandledChild--><!--facet:t-->dt<!--facet:/t--><!--unhandledChild--><!--facet:d--><span><!--facet:t-->ds<!--facet:/t--></span><!--computed node--><!--unhandledChild--><!--empty--><!--unhandledChild--><!--root-->",
+    frag_host_html, "<!--fragment start--><!--facet:t-->a<!--facet:/t--><!--facet:c--><!--empty--><!--unhandledChild--><!--facet:c--><!--facet:t-->s<!--facet:/t--><!--unhandledChild--><!--facet:c--><!--facet:t-->dt<!--facet:/t--><!--unhandledChild--><!--facet:c--><!--facet:d--><span><!--facet:t-->ds<!--facet:/t--></span><!--computed node--><!--unhandledChild--><!--facet:c--><!--empty--><!--unhandledChild--><!--root-->",
   )
   assert_eq(
     frag_el_html, "<div><!--facet:t-->x<!--facet:/t--><span><!--facet:t-->y<!--facet:/t--></span><!--empty--></div><!--root-->",
   )
   assert_eq(
-    arr_el_html, "<div><!--facet:t-->t<!--facet:/t--><!--facet:0--><span><!--facet:t-->el<!--facet:/t--></span><!--array item--><!--empty--><!--array item--><!--unhandledChild--><!--unhandledChild--></div><!--root-->",
+    arr_el_html, "<div><!--facet:c--><!--facet:t-->t<!--facet:/t--><!--facet:0--><!--facet:a--><span><!--facet:t-->el<!--facet:/t--></span><!--array item--><!--facet:a--><!--empty--><!--array item--><!--unhandledChild--><!--facet:c--><!--unhandledChild--></div><!--root-->",
   )
   assert_eq(
-    arr_host_html, "<!--facet:t-->h<!--facet:/t--><!--facet:t-->ac<!--facet:/t--><!--array item--><!--root-->",
+    arr_host_html, "<!--facet:t-->h<!--facet:/t--><!--facet:a--><!--facet:t-->ac<!--facet:/t--><!--array item--><!--root-->",
   )
   assert_eq(
     atom_el_html, "<div><!--facet:t-->s<!--facet:/t--><!--facet:t-->os<!--facet:/t--><!--facet:0--><!--facet:t-->c3<!--facet:/t--><!--facet:t-->co<!--facet:/t--><!--facet:t-->42<!--facet:/t--><!--facet:t-->30<!--facet:/t--><!--facet:0--><!--facet:0--><!--facet:t-->fs<!--facet:/t--><!--facet:0--></div><!--root-->",
@@ -806,16 +806,16 @@ test "SSR M-02 matrix: all 13 ViewNode variants in element-child vs host-slot po
     dyn_host_html, "<!--facet:t-->root-t<!--facet:/t--><!--root-->|<!--facet:d--><span><!--facet:t-->root-s<!--facet:/t--></span><!--computed node--><!--root-->",
   )
   assert_eq(
-    comp_el_html, "<div><span><!--facet:t-->pro<!--facet:/t--></span><!--unhandledChild--></div><!--root-->",
+    comp_el_html, "<div><!--facet:c--><span><!--facet:t-->pro<!--facet:/t--></span><!--unhandledChild--></div><!--root-->",
   )
   assert_eq(
-    reuse_el_html, "<div><span><!--facet:t-->keep<!--facet:/t--></span><!--reusable--><!--unhandledChild--></div><!--root-->",
+    reuse_el_html, "<div><!--facet:c--><!--facet:u--><span><!--facet:t-->keep<!--facet:/t--></span><!--reusable--><!--unhandledChild--></div><!--root-->",
   )
   assert_eq(
-    reuse_host_html, "<span><!--facet:t-->keep<!--facet:/t--></span><!--reusable--><!--root-->",
+    reuse_host_html, "<!--facet:u--><span><!--facet:t-->keep<!--facet:/t--></span><!--reusable--><!--root-->",
   )
   assert_eq(
-    reuse_destroyed_html, "<div><!--empty--><!--unhandledChild--></div><!--root-->|<!--empty--><!--root-->",
+    reuse_destroyed_html, "<div><!--facet:c--><!--empty--><!--unhandledChild--></div><!--root-->|<!--empty--><!--root-->",
   )
 
   assert_eq(theme.stack_depth(), 0)
@@ -1071,12 +1071,12 @@ test "SSR M-02 matrix: controlled <select> single/multiple, SelectContext penetr
   )
   assert_true(
     single_html.contains(
-      "<option selected=\"true\"><!--facet:t-->A &amp; B<!--facet:/t--><!--unhandledChild--></option>",
+      "<option selected=\"true\"><!--facet:c--><!--facet:t-->A &amp; B<!--facet:/t--><!--unhandledChild--></option>",
     ),
   )
   assert_true(
     single_html.contains(
-      "<option value=\"A &amp; B\" selected=\"true\"><!--facet:t-->Match Static<!--facet:/t--></option><!--array item--><!--unhandledChild-->",
+      "<!--facet:c--><!--facet:a--><option value=\"A &amp; B\" selected=\"true\"><!--facet:t-->Match Static<!--facet:/t--></option><!--array item--><!--unhandledChild-->",
     ),
   )
   assert_true(
@@ -1091,7 +1091,7 @@ test "SSR M-02 matrix: controlled <select> single/multiple, SelectContext penetr
   )
   assert_true(
     single_html.contains(
-      "<option><!--facet:t-->Reused<!--facet:/t--></option><!--reusable--><!--unhandledChild-->",
+      "<!--facet:c--><!--facet:u--><option><!--facet:t-->Reused<!--facet:/t--></option><!--reusable--><!--unhandledChild-->",
     ),
   )
 
@@ -1447,7 +1447,7 @@ test "SSR M-02 matrix: <table> implicit <tbody> wrapping full branch coverage" {
       .to_view(),
     ).html
   assert_eq(
-    t_arr, "<table><tbody><tr><td><!--facet:t-->a<!--facet:/t--></td></tr><!--array item--><!--unhandledChild--></tbody></table><!--root-->",
+    t_arr, "<table><tbody><!--facet:c--><!--facet:a--><tr><td><!--facet:t-->a<!--facet:/t--></td></tr><!--array item--><!--unhandledChild--></tbody></table><!--root-->",
   )
 
   let mut t_rx = ""
@@ -1577,7 +1577,7 @@ test "SSR M-02 matrix: LazyComponent / LazyComponentWith zero loader trigger in 
   assert_eq(lazy_with.is_resolved(), false)
   assert_eq(lazy_with.error(), None)
   assert_eq(
-    combined_html, "<div><!--facet:d--><!--empty--><!--computed node--><!--unhandledChild--><!--facet:t-->wait...<!--facet:/t--><!--unhandledChild--><!--facet:d--><!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--computed node--><!--facet:0--><!--facet:r--><!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--facet:r--><!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--rx list--><!--empty--></div><!--root-->",
+    combined_html, "<div><!--facet:c--><!--facet:d--><!--empty--><!--computed node--><!--unhandledChild--><!--facet:c--><!--facet:t-->wait...<!--facet:/t--><!--unhandledChild--><!--facet:d--><!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--computed node--><!--facet:0--><!--facet:r--><!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--facet:r--><!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--rx list--><!--empty--></div><!--root-->",
   )
   assert_eq(
     portal_lazy_html, "<!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--root-->",
@@ -1810,7 +1810,7 @@ test "SSR DEF-07: balanced <!--facet:d--> .. <!--computed node--> bracket for Dy
   // Nested Dynamic structure branches emit balanced <!--facet:d--> .. <!--computed node--> pairs,
   // while CompactElementHost <li> rows retain zero row comments.
   assert_eq(
-    html_nested, "<div><!--facet:d--><!--fragment start--><!--facet:d--><li><!--facet:t-->a<!--facet:/t--></li><li><!--facet:t-->b<!--facet:/t--></li><!--computed node--><!--unhandledChild--><em><!--facet:t-->tail<!--facet:/t--></em><!--computed node--><!--facet:0--></div><!--root-->",
+    html_nested, "<div><!--facet:d--><!--fragment start--><!--facet:c--><!--facet:d--><li><!--facet:t-->a<!--facet:/t--></li><li><!--facet:t-->b<!--facet:/t--></li><!--computed node--><!--unhandledChild--><em><!--facet:t-->tail<!--facet:/t--></em><!--computed node--><!--facet:0--></div><!--root-->",
   )
   assert_true(!html_nested.contains("<!--rx list item-->"))
   assert_true(!html_nested.contains("<!--facet:r-->"))
@@ -1820,6 +1820,53 @@ test "SSR DEF-07: balanced <!--facet:d--> .. <!--computed node--> bracket for Dy
   assert_eq(
     html_rcdata_rawtext, "<div><textarea>ta</textarea><style>.x{}</style></div><!--root-->",
   )
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "SSR DEF-09: all 5 non-root host slots emit 1:1 balanced brackets while CompactElementHost & RCDATA/RAWTEXT stay zero-bracket" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let mut all5_html = ""
+  let mut rc_html = ""
+  scope.with_scope(() => {
+    let rows = @delta.rx_list(rt, ["compact", "non-el"])
+    let ru = @core.create_reusable(@core.em()..text("U").to_view())
+    let view = @core.div()
+      ..child(
+        @core.static_array([
+          @core.component(fn(_) {
+            @core.dynamic(fn() { @core.span()..text("D").to_view() })
+          }),
+          ru.view(),
+        ]),
+      )
+      ..rx_list(rows, fn(k) {
+        if k == "compact" {
+          @core.p()..text("C").to_view()
+        } else {
+          @core.fragment([@core.span()..text("R").to_view()])
+        }
+      })
+      .to_view()
+    all5_html = @ssr.render_to_string(rt, view).html
+
+    // RCDATA <textarea> with Component / StaticArray / Reusable / RxList emits zero facet:* comments
+    rc_html = @ssr.render_to_string(
+        rt,
+        @core.textarea()
+        ..child(@core.component(fn(_) { @core.text("A") }))
+        ..child(@core.static_array([@core.text("B")]))
+        ..child(ru.view())
+        .to_view(),
+      ).html
+  })
+  assert_eq(
+    all5_html, "<div><!--facet:c--><!--facet:a--><!--facet:d--><span><!--facet:t-->D<!--facet:/t--></span><!--computed node--><!--array item--><!--facet:a--><!--facet:u--><em><!--facet:t-->U<!--facet:/t--></em><!--reusable--><!--array item--><!--unhandledChild--><p><!--facet:t-->C<!--facet:/t--></p><!--facet:r--><!--fragment start--><span><!--facet:t-->R<!--facet:/t--></span><!--rx list item--><!--rx list--></div><!--root-->",
+  )
+  assert_eq(rc_html, "<textarea>AB</textarea><!--root-->")
+  assert_true(!rc_html.contains("<!--facet:"))
   scope.dispose()
   assert_true(rt.diagnostics().is_clean())
 }

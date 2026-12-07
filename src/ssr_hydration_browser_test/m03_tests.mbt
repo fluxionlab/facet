@@ -3388,6 +3388,1033 @@ fn test_m03_def07_def08_regressions(r : Runner) -> Unit {
 }
 
 ///|
+/// Regression matrix for DEF-09 (all 11 failures across RxList non-element rows
+/// C9-1a..1d and StaticArray/Component/Reusable host slots C9-9/10/12/13/14/15)
+/// plus derivative variants (Element <-> Component drift, nested Component /
+/// StaticArray containing RxList drift, missing unhandledChild / rx list item
+/// anchor non-swallowing, and synchronous reentrant self-destroy during & after
+/// slot drift).
+fn test_m03_def09_unified_slot_bounds_regressions(r : Runner) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  // =========================================================================
+  // DEF-09 Category 1: RxList non-element row cross-structure drifts (C9-1a..1d)
+  // =========================================================================
+
+  // C9-1a: Row 0 Fragment([span, em]) -> Fragment([p]), Row 1 no-id div, Row 2 div#id
+  {
+    let rows = @delta.rx_list(rt, ["r0", "r1", "r2"])
+    let ssr_view = @core.div()
+      ..id("d9-1a")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.fragment([
+            @core.span()..id("d9-1a-s")..text("S").to_view(),
+            @core.em()..id("d9-1a-e")..text("E").to_view(),
+          ])
+        } else if k == "r1" {
+          @core.div()..class("d9-1a-noid")..text("R1").to_view()
+        } else {
+          @core.div()..id("d9-1a-r2")..text("R2").to_view()
+        }
+      })
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-1a")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.fragment([@core.p()..id("d9-1a-p")..text("P").to_view()])
+        } else if k == "r1" {
+          @core.div()..class("d9-1a-noid")..text("R1").to_view()
+        } else if k == "r2" {
+          @core.div()..id("d9-1a-r2")..text("R2").to_view()
+        } else {
+          @core.div()..text(k).to_view()
+        }
+      })
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let r1_before = app.query_selector("div.d9-1a-noid").unwrap()
+    let r2_before = @dom.get_element_by_id("d9-1a-r2").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 C9-1a: mismatch reported & row1 (no-id) preserves identity",
+      has_mismatch_kind(m, TagMismatch) &&
+      has_mismatch_kind(m, OrphanNode) &&
+      @dom.get_element_by_id("d9-1a-p") is Some(_) &&
+      @dom.get_element_by_id("d9-1a-s") is None &&
+      @dom.get_element_by_id("d9-1a-e") is None &&
+      r1_before.same_element(app.query_selector("div.d9-1a-noid").unwrap()),
+    )
+    r.check(
+      "DEF-09 C9-1a: row2 (with-id) preserves identity & no residual markers",
+      r2_before.same_element(@dom.get_element_by_id("d9-1a-r2").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    rows.push("R3")
+    rows.reposition(2, 0)
+    r.check_eq_str(
+      "DEF-09 C9-1a: post-heal push+reposition works",
+      @dom.get_element_by_id("d9-1a").unwrap().as_node().text_content(),
+      "R2PR1R3",
+    )
+    root.destroy()
+    rows.dispose()
+  }
+
+  // C9-1b: Row 0 Fragment([span, em]) -> Text("t0"), Row 1 div#r1 preserves identity
+  {
+    let rows = @delta.rx_list(rt, ["r0", "r1"])
+    let ssr_view = @core.div()
+      ..id("d9-1b")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.fragment([
+            @core.span()..id("d9-1b-s")..text("S").to_view(),
+            @core.em()..id("d9-1b-e")..text("E").to_view(),
+          ])
+        } else {
+          @core.div()..id("d9-1b-r1")..text("R1").to_view()
+        }
+      })
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-1b")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.text("t0")
+        } else {
+          @core.div()..id("d9-1b-r1")..text("R1").to_view()
+        }
+      })
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let r1_before = @dom.get_element_by_id("d9-1b-r1").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 C9-1b: mismatch reported & row1 preserves identity & no residual markers",
+      has_mismatch_kind(m, TextMismatch) &&
+      @dom.get_element_by_id("d9-1b-s") is None &&
+      @dom.get_element_by_id("d9-1b-e") is None &&
+      r1_before.same_element(@dom.get_element_by_id("d9-1b-r1").unwrap()) &&
+      @dom.get_element_by_id("d9-1b").unwrap().as_node().text_content() ==
+      "t0R1" &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+    rows.dispose()
+  }
+
+  // C9-1c: Row 0 StaticArray([span, em]) -> Empty, Row 1 div#r1 preserves identity
+  {
+    let rows = @delta.rx_list(rt, ["r0", "r1"])
+    let ssr_view = @core.div()
+      ..id("d9-1c")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.static_array([
+            @core.span()..id("d9-1c-s")..text("S").to_view(),
+            @core.em()..id("d9-1c-e")..text("E").to_view(),
+          ])
+        } else {
+          @core.div()..id("d9-1c-r1")..text("R1").to_view()
+        }
+      })
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-1c")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.empty()
+        } else {
+          @core.div()..id("d9-1c-r1")..text("R1").to_view()
+        }
+      })
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let r1_before = @dom.get_element_by_id("d9-1c-r1").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 C9-1c: mismatch reported & row1 preserves identity & no residual markers",
+      !m.is_empty() &&
+      @dom.get_element_by_id("d9-1c-s") is None &&
+      @dom.get_element_by_id("d9-1c-e") is None &&
+      r1_before.same_element(@dom.get_element_by_id("d9-1c-r1").unwrap()) &&
+      @dom.get_element_by_id("d9-1c").unwrap().as_node().text_content() == "R1" &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+    rows.dispose()
+  }
+
+  // C9-1d: Row 0 nested RxList([li, li]) -> Fragment([p]), Row 1 div#r1 preserves identity
+  {
+    let inner = @delta.rx_list(rt, ["i1", "i2"])
+    let rows = @delta.rx_list(rt, ["r0", "r1"])
+    let ssr_view = @core.div()
+      ..id("d9-1d")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.rx_list(inner, fn(s) {
+            @core.li()..id("d9-1d-" + s)..text(s).to_view()
+          })
+        } else {
+          @core.div()..id("d9-1d-r1")..text("R1").to_view()
+        }
+      })
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-1d")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.fragment([@core.p()..id("d9-1d-p")..text("P").to_view()])
+        } else {
+          @core.div()..id("d9-1d-r1")..text("R1").to_view()
+        }
+      })
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let r1_before = @dom.get_element_by_id("d9-1d-r1").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 C9-1d: nested RxList row -> Fragment([p]) preserves row1 identity",
+      !m.is_empty() &&
+      @dom.get_element_by_id("d9-1d-i1") is None &&
+      @dom.get_element_by_id("d9-1d-i2") is None &&
+      @dom.get_element_by_id("d9-1d-p") is Some(_) &&
+      r1_before.same_element(@dom.get_element_by_id("d9-1d-r1").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+    rows.dispose()
+    inner.dispose()
+  }
+
+  // =========================================================================
+  // DEF-09 Category 2: StaticArray / Component / Reusable host-slot drifts
+  // (C9-9, C9-10, C9-12, C9-13, C9-14, C9-15)
+  // =========================================================================
+
+  // C9-9: StaticArray([Fragment([span, em]), div#sib]) -> StaticArray([Fragment([p]), div#sib])
+  {
+    let ssr_view = @core.div()
+      ..id("d9-9")
+      ..child(
+        @core.static_array([
+          @core.fragment([
+            @core.span()..id("d9-9-s")..text("S").to_view(),
+            @core.em()..id("d9-9-e")..text("E").to_view(),
+          ]),
+          @core.div()..id("d9-9-sib")..text("SIB9").to_view(),
+        ]),
+      )
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-9")
+      ..child(
+        @core.static_array([
+          @core.fragment([@core.p()..id("d9-9-p")..text("P").to_view()]),
+          @core.div()..id("d9-9-sib")..text("SIB9").to_view(),
+        ]),
+      )
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let sib_before = @dom.get_element_by_id("d9-9-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 C9-9: StaticArray item Fragment([span,em])->Fragment([p]) preserves item1 identity",
+      has_mismatch_kind(m, TagMismatch) &&
+      @dom.get_element_by_id("d9-9-s") is None &&
+      @dom.get_element_by_id("d9-9-e") is None &&
+      @dom.get_element_by_id("d9-9-p") is Some(_) &&
+      sib_before.same_element(@dom.get_element_by_id("d9-9-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+  }
+
+  // C9-10: Component(Fragment([span, em])) -> Component(Fragment([p])) preserves no-id & with-id siblings
+  {
+    let clicks = Ref(0)
+    let ssr_view = @core.div()
+      ..id("d9-10")
+      ..child(
+        @core.component(fn(_) {
+          @core.fragment([
+            @core.span()..id("d9-10-s")..text("S").to_view(),
+            @core.em()..id("d9-10-e")..text("E").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..class("d9-10-noid")..text("NOID"))
+      ..child_el(@core.el("b")..id("d9-10-sib")..text("SIB10"))
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-10")
+      ..child(
+        @core.component(fn(_) {
+          @core.fragment([
+            @core.p()
+            ..id("d9-10-p")
+            ..on_click(fn(_) { clicks.val = clicks.val + 1 })
+            ..text("P")
+            .to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..class("d9-10-noid")..text("NOID"))
+      ..child_el(@core.el("b")..id("d9-10-sib")..text("SIB10"))
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let noid_before = app.query_selector("b.d9-10-noid").unwrap()
+    let sib_before = @dom.get_element_by_id("d9-10-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    @dom.get_element_by_id("d9-10-p").unwrap().click()
+    r.check(
+      "DEF-09 C9-10: Component Fragment([span,em])->Fragment([p]) preserves sibling identity & event",
+      has_mismatch_kind(m, TagMismatch) &&
+      clicks.val == 1 &&
+      @dom.get_element_by_id("d9-10-s") is None &&
+      @dom.get_element_by_id("d9-10-e") is None &&
+      noid_before.same_element(app.query_selector("b.d9-10-noid").unwrap()) &&
+      sib_before.same_element(@dom.get_element_by_id("d9-10-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+  }
+
+  // C9-12: Reusable(Fragment([span, em])) -> Reusable(Fragment([p])) preserves sibling + cross-parent move
+  {
+    let ssr_h = @core.create_reusable(
+      @core.fragment([
+        @core.span()..id("d9-12-s")..text("S").to_view(),
+        @core.em()..id("d9-12-e")..text("E").to_view(),
+      ]),
+    )
+    let cli_h = @core.create_reusable(
+      @core.fragment([@core.p()..id("d9-12-p")..text("P").to_view()]),
+    )
+    let ssr_direct = @core.div()
+      ..id("d9-12-direct")
+      ..child(ssr_h.view())
+      ..child_el(@core.el("b")..id("d9-12-sib")..text("SIB12"))
+      .to_view()
+    let cli_direct = @core.div()
+      ..id("d9-12-direct")
+      ..child(cli_h.view())
+      ..child_el(@core.el("b")..id("d9-12-sib")..text("SIB12"))
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_direct) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let sib_before = @dom.get_element_by_id("d9-12-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_direct,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 C9-12: Reusable Fragment([span,em])->Fragment([p]) preserves sibling identity",
+      has_mismatch_kind(m, TagMismatch) &&
+      @dom.get_element_by_id("d9-12-s") is None &&
+      @dom.get_element_by_id("d9-12-e") is None &&
+      @dom.get_element_by_id("d9-12-p") is Some(_) &&
+      sib_before.same_element(@dom.get_element_by_id("d9-12-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+    ssr_h.destroy()
+
+    // Also verify post-heal cross-parent move of a drifted Reusable preserves rebuilt node identity
+    let show_in_a = @delta.atom(rt, true)
+    let ssr_mv = @core.create_reusable(
+      @core.fragment([
+        @core.span()..id("d9-12m-s")..text("S").to_view(),
+        @core.em()..id("d9-12m-e")..text("E").to_view(),
+      ]),
+    )
+    let cli_mv = @core.create_reusable(
+      @core.fragment([@core.p()..id("d9-12m-p")..text("MP").to_view()]),
+    )
+    let make_mv = fn(h : @core.ReusableHandle) {
+      @core.div()
+      ..id("d9-12m")
+      ..child_el(
+        @core.div()
+        ..id("d9-12m-a")
+        ..child(
+          @core.dynamic(fn() {
+            if show_in_a.get() {
+              h.view()
+            } else {
+              @core.empty()
+            }
+          }),
+        )
+        ..child_el(@core.el("b")..id("d9-12m-sib")..text("SIB12M")),
+      )
+      ..child_el(
+        @core.div()
+        ..id("d9-12m-b")
+        ..child(
+          @core.dynamic(fn() {
+            if !show_in_a.get() {
+              h.view()
+            } else {
+              @core.empty()
+            }
+          }),
+        ),
+      )
+      .to_view()
+    }
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, make_mv(ssr_mv)) catch {
+        _ => abort("ssr err")
+      }).html,
+    )
+    let sib_m_before = @dom.get_element_by_id("d9-12m-sib").unwrap()
+    let mm : Array[@hydration.HydrationMismatch] = []
+    let rm = @hydration.hydrate_root(
+      rt,
+      app,
+      make_mv(cli_mv),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { mm.push(x) }),
+    )
+    let healed_p = @dom.get_element_by_id("d9-12m-p").unwrap()
+    show_in_a.set(false)
+    r.check(
+      "DEF-09 C9-12 move: post-heal cross-parent move preserves healed node & sibling identity",
+      has_mismatch_kind(mm, TagMismatch) &&
+      sib_m_before.same_element(@dom.get_element_by_id("d9-12m-sib").unwrap()) &&
+      healed_p.same_element(
+        @dom.get_element_by_id("d9-12m-b")
+        .unwrap()
+        .query_selector("#d9-12m-p")
+        .unwrap(),
+      ) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    rm.destroy()
+    ssr_mv.destroy()
+    show_in_a.dispose()
+  }
+
+  // C9-13: Component(Element(span)) -> Component(Empty) preserves sibling identity
+  {
+    let ssr_view = @core.div()
+      ..id("d9-13")
+      ..child(
+        @core.component(fn(_) {
+          @core.span()..id("d9-13-s")..text("S").to_view()
+        }),
+      )
+      ..child_el(@core.el("b")..id("d9-13-sib")..text("SIB13"))
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-13")
+      ..child(@core.component(fn(_) { @core.empty() }))
+      ..child_el(@core.el("b")..id("d9-13-sib")..text("SIB13"))
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let sib_before = @dom.get_element_by_id("d9-13-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 C9-13: Component Element(span)->Empty preserves sibling identity",
+      !m.is_empty() &&
+      @dom.get_element_by_id("d9-13-s") is None &&
+      sib_before.same_element(@dom.get_element_by_id("d9-13-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+  }
+
+  // C9-14: StaticArray([Element(span), div#sib]) -> StaticArray([Empty, div#sib])
+  {
+    let ssr_view = @core.div()
+      ..id("d9-14")
+      ..child(
+        @core.static_array([
+          @core.span()..id("d9-14-s")..text("S").to_view(),
+          @core.div()..id("d9-14-sib")..text("SIB14").to_view(),
+        ]),
+      )
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-14")
+      ..child(
+        @core.static_array([
+          @core.empty(),
+          @core.div()..id("d9-14-sib")..text("SIB14").to_view(),
+        ]),
+      )
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let sib_before = @dom.get_element_by_id("d9-14-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 C9-14: StaticArray Element(span)->Empty preserves item1 identity",
+      !m.is_empty() &&
+      @dom.get_element_by_id("d9-14-s") is None &&
+      sib_before.same_element(@dom.get_element_by_id("d9-14-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+  }
+
+  // C9-15: StaticArray([Fragment([Component(span), em]), div#sib]) -> StaticArray([Element(p), div#sib])
+  {
+    let ssr_view = @core.div()
+      ..id("d9-15")
+      ..child(
+        @core.static_array([
+          @core.fragment([
+            @core.component(fn(_) {
+              @core.span()..id("d9-15-c")..text("C").to_view()
+            }),
+            @core.em()..id("d9-15-e")..text("E").to_view(),
+          ]),
+          @core.div()..id("d9-15-sib")..text("SIB15").to_view(),
+        ]),
+      )
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-15")
+      ..child(
+        @core.static_array([
+          @core.p()..id("d9-15-p")..text("P").to_view(),
+          @core.div()..id("d9-15-sib")..text("SIB15").to_view(),
+        ]),
+      )
+      .to_view()
+    let ssr = @ssr.render_to_string(rt, ssr_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let sib_before = @dom.get_element_by_id("d9-15-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 C9-15: StaticArray Fragment([Component,em])->Element(p) preserves item1 identity",
+      has_mismatch_kind(m, TagMismatch) &&
+      @dom.get_element_by_id("d9-15-c") is None &&
+      @dom.get_element_by_id("d9-15-e") is None &&
+      @dom.get_element_by_id("d9-15-p") is Some(_) &&
+      sib_before.same_element(@dom.get_element_by_id("d9-15-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+  }
+
+  // =========================================================================
+  // DEF-09 Derivative variants:
+  // (a) Element <-> Component bidirectional drift before no-id & with-id siblings
+  // (b) Nested Component / StaticArray containing RxList drift
+  // (c) Missing <!--unhandledChild--> & <!--rx list item--> anchor non-swallowing
+  // (d) Synchronous reentrant root.destroy() inside drifted Component/StaticArray/RxList
+  // =========================================================================
+
+  // (a1) Element(span) -> Component(Fragment([p1, p2])) before no-id & with-id siblings
+  {
+    let ssr_view = @core.div()
+      ..id("d9-ec1")
+      ..child_el(@core.span()..id("d9-ec1-old")..text("OLD"))
+      ..child_el(@core.el("b")..class("d9-ec1-noid")..text("N1"))
+      ..child_el(@core.el("b")..id("d9-ec1-sib")..text("S1"))
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-ec1")
+      ..child(
+        @core.component(fn(_) {
+          @core.fragment([
+            @core.p()..id("d9-ec1-p1")..text("P1").to_view(),
+            @core.p()..id("d9-ec1-p2")..text("P2").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..class("d9-ec1-noid")..text("N1"))
+      ..child_el(@core.el("b")..id("d9-ec1-sib")..text("S1"))
+      .to_view()
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, ssr_view) catch { _ => abort("ssr err") }).html,
+    )
+    let noid_before = app.query_selector("b.d9-ec1-noid").unwrap()
+    let sib_before = @dom.get_element_by_id("d9-ec1-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 deriv Element->Component(Fragment): preserves both no-id and with-id siblings",
+      has_mismatch_kind(m, TagMismatch) &&
+      @dom.get_element_by_id("d9-ec1-old") is None &&
+      @dom.get_element_by_id("d9-ec1-p1") is Some(_) &&
+      @dom.get_element_by_id("d9-ec1-p2") is Some(_) &&
+      noid_before.same_element(app.query_selector("b.d9-ec1-noid").unwrap()) &&
+      sib_before.same_element(@dom.get_element_by_id("d9-ec1-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+  }
+
+  // (a2) Component(Fragment([span, em])) -> Element(p) before no-id & with-id siblings
+  {
+    let ssr_view = @core.div()
+      ..id("d9-ec2")
+      ..child(
+        @core.component(fn(_) {
+          @core.fragment([
+            @core.span()..id("d9-ec2-s")..text("S").to_view(),
+            @core.em()..id("d9-ec2-e")..text("E").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..class("d9-ec2-noid")..text("N2"))
+      ..child_el(@core.el("b")..id("d9-ec2-sib")..text("S2"))
+      .to_view()
+    let cli_view = @core.div()
+      ..id("d9-ec2")
+      ..child_el(@core.p()..id("d9-ec2-p")..text("P"))
+      ..child_el(@core.el("b")..class("d9-ec2-noid")..text("N2"))
+      ..child_el(@core.el("b")..id("d9-ec2-sib")..text("S2"))
+      .to_view()
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, ssr_view) catch { _ => abort("ssr err") }).html,
+    )
+    let noid_before = app.query_selector("b.d9-ec2-noid").unwrap()
+    let sib_before = @dom.get_element_by_id("d9-ec2-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 deriv Component(Fragment)->Element: preserves both no-id and with-id siblings",
+      has_mismatch_kind(m, TagMismatch) &&
+      @dom.get_element_by_id("d9-ec2-s") is None &&
+      @dom.get_element_by_id("d9-ec2-e") is None &&
+      @dom.get_element_by_id("d9-ec2-p") is Some(_) &&
+      noid_before.same_element(app.query_selector("b.d9-ec2-noid").unwrap()) &&
+      sib_before.same_element(@dom.get_element_by_id("d9-ec2-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+  }
+
+  // (b1) Nested Component containing RxList shrink + sibling Component preservation
+  {
+    let ssr_l = @delta.rx_list(rt, ["a", "b", "c"])
+    let cli_l = @delta.rx_list(rt, ["a"])
+    let make_comp_rx = fn(l : @delta.RxList[String]) {
+      @core.div()
+      ..id("d9-crx")
+      ..child(
+        @core.component(fn(_) {
+          @core.fragment([
+            @core.component(fn(_) {
+              @core.rx_list(l, fn(s) {
+                @core.span()..id("d9-crx-" + s)..text(s).to_view()
+              })
+            }),
+            @core.em()..id("d9-crx-em")..text("EM").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..id("d9-crx-sib")..text("SIB"))
+      .to_view()
+    }
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, make_comp_rx(ssr_l)) catch {
+        _ => abort("ssr err")
+      }).html,
+    )
+    let a_before = @dom.get_element_by_id("d9-crx-a").unwrap()
+    let em_before = @dom.get_element_by_id("d9-crx-em").unwrap()
+    let sib_before = @dom.get_element_by_id("d9-crx-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      make_comp_rx(cli_l),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 deriv nested Component(RxList) shrink: ListLengthMismatch & a/em/sib all preserved",
+      has_mismatch_kind(m, ListLengthMismatch) &&
+      @dom.get_element_by_id("d9-crx-b") is None &&
+      @dom.get_element_by_id("d9-crx-c") is None &&
+      a_before.same_element(@dom.get_element_by_id("d9-crx-a").unwrap()) &&
+      em_before.same_element(@dom.get_element_by_id("d9-crx-em").unwrap()) &&
+      sib_before.same_element(@dom.get_element_by_id("d9-crx-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    cli_l.push("d")
+    r.check_eq_str(
+      "DEF-09 deriv nested Component(RxList): post-heal push works",
+      @dom.get_element_by_id("d9-crx").unwrap().as_node().text_content(),
+      "adEMSIB",
+    )
+    root.destroy()
+    ssr_l.dispose()
+    cli_l.dispose()
+  }
+
+  // (b2) StaticArray containing non-element RxList shrinking to 0 rows before matched item1
+  {
+    let ssr_l = @delta.rx_list(rt, ["x", "y"])
+    let cli_l : @delta.RxList[String] = @delta.rx_list(rt, [])
+    let make_sa_rx = fn(l : @delta.RxList[String]) {
+      @core.div()
+      ..id("d9-sarx")
+      ..child(
+        @core.static_array([
+          @core.rx_list(l, fn(s) {
+            @core.fragment([
+              @core.span()..id("d9-sarx-" + s)..text(s).to_view(),
+              @core.em()..text("!").to_view(),
+            ])
+          }),
+          @core.div()..id("d9-sarx-sib")..text("SIB").to_view(),
+        ]),
+      )
+      .to_view()
+    }
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, make_sa_rx(ssr_l)) catch {
+        _ => abort("ssr err")
+      }).html,
+    )
+    let sib_before = @dom.get_element_by_id("d9-sarx-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      make_sa_rx(cli_l),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 deriv StaticArray(RxList 2->0): ListLengthMismatch, extra rows cleaned, sib preserved",
+      has_mismatch_kind(m, ListLengthMismatch) &&
+      @dom.get_element_by_id("d9-sarx-x") is None &&
+      @dom.get_element_by_id("d9-sarx-y") is None &&
+      sib_before.same_element(@dom.get_element_by_id("d9-sarx-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    cli_l.push("z")
+    r.check_eq_str(
+      "DEF-09 deriv StaticArray(RxList 2->0): post-heal push works",
+      @dom.get_element_by_id("d9-sarx").unwrap().as_node().text_content(),
+      "z!SIB",
+    )
+    root.destroy()
+    ssr_l.dispose()
+    cli_l.dispose()
+  }
+
+  // (c) Missing <!--unhandledChild--> & <!--rx list item--> anchors must NOT swallow siblings
+  {
+    let v_uh = @core.div()
+      ..id("d9-miss-uh")
+      ..child(
+        @core.component(fn(_) {
+          @core.span()..id("d9-miss-c1")..text("C1").to_view()
+        }),
+      )
+      ..child_el(@core.span()..id("d9-miss-s1")..text("S1"))
+      .to_view()
+    let ssr_uh = @ssr.render_to_string(rt, v_uh) catch { _ => abort("ssr err") }
+    app.set_inner_html(replace_all(ssr_uh.html, "<!--unhandledChild-->", ""))
+    let c1_before = @dom.get_element_by_id("d9-miss-c1").unwrap()
+    let s1_before = @dom.get_element_by_id("d9-miss-s1").unwrap()
+    let m_uh : Array[@hydration.HydrationMismatch] = []
+    let r_uh = @hydration.hydrate_root(
+      rt,
+      app,
+      v_uh,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m_uh.push(x) }),
+    )
+    r.check(
+      "DEF-09 missing <!--unhandledChild-->: CommentAnchorMissing without swallowing sibling",
+      count_mismatch_kind(m_uh, CommentAnchorMissing) == 1 &&
+      c1_before.same_element(@dom.get_element_by_id("d9-miss-c1").unwrap()) &&
+      s1_before.same_element(@dom.get_element_by_id("d9-miss-s1").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_uh.destroy()
+
+    let r_list = @delta.rx_list(rt, ["f", "e"])
+    let v_rli = @core.div()
+      ..id("d9-miss-rli")
+      ..rx_list(r_list, fn(k) {
+        if k == "f" {
+          @core.fragment([@core.span()..id("d9-miss-rf")..text("F").to_view()])
+        } else {
+          @core.div()..id("d9-miss-re")..text("E").to_view()
+        }
+      })
+      .to_view()
+    let ssr_rli = @ssr.render_to_string(rt, v_rli) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(replace_all(ssr_rli.html, "<!--rx list item-->", ""))
+    let rf_before = @dom.get_element_by_id("d9-miss-rf").unwrap()
+    let re_before = @dom.get_element_by_id("d9-miss-re").unwrap()
+    let m_rli : Array[@hydration.HydrationMismatch] = []
+    let r_rli = @hydration.hydrate_root(
+      rt,
+      app,
+      v_rli,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m_rli.push(x) }),
+    )
+    r.check(
+      "DEF-09 missing <!--rx list item-->: CommentAnchorMissing without swallowing next row",
+      count_mismatch_kind(m_rli, CommentAnchorMissing) == 1 &&
+      rf_before.same_element(@dom.get_element_by_id("d9-miss-rf").unwrap()) &&
+      re_before.same_element(@dom.get_element_by_id("d9-miss-re").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_rli.destroy()
+    r_list.dispose()
+  }
+
+  // (d) Synchronous reentrant root.destroy() during drifted Component/StaticArray hydration
+  {
+    let ssr_reent = @core.div()
+      ..id("d9-reent")
+      ..child(
+        @core.static_array([
+          @core.fragment([
+            @core.span()..id("d9-re-s")..text("S").to_view(),
+            @core.em()..id("d9-re-e")..text("E").to_view(),
+          ]),
+          @core.span()..id("d9-re-sib")..text("SIB").to_view(),
+        ]),
+      )
+      .to_view()
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, ssr_reent) catch { _ => abort("ssr err") }).html,
+    )
+    let root = @core.create_root(rt, app)
+    let cli_reent = @core.div()
+      ..id("d9-reent")
+      ..child(
+        @core.static_array([
+          @core.component(fn(ctx) {
+            ctx.use_effect(fn() {
+              root.destroy()
+              None
+            })
+            @core.p()..id("d9-re-p")..text("P").to_view()
+          }),
+          @core.span()..id("d9-re-sib")..text("SIB").to_view(),
+        ]),
+      )
+      .to_view()
+    @hydration.hydrate_into_root(root, cli_reent)
+    r.check_clean(
+      "DEF-09 deriv reentrant self-destroy during slot drift: clean", rt,
+    )
+  }
+
+  // (e) Root-level StaticArray drift with leading & trailing <style data-facet-ssr>
+  {
+    let ssr_root_sa = @core.static_array([
+      @core.fragment([
+        @core.span()..id("d9-rsa-s")..text("S").to_view(),
+        @core.em()..id("d9-rsa-e")..text("E").to_view(),
+      ]),
+      @core.div()..id("d9-rsa-sib")..text("RSIB").to_view(),
+    ])
+    let cli_root_sa = @core.static_array([
+      @core.fragment([@core.p()..id("d9-rsa-p")..text("P").to_view()]),
+      @core.div()..id("d9-rsa-sib")..text("RSIB").to_view(),
+    ])
+    let ssr_str = (@ssr.render_to_string(rt, ssr_root_sa) catch {
+        _ => abort("ssr err")
+      }).html
+    app.set_inner_html(
+      "<style data-facet-ssr id=\"d9-rsa-st1\">.a{}</style>" +
+      ssr_str +
+      "<style data-facet-ssr id=\"d9-rsa-st2\">.b{}</style>",
+    )
+    let st1_before = @dom.get_element_by_id("d9-rsa-st1").unwrap()
+    let st2_before = @dom.get_element_by_id("d9-rsa-st2").unwrap()
+    let sib_before = @dom.get_element_by_id("d9-rsa-sib").unwrap()
+    let m : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_root_sa,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m.push(x) }),
+    )
+    r.check(
+      "DEF-09 deriv root StaticArray drift: sibling & both <style data-facet-ssr> preserved",
+      has_mismatch_kind(m, TagMismatch) &&
+      @dom.get_element_by_id("d9-rsa-s") is None &&
+      @dom.get_element_by_id("d9-rsa-e") is None &&
+      @dom.get_element_by_id("d9-rsa-p") is Some(_) &&
+      sib_before.same_element(@dom.get_element_by_id("d9-rsa-sib").unwrap()) &&
+      st1_before.same_element(@dom.get_element_by_id("d9-rsa-st1").unwrap()) &&
+      st2_before.same_element(@dom.get_element_by_id("d9-rsa-st2").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    root.destroy()
+  }
+
+  // (f) Host-slot Fragment Portal <-> Element bidirectional drift
+  {
+    let (_, portal_root) = fresh_host_pair()
+    let ssr_p = @core.fragment([
+      @core.portal_to_id(
+        "portal-root",
+        @core.span()..id("d9-fp-in")..text("INP").to_view(),
+      ),
+      @core.el("b")..id("d9-fp-sib")..text("FPSIB").to_view(),
+    ])
+    let cli_el = @core.fragment([
+      @core.p()..id("d9-fp-p")..text("P").to_view(),
+      @core.el("b")..id("d9-fp-sib")..text("FPSIB").to_view(),
+    ])
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, ssr_p) catch { _ => abort("ssr err") }).html,
+    )
+    let sib1 = @dom.get_element_by_id("d9-fp-sib").unwrap()
+    let m1 : Array[@hydration.HydrationMismatch] = []
+    let r1 = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_el,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(x) { m1.push(x) }),
+    )
+    r.check(
+      "DEF-09 deriv Fragment Portal->Element: sibling preserved & zero facet markers",
+      has_mismatch_kind(m1, TagMismatch) &&
+      @dom.get_element_by_id("d9-fp-p") is Some(_) &&
+      sib1.same_element(@dom.get_element_by_id("d9-fp-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r1.destroy()
+
+    // Reverse: Fragment Element -> Portal (with live portal container)
+    let (_, portal_root2) = fresh_host_pair()
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, cli_el) catch { _ => abort("ssr err") }).html,
+    )
+    let sib2 = @dom.get_element_by_id("d9-fp-sib").unwrap()
+    let m2 : Array[@hydration.HydrationMismatch] = []
+    let r2 = @hydration.hydrate_root(
+      rt,
+      app,
+      ssr_p,
+      options=@hydration.HydrateOptions::new(
+        portals={ "portal-root": portal_root2 },
+        on_mismatch=fn(x) { m2.push(x) },
+      ),
+    )
+    r.check(
+      "DEF-09 deriv Fragment Element->Portal: sibling preserved & portal live",
+      has_mismatch_kind(m2, TagMismatch) &&
+      @dom.get_element_by_id("d9-fp-p") is None &&
+      @dom.get_element_by_id("d9-fp-in") is Some(_) &&
+      sib2.same_element(@dom.get_element_by_id("d9-fp-sib").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r2.destroy()
+    ignore(portal_root)
+  }
+
+  r.check_clean("DEF-09 unified slot bounds regressions: clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
 fn run_m03_tests(r : Runner) -> Unit {
   test_m03_text_and_empty_sentinel_drift(r)
   test_m03_static_attr_id_bool_svg_class_drift(r)
@@ -3400,4 +4427,5 @@ fn run_m03_tests(r : Runner) -> Unit {
   test_m03_drift_with_reentrant_self_destroy(r)
   test_m03_adversarial_compound_drifts(r)
   test_m03_def07_def08_regressions(r)
+  test_m03_def09_unified_slot_bounds_regressions(r)
 }

@@ -278,6 +278,14 @@ fn emit_comment(out : StringBuilder, label : String) -> Unit {
 }
 
 ///|
+fn emit_slot_open(out : StringBuilder, close_anchor : String) -> Unit {
+  match @core.ssr_slot_open_marker(close_anchor) {
+    Some(marker) => emit_comment(out, marker)
+    None => ()
+  }
+}
+
+///|
 priv enum SelectContext {
   Single(String)
   Multiple(Array[String])
@@ -1295,10 +1303,9 @@ fn serialize_dynamic_ssr(
       }
     }
     _ => {
-      // LL(1) opening bracket paired 1:1 with `<!--computed node-->` so
-      // `hydrate_root` can unambiguously distinguish Structure vs Text branches
-      // and bound local self-healing across arbitrary nested/multi-node subtrees.
-      emit_comment(out, "facet:d")
+      // LL(1) opening bracket paired 1:1 with `<!--computed node-->` via
+      // single-source-of-truth `@core.ssr_slot_open_marker`.
+      emit_slot_open(out, "computed node")
       serialize_host_slot(ctx, out, evaluated, "computed node", select_ctx)
       match anchor_label {
         Some(lbl) => emit_comment(out, lbl)
@@ -1336,7 +1343,10 @@ fn serialize_static_array_ssr(
       @core.ViewNode::Text(s) => emit_normal_text_unit(ctx, out, s)
       @core.ViewNode::BoolText(b) =>
         emit_normal_text_unit(ctx, out, @dom.normalize_bool_text(b))
-      _ => serialize_host_slot(ctx, out, item, "array item", select_ctx)
+      _ => {
+        emit_slot_open(out, "array item")
+        serialize_host_slot(ctx, out, item, "array item", select_ctx)
+      }
     }
   }
   emit_comment(out, anchor_label)
@@ -1360,7 +1370,7 @@ fn serialize_rx_list_ssr(
       _ => {
         // LL(1) prefix marker separating every non-element RxList row from any
         // enclosing RxList closing anchor (stripped during hydrate_root).
-        emit_comment(out, "facet:r")
+        emit_slot_open(out, "rx list item")
         serialize_host_slot(ctx, out, row, "rx list item", select_ctx)
       }
     }
@@ -1387,26 +1397,33 @@ fn serialize_children(
         serialize_children(
           ctx, out, grand_children, is_element_parent, select_ctx,
         )
-      @core.ViewNode::Empty => {
-        emit_comment(out, "empty")
-        if !is_element_parent {
+      @core.ViewNode::Empty =>
+        if is_element_parent {
+          emit_comment(out, "empty")
+        } else {
+          emit_slot_open(out, "unhandledChild")
+          emit_comment(out, "empty")
           emit_comment(out, "unhandledChild")
         }
-      }
-      @core.ViewNode::AtomText(src) => {
-        emit_normal_text_unit(ctx, out, eval_atom_text_ssr(ctx.rt, src))
-        if !is_element_parent {
+      @core.ViewNode::AtomText(src) =>
+        if is_element_parent {
+          emit_normal_text_unit(ctx, out, eval_atom_text_ssr(ctx.rt, src))
+        } else {
+          emit_slot_open(out, "unhandledChild")
+          emit_normal_text_unit(ctx, out, eval_atom_text_ssr(ctx.rt, src))
           emit_comment(out, "unhandledChild")
         }
-      }
-      @core.ViewNode::StaticArray(items) =>
+      @core.ViewNode::StaticArray(items) => {
+        emit_slot_open(out, "unhandledChild")
         serialize_static_array_ssr(
           ctx, out, items, "unhandledChild", select_ctx,
         )
+      }
       @core.ViewNode::Dynamic(render) =>
         if is_element_parent {
           serialize_dynamic_ssr(ctx, out, render, None, select_ctx)
         } else {
+          emit_slot_open(out, "unhandledChild")
           serialize_dynamic_ssr(
             ctx,
             out,
@@ -1415,13 +1432,17 @@ fn serialize_children(
             select_ctx,
           )
         }
-      @core.ViewNode::Component(comp_bp) =>
+      @core.ViewNode::Component(comp_bp) => {
+        emit_slot_open(out, "unhandledChild")
         serialize_component_ssr(ctx, out, comp_bp, "unhandledChild", select_ctx)
-      @core.ViewNode::Reusable(handle) =>
+      }
+      @core.ViewNode::Reusable(handle) => {
+        emit_slot_open(out, "unhandledChild")
         if handle.is_destroyed() {
           emit_comment(out, "empty")
           emit_comment(out, "unhandledChild")
         } else {
+          emit_slot_open(out, "reusable")
           serialize_host_slot(
             ctx,
             out,
@@ -1431,6 +1452,7 @@ fn serialize_children(
           )
           emit_comment(out, "unhandledChild")
         }
+      }
       @core.ViewNode::ContextProvider(cp) => {
         (cp.push)()
         defer (cp.pop)()
@@ -1442,6 +1464,7 @@ fn serialize_children(
         if is_element_parent {
           serialize_portal_ssr(ctx, out, portal_bp, None)
         } else {
+          emit_slot_open(out, "unhandledChild")
           serialize_portal_ssr(ctx, out, portal_bp, Some("unhandledChild"))
         }
     }
@@ -1493,6 +1516,7 @@ fn serialize_host_slot(
         emit_comment(out, "empty")
         emit_comment(out, anchor_label)
       } else {
+        emit_slot_open(out, "reusable")
         serialize_host_slot(
           ctx,
           out,

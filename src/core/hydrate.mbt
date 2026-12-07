@@ -10,17 +10,21 @@ pub(all) enum ClaimElementResult {
 }
 
 ///|
-/// Outcome of entering a `FunctionHost` (`ViewNode::Dynamic`) structure branch
+/// Outcome of entering one of the 5 balanced SSR non-root host slots
+/// (`computed node`, `rx list item`, `array item`, `reusable`, `unhandledChild`)
 /// during Hydration.
-pub(all) enum FunctionStructureEnter {
-  /// Matched (or anchor-less) structure slot: `HydrateAdapter` has stripped any
-  /// `<!--facet:d-->` opening marker and recorded the matching `<!--computed node-->`
-  /// bound for tail reconciliation; caller should proceed with `mount_view_hydrate`.
-  Hydrate
-  /// SSR rendered a Text branch (`<!--facet:t-->`, `<!--facet:0-->`, or bare
-  /// `DomText`) where client expects a Structure branch: `HydrateAdapter` has
-  /// already reported `TagMismatch` and removed the SSR text unit; caller should
-  /// locally CSR-mount the structure branch before `(parent, ref_node)`.
+pub(all) enum SlotEnter {
+  /// Matched (or anchor-less) slot: `HydrateAdapter` stripped any opening
+  /// `<!--facet:*-->` marker and recorded its balanced closing bound on the
+  /// current frame's slot stack, returning a stack mark for `exit_slot(mark)`
+  /// cleanup on early abort; caller proceeds with normal hydration claiming.
+  Hydrate(Int32)
+  /// SSR rendered an unbracketed incompatible unit (e.g. Text in a Dynamic
+  /// structure branch, CompactElementHost in a non-element RxList row, or a
+  /// plain Element/Text/Dynamic/Empty in an `unhandledChild`/`array item`/
+  /// `reusable` slot): `HydrateAdapter` has already reported `TagMismatch` and
+  /// removed that unit; caller should locally CSR-mount this slot before
+  /// `(parent, ref_node)`.
   FallbackCsr(@dom.DomNode, @dom.DomNode?)
 }
 
@@ -87,25 +91,19 @@ pub(open) trait HydrateAdapter {
   /// Reconciles the tail of an `RxList` up to `<!--anchor_label-->`: removes extra
   /// SSR rows (reporting `ListLengthMismatch`) and claims/inserts the anchor.
   fn reconcile_rx_list_tail(Self, anchor_label : String) -> @dom.DomNode
-  /// Strips the SSR-only `<!--facet:r-->` opening marker emitted before each
-  /// non-element `RxList` row (no-op in RCDATA/RAWTEXT or if absent).
-  fn strip_rx_list_item_start(Self) -> Unit = _
-  /// Prepares cursor before hydrating a non-element `RxList` row: strips
-  /// `<!--facet:r-->` on the matched path and returns `None`, or detects a
-  /// drifted `CompactElementHost` row (removing that single element and
-  /// returning `Some((parent, ref_node))` for local CSR fallback).
-  fn prepare_rx_list_non_element_row(Self) -> (@dom.DomNode, @dom.DomNode?)? = _
+  /// Enters one of the 5 balanced non-root host slots (looked up via
+  /// `ssr_slot_open_marker(close_anchor)`): strips its `<!--facet:*-->` opening
+  /// marker and pushes its balanced closing bound onto the frame's slot stack
+  /// (`SlotEnter::Hydrate(mark)`), or detects an incompatible unbracketed SSR
+  /// unit and returns `SlotEnter::FallbackCsr` for local CSR mount.
+  fn enter_slot(Self, close_anchor : String) -> SlotEnter = _
+  /// Releases any unconsumed slot bounds above `mark` if hydration aborts early
+  /// (e.g. synchronous reentrant self-destroy during claiming). Idempotent when
+  /// the slot was already closed normally via `claim_comment`.
+  fn exit_slot(Self, mark : Int32) -> Unit = _
   /// Claims a `FunctionHost` text branch, self-healing if SSR rendered a
   /// structure branch (`<!--facet:d-->...<!--computed node-->[<!--facet:0-->]`) in this slot.
   fn claim_function_text(Self, expected : String, anchor_label : String?) -> @dom.DomText = _
-  /// Enters a `FunctionHost` structure branch: strips `<!--facet:d-->` and
-  /// records its balanced `<!--computed node-->` bound (returning `Hydrate`), or
-  /// detects an SSR Text branch (reporting `TagMismatch`, dropping the text unit,
-  /// and returning `FallbackCsr` for local CSR mount without any type whitelist).
-  fn enter_function_structure(Self, anchor_label : String?) -> FunctionStructureEnter = _
-  /// Releases any unconsumed `FunctionHost` structure bound if hydration aborts
-  /// early (e.g. synchronous reentrant self-destroy during claiming).
-  fn exit_function_structure(Self) -> Unit = _
   /// Returns `true` if the current cursor is already sitting at `<!--expected-->`.
   fn is_at_comment(Self, expected : String) -> Bool
   /// Returns `(parent, ref_node)` at the current cursor for local CSR insertion.
@@ -128,29 +126,18 @@ pub(open) trait HydrateAdapter {
 }
 
 ///|
-impl HydrateAdapter with fn strip_rx_list_item_start(_self) {
-  ()
+impl HydrateAdapter with fn enter_slot(_self, _close_anchor) {
+  SlotEnter::Hydrate(-1)
 }
 
 ///|
-impl HydrateAdapter with fn prepare_rx_list_non_element_row(self) {
-  self.strip_rx_list_item_start()
-  None
+impl HydrateAdapter with fn exit_slot(_self, _mark) {
+  ()
 }
 
 ///|
 impl HydrateAdapter with fn claim_function_text(self, expected, _anchor_label) {
   self.claim_text(expected)
-}
-
-///|
-impl HydrateAdapter with fn enter_function_structure(_self, _anchor_label) {
-  FunctionStructureEnter::Hydrate
-}
-
-///|
-impl HydrateAdapter with fn exit_function_structure(_self) {
-  ()
 }
 
 ///|

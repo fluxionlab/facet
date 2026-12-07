@@ -1652,16 +1652,7 @@ fn test_hydrate_def01_atom_host_reentrant_updates(r : Runner) -> Unit {
 ///|
 fn has_residual_facet_marker_comments(node : @dom.DomNode) -> Bool {
   match node.as_comment() {
-    Some(c) => {
-      let d = c.data()
-      if d == "facet:t" ||
-        d == "facet:/t" ||
-        d == "facet:0" ||
-        d == "facet:r" ||
-        d == "facet:d" {
-        return true
-      }
-    }
+    Some(c) => if c.data().has_prefix("facet:") { return true }
     None => ()
   }
   for child in node.child_nodes() {

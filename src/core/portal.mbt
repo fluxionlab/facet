@@ -326,18 +326,14 @@ fn mount_portal_host(
 }
 
 ///|
-fn mount_portal_host_hydrate(
+fn attach_portal_host_hydrate(
   ctx : MountCtx,
   adapter : &HydrateAdapter,
   bp : PortalBlueprint,
-  anchor_label : String?,
+  empty_node : @dom.DomNode,
+  ph : @dom.DomNode,
 ) -> (PortalHost, @dom.DomNode) {
   let diag_epoch = track_host_created(HostKind::EmptyHost)
-  let empty_node = adapter.claim_comment("empty")
-  let ph = match anchor_label {
-    Some(lbl) => adapter.claim_comment(lbl)
-    None => empty_node
-  }
   let host : PortalHost = {
     empty_node,
     placeholder: ph,
@@ -413,6 +409,39 @@ fn mount_portal_host_hydrate(
       (host, ph)
     }
   }
+}
+
+///|
+fn mount_portal_host_hydrate(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  bp : PortalBlueprint,
+  anchor_label : String?,
+) -> (PortalHost, @dom.DomNode) {
+  let empty_node = adapter.claim_comment("empty")
+  let ph = match anchor_label {
+    Some(lbl) => adapter.claim_comment(lbl)
+    None => empty_node
+  }
+  attach_portal_host_hydrate(ctx, adapter, bp, empty_node, ph)
+}
+
+///|
+fn mount_portal_host_hydrate_fallback(
+  ctx : MountCtx,
+  adapter : &HydrateAdapter,
+  bp : PortalBlueprint,
+  parent : @dom.DomNode,
+  ref_node : @dom.DomNode?,
+  anchor_label : String,
+) -> (PortalHost, @dom.DomNode) {
+  let empty_node = @dom.create_comment("empty").as_node()
+  let ph = @dom.create_comment(anchor_label).as_node()
+  if ctx.gen.alive {
+    parent.insert_before(empty_node, ref_node)
+    parent.insert_before(ph, ref_node)
+  }
+  attach_portal_host_hydrate(ctx, adapter, bp, empty_node, ph)
 }
 
 ///|

@@ -1056,3 +1056,30 @@ test "ElementBlueprint::children_mode, canonical_attr_key, and is_static_attr_sh
   scope.dispose()
   assert_true(rt.diagnostics().is_clean())
 }
+
+///|
+test "ssr_slot_open_marker and ssr_slot_close_anchor form a 1:1 bijection over all 5 non-root host slots" {
+  let pairs : Array[(String, String)] = [
+    ("computed node", "facet:d"),
+    ("rx list item", "facet:r"),
+    ("array item", "facet:a"),
+    ("reusable", "facet:u"),
+    ("unhandledChild", "facet:c"),
+  ]
+  for pair in pairs {
+    let (close_anchor, open_marker) = pair
+    assert_eq(@core.ssr_slot_open_marker(close_anchor), Some(open_marker))
+    assert_eq(@core.ssr_slot_close_anchor(open_marker), Some(close_anchor))
+    // Non-overlapping domains
+    assert_eq(@core.ssr_slot_open_marker(open_marker), None)
+    assert_eq(@core.ssr_slot_close_anchor(close_anchor), None)
+  }
+  for
+    non_slot in [
+      "root", "rx list", "empty", "fragment start", "facet:t", "facet:/t", "facet:0",
+      "",
+    ] {
+    assert_eq(@core.ssr_slot_open_marker(non_slot), None)
+    assert_eq(@core.ssr_slot_close_anchor(non_slot), None)
+  }
+}

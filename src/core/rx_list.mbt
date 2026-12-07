@@ -1194,8 +1194,8 @@ fn[T] mount_rx_list_row_hydrate(
         mount_compact_element_host_hydrate(ctx, adapter, el_bp) as &Host
       })
     _ =>
-      match adapter.prepare_rx_list_non_element_row() {
-        Some((parent, ref_node)) => {
+      match adapter.enter_slot("rx list item") {
+        SlotEnter::FallbackCsr(parent, ref_node) => {
           let csr_ctx : MountCtx = {
             rt: ctx.rt,
             root: ctx.root,
@@ -1215,7 +1215,8 @@ fn[T] mount_rx_list_row_hydrate(
           }
           h
         }
-        None => {
+        SlotEnter::Hydrate(mark) => {
+          defer adapter.exit_slot(mark)
           let (h, _row_ph) = ctx.rt.without_owner(fn() {
             mount_view_hydrate(ctx, adapter, view, "rx list item")
           })

@@ -439,3 +439,39 @@ pub fn ElementBlueprint::is_static_attr_shadowed(
   }
   false
 }
+
+///|
+/// Single-source-of-truth mapping from each of the 5 non-root host-slot closing
+/// anchor labels to its 1:1 balanced SSR opening marker (`<!--facet:*-->`).
+///
+/// Shared by `src/ssr/`, `src/core/`, and `src/hydration/`:
+/// - `"computed node"`  <-> `"facet:d"` (`Dynamic` structure branch)
+/// - `"rx list item"`   <-> `"facet:r"` (`RxList` non-element row)
+/// - `"array item"`     <-> `"facet:a"` (`StaticArray` non-text item)
+/// - `"reusable"`       <-> `"facet:u"` (`Reusable` live inner slot)
+/// - `"unhandledChild"` <-> `"facet:c"` (children-list composite host slot)
+pub fn ssr_slot_open_marker(close_anchor : String) -> String? {
+  match close_anchor {
+    "computed node" => Some("facet:d")
+    "rx list item" => Some("facet:r")
+    "array item" => Some("facet:a")
+    "reusable" => Some("facet:u")
+    "unhandledChild" => Some("facet:c")
+    _ => None
+  }
+}
+
+///|
+/// Single-source-of-truth inverse mapping from an SSR balanced host-slot
+/// opening marker (`"facet:d"`, `"facet:r"`, `"facet:a"`, `"facet:u"`,
+/// `"facet:c"`) to its paired closing anchor label.
+pub fn ssr_slot_close_anchor(open_marker : String) -> String? {
+  match open_marker {
+    "facet:d" => Some("computed node")
+    "facet:r" => Some("rx list item")
+    "facet:a" => Some("array item")
+    "facet:u" => Some("reusable")
+    "facet:c" => Some("unhandledChild")
+    _ => None
+  }
+}

@@ -748,8 +748,10 @@ fn test_m02_fragment_static_array_and_function_host(r : Runner) -> Unit {
   let orig_em = @dom.get_element_by_id("m02-fn-em").unwrap()
   let orig_fn_root = @dom.get_element_by_id("m02-fn-root").unwrap()
   // In m02-fn-root: child 0 = div#m02-fn-el-txt, child 1 = div#m02-fn-el-struct,
-  // child 2 = <!--facet:t-->, child 3 = Text("slot-1"), child 4 = <!--facet:/t--> ...
-  let orig_slot_txt = orig_fn_root.as_node().child_nodes()[3]
+  // followed by `<!--facet:c--><!--facet:t-->slot-1<!--facet:/t--><!--unhandledChild-->`.
+  let orig_slot_txt = first_text_child(orig_fn_root.as_node())
+    .unwrap()
+    .as_node()
 
   let m_fn : Array[@hydration.HydrationMismatch] = []
   let root_fn = @hydration.hydrate_root(
@@ -1755,15 +1757,24 @@ fn test_m02_reusable_cross_parent_and_lazy_async(r : Runner) -> Unit {
     !lazy_txt.is_started() && !lazy_comp.is_started() && !lazy_none.is_started(),
   )
   app.set_inner_html(ssr_lb.html)
-  let orig_lb_txt_node = @dom.get_element_by_id("m02-lb-txt")
+  let orig_lb_txt_node = first_text_child(
+      @dom.get_element_by_id("m02-lb-txt").unwrap().as_node(),
+    )
     .unwrap()
     .as_node()
-    .child_nodes()[1]
   let orig_spin = @dom.get_element_by_id("m02-spin").unwrap()
-  let orig_lb_none_empty = @dom.get_element_by_id("m02-lb-none")
-    .unwrap()
-    .as_node()
-    .child_nodes()[1]
+  let mut orig_lb_none_empty_opt : @dom.DomNode? = None
+  for
+    n in @dom.get_element_by_id("m02-lb-none").unwrap().as_node().child_nodes() {
+    match n.as_comment() {
+      Some(c) if c.data() == "empty" => {
+        orig_lb_none_empty_opt = Some(n)
+        break
+      }
+      _ => ()
+    }
+  }
+  let orig_lb_none_empty = orig_lb_none_empty_opt.unwrap()
 
   let m_lb : Array[@hydration.HydrationMismatch] = []
   let root_lb = @hydration.hydrate_root(

@@ -57,11 +57,29 @@ pub fn HydrateOptions::new(
 }
 
 ///|
+priv struct SlotBound {
+  close_anchor : String
+  bound_node : @dom.DomNode?
+}
+
+///|
 priv struct CursorFrame {
   parent : @dom.DomNode
   mut next_node : @dom.DomNode?
   text_mode : @core.ElementTextMode
-  function_bounds : Array[@dom.DomNode?]
+  slot_bounds : Array[SlotBound]
+}
+
+///|
+fn CursorFrame::enclosing_bound(self : CursorFrame) -> @dom.DomNode? {
+  let mut i = self.slot_bounds.length() - 1
+  while i >= 0 {
+    match self.slot_bounds[i].bound_node {
+      Some(node) => return Some(node)
+      None => i = i - 1
+    }
+  }
+  None
 }
 
 ///|
@@ -83,7 +101,7 @@ fn CursorHydrateAdapter::new(
     parent,
     next_node: parent.first_child(),
     text_mode: @core.ElementTextMode::Normal,
-    function_bounds: [],
+    slot_bounds: [],
   }
   { root, container, options, frames: [root_frame], }
 }
@@ -113,48 +131,70 @@ fn is_comment_with_data(node : @dom.DomNode, expected : String) -> Bool {
 }
 
 ///|
+fn is_slot_open_comment(node : @dom.DomNode) -> Bool {
+  match node.as_comment() {
+    Some(c) => @core.ssr_slot_close_anchor(c.data()) is Some(_)
+    None => false
+  }
+}
+
+///|
+fn is_slot_close_comment(node : @dom.DomNode) -> Bool {
+  match node.as_comment() {
+    Some(c) => @core.ssr_slot_open_marker(c.data()) is Some(_)
+    None => false
+  }
+}
+
+///|
 fn is_structural_boundary_comment(node : @dom.DomNode) -> Bool {
   match node.as_comment() {
     Some(c) => {
       let d = c.data()
-      d == "root" ||
-      d == "rx list" ||
-      d == "rx list item" ||
-      d == "computed node" ||
-      d == "array item" ||
-      d == "unhandledChild" ||
-      d == "reusable"
+      d == "root" || d == "rx list" || @core.ssr_slot_open_marker(d) is Some(_)
     }
     None => false
   }
 }
 
 ///|
-/// Returns `true` for opening markers of composite SSR structural units
-/// (`<!--facet:r-->`, `<!--facet:d-->`, `<!--fragment start-->`).
-/// Forward exact-id searches must never penetrate across these markers into
-/// a non-element row or composite host unit (DEF-08).
+/// Returns `true` for opening markers of all 5 balanced SSR composite host slots
+/// (derived from `@core.ssr_slot_close_anchor`) and `<!--fragment start-->`.
+/// Forward exact-id searches must never penetrate across these markers (DEF-08/DEF-09).
 fn is_structural_unit_start_comment(node : @dom.DomNode) -> Bool {
   match node.as_comment() {
     Some(c) => {
       let d = c.data()
-      d == "facet:r" || d == "facet:d" || d == "fragment start"
+      d == "fragment start" || @core.ssr_slot_close_anchor(d) is Some(_)
     }
     None => false
   }
 }
 
 ///|
-/// Given `start` immediately after an opening `<!--facet:d-->` comment, scans
-/// forward with balanced `facet:d` / `computed node` nesting depth and returns
-/// the matching closing `<!--computed node-->` comment node (or `None` if absent).
-fn find_matching_computed_node(start : @dom.DomNode?) -> @dom.DomNode? {
+/// Given `start` immediately after an opening `<!--open_marker-->` comment,
+/// scans forward with balanced `(open_marker, close_anchor)` nesting depth and
+/// returns the matching closing `<!--close_anchor-->` comment node, or `None`
+/// if absent before `enclosing_limit` / `<!--root-->` / EOF.
+fn find_matching_slot_close(
+  start : @dom.DomNode?,
+  open_marker : String,
+  close_anchor : String,
+  enclosing_limit : @dom.DomNode?,
+) -> @dom.DomNode? {
   let mut cur = start
   let mut depth : Int32 = 1
   while cur is Some(node) {
-    if is_comment_with_data(node, "facet:d") {
+    match enclosing_limit {
+      Some(lim) if node.same_node(lim) => return None
+      _ => ()
+    }
+    if is_comment_with_data(node, "root") {
+      return None
+    }
+    if is_comment_with_data(node, open_marker) {
       depth = depth + 1
-    } else if is_comment_with_data(node, "computed node") {
+    } else if is_comment_with_data(node, close_anchor) {
       depth = depth - 1
       if depth == 0 {
         return Some(node)
@@ -271,88 +311,112 @@ fn CursorHydrateAdapter::report_mismatch(
 
 ///|
 /// Drops a single mismatched content unit at `frame.next_node` without touching
-/// enclosing structural boundary comments (`root`, `rx list`, `computed node`, etc.).
-fn drop_mismatched_unit(frame : CursorFrame) -> Unit {
+/// enclosing structural boundary comments (`root`, `rx list`, or any of the 5
+/// balanced host-slot closing anchors).
+fn drop_mismatched_unit(frame : CursorFrame, preserve_ssr_style : Bool) -> Unit {
   match frame.next_node {
     None => ()
     Some(node) => {
       if is_structural_boundary_comment(node) {
         return
       }
-      if is_comment_with_data(node, "facet:r") {
-        let mut cursor = node.next_sibling()
-        node.remove()
-        let mut depth : Int32 = 1
-        while cursor is Some(cur) && depth > 0 {
-          let next = cur.next_sibling()
-          if is_comment_with_data(cur, "facet:r") {
-            depth = depth + 1
-          } else if is_comment_with_data(cur, "rx list item") {
-            depth = depth - 1
+      match node.as_comment() {
+        Some(c) => {
+          let data = c.data()
+          match @core.ssr_slot_close_anchor(data) {
+            Some(close_anchor) => {
+              let enclosing = frame.enclosing_bound()
+              match
+                find_matching_slot_close(
+                  node.next_sibling(),
+                  data,
+                  close_anchor,
+                  enclosing,
+                ) {
+                Some(close_node) => {
+                  let mut cursor = remove_nodes_through_target(
+                    frame, close_node, preserve_ssr_style,
+                  )
+                  // An immediately following `<!--facet:0-->` after `<!--computed node-->`
+                  // is always the element-parent Dynamic's trailing empty text placeholder.
+                  if close_anchor == "computed node" {
+                    match cursor {
+                      Some(z) if is_comment_with_data(z, "facet:0") => {
+                        cursor = z.next_sibling()
+                        z.remove()
+                      }
+                      _ => ()
+                    }
+                  }
+                  frame.next_node = cursor
+                }
+                None => {
+                  // Closing anchor was missing: strip only the dangling opening marker.
+                  let after = node.next_sibling()
+                  node.remove()
+                  frame.next_node = after
+                }
+              }
+              return
+            }
+            None => ()
           }
-          cur.remove()
-          cursor = next
-        }
-        frame.next_node = cursor
-      } else if is_comment_with_data(node, "facet:d") {
-        let mut cursor = node.next_sibling()
-        node.remove()
-        let mut depth : Int32 = 1
-        while cursor is Some(cur) && depth > 0 {
-          let next = cur.next_sibling()
-          if is_comment_with_data(cur, "facet:d") {
-            depth = depth + 1
-          } else if is_comment_with_data(cur, "computed node") {
-            depth = depth - 1
+          if data == "fragment start" {
+            let enclosing = frame.enclosing_bound()
+            let mut cursor = node.next_sibling()
+            node.remove()
+            let mut depth : Int32 = 0
+            while cursor is Some(cur) {
+              match enclosing {
+                Some(lim) if cur.same_node(lim) => break
+                _ => ()
+              }
+              if is_comment_with_data(cur, "root") {
+                break
+              }
+              if depth == 0 && is_structural_boundary_comment(cur) {
+                break
+              }
+              if is_slot_open_comment(cur) {
+                depth = depth + 1
+              } else if depth > 0 && is_slot_close_comment(cur) {
+                depth = depth - 1
+              }
+              let next = cur.next_sibling()
+              if !(preserve_ssr_style && is_ssr_style_element(cur)) {
+                cur.remove()
+              }
+              cursor = next
+            }
+            frame.next_node = cursor
+            return
           }
-          cur.remove()
-          cursor = next
-        }
-        // An immediately following `<!--facet:0-->` after `<!--computed node-->`
-        // is always the element-parent Dynamic's trailing empty text placeholder.
-        match cursor {
-          Some(z) if is_comment_with_data(z, "facet:0") => {
-            cursor = z.next_sibling()
-            z.remove()
+          if data == "facet:t" {
+            let mut cursor = node.next_sibling()
+            node.remove()
+            match cursor {
+              Some(mid) if mid.as_text() is Some(_) => {
+                cursor = mid.next_sibling()
+                mid.remove()
+              }
+              _ => ()
+            }
+            match cursor {
+              Some(close) if is_comment_with_data(close, "facet:/t") => {
+                cursor = close.next_sibling()
+                close.remove()
+              }
+              _ => ()
+            }
+            frame.next_node = cursor
+            return
           }
-          _ => ()
         }
-        frame.next_node = cursor
-      } else if is_comment_with_data(node, "fragment start") {
-        let mut cursor = node.next_sibling()
-        node.remove()
-        while cursor is Some(cur) {
-          if is_structural_boundary_comment(cur) {
-            break
-          }
-          let next = cur.next_sibling()
-          cur.remove()
-          cursor = next
-        }
-        frame.next_node = cursor
-      } else if is_comment_with_data(node, "facet:t") {
-        let mut cursor = node.next_sibling()
-        node.remove()
-        match cursor {
-          Some(mid) if mid.as_text() is Some(_) => {
-            cursor = mid.next_sibling()
-            mid.remove()
-          }
-          _ => ()
-        }
-        match cursor {
-          Some(close) if is_comment_with_data(close, "facet:/t") => {
-            cursor = close.next_sibling()
-            close.remove()
-          }
-          _ => ()
-        }
-        frame.next_node = cursor
-      } else {
-        let after = node.next_sibling()
-        node.remove()
-        frame.next_node = after
+        None => ()
       }
+      let after = node.next_sibling()
+      node.remove()
+      frame.next_node = after
     }
   }
 }
@@ -563,7 +627,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_element(
             expected_desc,
             summarize_node(Some(node)),
           )
-          drop_mismatched_unit(frame)
+          drop_mismatched_unit(frame, self.frames.length() == 1)
           @core.ClaimElementResult::FallbackInsertBefore(
             frame.parent,
             frame.next_node,
@@ -768,7 +832,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn enter_element(
     parent,
     next_node: parent.first_child(),
     text_mode,
-    function_bounds: [],
+    slot_bounds: [],
   })
 }
 
@@ -788,14 +852,14 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn enter_table_tbody(
               parent: table_node,
               next_node: first.next_sibling(),
               text_mode: @core.ElementTextMode::Normal,
-              function_bounds: [],
+              slot_bounds: [],
             })
             let tbody_node = child_el.as_node()
             self.frames.push({
               parent: tbody_node,
               next_node: tbody_node.first_child(),
               text_mode: @core.ElementTextMode::Normal,
-              function_bounds: [],
+              slot_bounds: [],
             })
             true
           } else {
@@ -889,7 +953,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_text(
                   "Text(" + expected + ")",
                   summarize_node(Some(node)),
                 )
-                drop_mismatched_unit(frame)
+                drop_mismatched_unit(frame, self.frames.length() == 1)
                 let fresh = @dom.create_text_node(expected)
                 frame.parent.insert_before(fresh.as_node(), frame.next_node)
                 fresh
@@ -925,7 +989,8 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_text(
             // `<!--facet:0-->` was simply omitted/deleted.
             match other {
               Some(node) if is_comment_with_data(node, "facet:t") ||
-                node.as_text() is Some(_) => drop_mismatched_unit(frame)
+                node.as_text() is Some(_) =>
+                drop_mismatched_unit(frame, self.frames.length() == 1)
               _ => ()
             }
             let fresh = @dom.create_text_node("")
@@ -974,7 +1039,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_text(
                           "Text(" + expected + ")",
                           summarize_node(Some(open)),
                         )
-                        drop_mismatched_unit(frame)
+                        drop_mismatched_unit(frame, self.frames.length() == 1)
                         let fresh = @dom.create_text_node(expected)
                         frame.parent.insert_before(
                           fresh.as_node(),
@@ -989,7 +1054,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_text(
                       "Text(" + expected + ")",
                       summarize_node(Some(mid_node)),
                     )
-                    drop_mismatched_unit(frame)
+                    drop_mismatched_unit(frame, self.frames.length() == 1)
                     let fresh = @dom.create_text_node(expected)
                     frame.parent.insert_before(fresh.as_node(), frame.next_node)
                     fresh
@@ -1001,7 +1066,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_text(
                   "Text(" + expected + ")",
                   summarize_node(Some(open)),
                 )
-                drop_mismatched_unit(frame)
+                drop_mismatched_unit(frame, self.frames.length() == 1)
                 let fresh = @dom.create_text_node(expected)
                 frame.parent.insert_before(fresh.as_node(), frame.next_node)
                 fresh
@@ -1018,7 +1083,8 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_text(
             // when the text node was simply missing from SSR.
             match other {
               Some(node) if is_comment_with_data(node, "facet:0") ||
-                node.as_text() is Some(_) => drop_mismatched_unit(frame)
+                node.as_text() is Some(_) =>
+                drop_mismatched_unit(frame, self.frames.length() == 1)
               _ => ()
             }
             let fresh = @dom.create_text_node(expected)
@@ -1037,32 +1103,41 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_comment(
 ) {
   self.skip_root_ssr_styles()
   let frame = self.top()
-  // When closing a bounded `Dynamic` structure branch (`<!--facet:d-->` .. `<!--computed node-->`),
-  // pop its recorded `<!--computed node-->` bound and sweep any leftover drifted
-  // nodes inside that exact branch before claiming the closing anchor (DEF-07).
-  if expected == "computed node" && !frame.function_bounds.is_empty() {
-    match frame.function_bounds.pop() {
-      Some(Some(bound_node)) =>
-        if node_is_at_or_after(frame.next_node, bound_node) {
-          match frame.next_node {
-            Some(cur) if cur.same_node(bound_node) => ()
-            other => {
-              self.report_mismatch(
-                OrphanNode,
-                "Comment(<!--computed node-->)",
-                summarize_node(other),
-              )
-              remove_nodes_before_target(
-                frame,
-                bound_node,
-                self.frames.length() == 1,
-              )
-            }
+  // Unified closing-bound reconciliation across all 5 balanced non-root host
+  // slots (`computed node`, `rx list item`, `array item`, `reusable`,
+  // `unhandledChild`): pop the matching top bound and sweep any drifted tail
+  // nodes before `bound_node`; if `bound_node` is `None` (deleted in SSR), fall
+  // through to `CommentAnchorMissing` without swallowing following siblings.
+  if !frame.slot_bounds.is_empty() {
+    let top_idx = frame.slot_bounds.length() - 1
+    if frame.slot_bounds[top_idx].close_anchor == expected {
+      match frame.slot_bounds.pop() {
+        Some(entry) =>
+          match entry.bound_node {
+            Some(bound_node) =>
+              if node_is_at_or_after(frame.next_node, bound_node) {
+                match frame.next_node {
+                  Some(cur) if cur.same_node(bound_node) => ()
+                  other => {
+                    self.report_mismatch(
+                      OrphanNode,
+                      "Comment(<!--" + expected + "-->)",
+                      summarize_node(other),
+                    )
+                    remove_nodes_before_target(
+                      frame,
+                      bound_node,
+                      self.frames.length() == 1,
+                    )
+                  }
+                }
+                frame.next_node = bound_node.next_sibling()
+                return bound_node
+              }
+            None => ()
           }
-          frame.next_node = bound_node.next_sibling()
-          return bound_node
-        }
-      _ => ()
+        None => ()
+      }
     }
   }
   match frame.next_node {
@@ -1136,8 +1211,12 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_function_text(
   }
   self.skip_root_ssr_styles()
   let preserve_ssr_style = self.frames.length() == 1
+  let dyn_open = match @core.ssr_slot_open_marker("computed node") {
+    Some(m) => m
+    None => return @core.HydrateAdapter::claim_text(self, expected)
+  }
   match frame.next_node {
-    Some(node) if is_comment_with_data(node, "facet:d") => {
+    Some(node) if is_comment_with_data(node, dyn_open) => {
       let kind = if expected == "" {
         EmptySentinelMissing
       } else {
@@ -1149,7 +1228,13 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_function_text(
         "Text(" + expected + ")"
       }
       self.report_mismatch(kind, exp_desc, summarize_node(Some(node)))
-      match find_matching_computed_node(node.next_sibling()) {
+      match
+        find_matching_slot_close(
+          node.next_sibling(),
+          dyn_open,
+          "computed node",
+          frame.enclosing_bound(),
+        ) {
         Some(comp_node) => {
           frame.next_node = remove_nodes_through_target(
             frame, comp_node, preserve_ssr_style,
@@ -1167,7 +1252,7 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_function_text(
             }
           }
         }
-        None => drop_mismatched_unit(frame)
+        None => drop_mismatched_unit(frame, preserve_ssr_style)
       }
       let fresh = @dom.create_text_node(expected)
       frame.parent.insert_before(fresh.as_node(), frame.next_node)
@@ -1178,113 +1263,72 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn claim_function_text(
 }
 
 ///|
-impl @core.HydrateAdapter for CursorHydrateAdapter with fn enter_function_structure(
+impl @core.HydrateAdapter for CursorHydrateAdapter with fn enter_slot(
   self,
-  _anchor_label,
+  close_anchor,
 ) {
   let frame = self.top()
   match frame.text_mode {
-    Rcdata | Rawtext => return @core.FunctionStructureEnter::Hydrate
+    Rcdata | Rawtext => return @core.SlotEnter::Hydrate(-1)
     Normal => ()
+  }
+  let open_marker = match @core.ssr_slot_open_marker(close_anchor) {
+    Some(m) => m
+    None => return @core.SlotEnter::Hydrate(-1)
   }
   self.skip_root_ssr_styles()
   match frame.next_node {
-    Some(node) if is_comment_with_data(node, "facet:d") => {
-      let bound = find_matching_computed_node(node.next_sibling())
+    Some(node) if is_comment_with_data(node, open_marker) => {
+      let bound = find_matching_slot_close(
+        node.next_sibling(),
+        open_marker,
+        close_anchor,
+        frame.enclosing_bound(),
+      )
       let after = node.next_sibling()
       node.remove()
       frame.next_node = after
-      frame.function_bounds.push(bound)
-      @core.FunctionStructureEnter::Hydrate
+      let mark = frame.slot_bounds.length()
+      frame.slot_bounds.push({ close_anchor, bound_node: bound, })
+      @core.SlotEnter::Hydrate(mark)
     }
-    Some(node) if is_comment_with_data(node, "facet:t") ||
-      is_comment_with_data(node, "facet:0") ||
-      node.as_text() is Some(_) => {
-      // Every SSR structure branch begins with `<!--facet:d-->`; an unbracketed
-      // text unit here unambiguously indicates an SSR Text branch -> Client
-      // Structure branch drift (zero type whitelist, DEF-07).
-      self.report_mismatch(
-        TagMismatch,
-        "Dynamic(structure branch)",
-        summarize_node(Some(node)),
-      )
-      drop_mismatched_unit(frame)
-      @core.FunctionStructureEnter::FallbackCsr(frame.parent, frame.next_node)
-    }
+    Some(node) if !is_structural_boundary_comment(node) =>
+      match node.next_sibling() {
+        Some(ns) if is_comment_with_data(ns, close_anchor) => {
+          let mark = frame.slot_bounds.length()
+          frame.slot_bounds.push({ close_anchor, bound_node: None, })
+          @core.SlotEnter::Hydrate(mark)
+        }
+        _ => {
+          self.report_mismatch(
+            TagMismatch,
+            "Slot(<!--" + close_anchor + "-->)",
+            summarize_node(Some(node)),
+          )
+          drop_mismatched_unit(frame, self.frames.length() == 1)
+          @core.SlotEnter::FallbackCsr(frame.parent, frame.next_node)
+        }
+      }
     _ => {
-      frame.function_bounds.push(None)
-      @core.FunctionStructureEnter::Hydrate
+      let mark = frame.slot_bounds.length()
+      frame.slot_bounds.push({ close_anchor, bound_node: None, })
+      @core.SlotEnter::Hydrate(mark)
     }
   }
 }
 
 ///|
-impl @core.HydrateAdapter for CursorHydrateAdapter with fn exit_function_structure(
-  self,
-) {
+impl @core.HydrateAdapter for CursorHydrateAdapter with fn exit_slot(self, mark) {
+  if mark < 0 {
+    return
+  }
   let frame = self.top()
   match frame.text_mode {
     Rcdata | Rawtext => ()
-    Normal => ignore(frame.function_bounds.pop())
-  }
-}
-
-///|
-impl @core.HydrateAdapter for CursorHydrateAdapter with fn prepare_rx_list_non_element_row(
-  self,
-) {
-  self.skip_root_ssr_styles()
-  let frame = self.top()
-  match frame.text_mode {
-    Rcdata | Rawtext => None
     Normal =>
-      match frame.next_node {
-        Some(node) if is_comment_with_data(node, "facet:r") => {
-          let after = node.next_sibling()
-          node.remove()
-          frame.next_node = after
-          None
-        }
-        Some(node) if node.as_element() is Some(_) =>
-          match node.next_sibling() {
-            Some(ns) if is_comment_with_data(ns, "rx list item") => None
-            _ => {
-              // SSR rendered a `CompactElementHost` row where client expects a
-              // non-element row: remove that single element and fall back to
-              // local CSR so subsequent rows preserve identity.
-              self.report_mismatch(
-                TagMismatch,
-                "RxList(non-element row)",
-                summarize_node(Some(node)),
-              )
-              let after = node.next_sibling()
-              node.remove()
-              frame.next_node = after
-              Some((frame.parent, frame.next_node))
-            }
-          }
-        _ => None
+      while frame.slot_bounds.length() > mark {
+        ignore(frame.slot_bounds.pop())
       }
-  }
-}
-
-///|
-impl @core.HydrateAdapter for CursorHydrateAdapter with fn strip_rx_list_item_start(
-  self,
-) {
-  self.skip_root_ssr_styles()
-  let frame = self.top()
-  match frame.text_mode {
-    Normal =>
-      match frame.next_node {
-        Some(node) if is_comment_with_data(node, "facet:r") => {
-          let after = node.next_sibling()
-          node.remove()
-          frame.next_node = after
-        }
-        _ => ()
-      }
-    Rcdata | Rawtext => ()
   }
 }
 
@@ -1303,13 +1347,51 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn reconcile_rx_list_tai
   if preserve_ssr_style {
     self.skip_root_ssr_styles()
   }
-  // Peek ahead to verify `<!--anchor_label-->` exists before removing nodes;
-  // if the anchor comment itself was omitted from SSR, preserve following
-  // siblings and let `claim_comment` report `CommentAnchorMissing` & insert it.
+  // When this RxList closes one of the 5 balanced host slots already on top of
+  // `frame.slot_bounds`, use its pre-matched closing bound directly (sweeping
+  // extra rows as `ListLengthMismatch`, or preserving siblings with
+  // `CommentAnchorMissing` when `bound_node == None`).
+  if !frame.slot_bounds.is_empty() {
+    let top_idx = frame.slot_bounds.length() - 1
+    if frame.slot_bounds[top_idx].close_anchor == anchor_label {
+      match frame.slot_bounds[top_idx].bound_node {
+        Some(bound_node) => {
+          if node_is_at_or_after(frame.next_node, bound_node) {
+            let has_extra = match frame.next_node {
+              Some(cur) => !cur.same_node(bound_node)
+              None => false
+            }
+            if has_extra {
+              remove_nodes_before_target(frame, bound_node, preserve_ssr_style)
+              frame.next_node = Some(bound_node)
+              self.report_mismatch(
+                ListLengthMismatch,
+                "Comment(<!--" + anchor_label + "-->)",
+                "extra SSR list nodes",
+              )
+            }
+          }
+          return @core.HydrateAdapter::claim_comment(self, anchor_label)
+        }
+        None => return @core.HydrateAdapter::claim_comment(self, anchor_label)
+      }
+    }
+  }
+  // Unbounded list anchor (`<!--rx list-->` or `<!--root-->`): peek ahead with
+  // generic balanced slot depth (stopping at any enclosing slot bound or
+  // `<!--root-->`) to verify `<!--anchor_label-->` exists before removing rows.
+  let enclosing = frame.enclosing_bound()
   let mut anchor_found = false
   let mut peek = frame.next_node
   let mut peek_depth : Int32 = 0
   while peek is Some(node) {
+    match enclosing {
+      Some(lim) if node.same_node(lim) => break
+      _ => ()
+    }
+    if anchor_label != "root" && is_comment_with_data(node, "root") {
+      break
+    }
     if peek_depth == 0 {
       if is_comment_with_data(node, anchor_label) {
         anchor_found = true
@@ -1319,9 +1401,9 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn reconcile_rx_list_tai
         break
       }
     }
-    if is_comment_with_data(node, "facet:r") {
+    if is_slot_open_comment(node) {
       peek_depth = peek_depth + 1
-    } else if peek_depth > 0 && is_comment_with_data(node, "rx list item") {
+    } else if peek_depth > 0 && is_slot_close_comment(node) {
       peek_depth = peek_depth - 1
     }
     peek = node.next_sibling()
@@ -1332,6 +1414,13 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn reconcile_rx_list_tai
   let mut removed_extra = false
   let mut row_depth : Int32 = 0
   while frame.next_node is Some(node) {
+    match enclosing {
+      Some(lim) if node.same_node(lim) => break
+      _ => ()
+    }
+    if anchor_label != "root" && is_comment_with_data(node, "root") {
+      break
+    }
     if row_depth == 0 {
       if is_comment_with_data(node, anchor_label) {
         break
@@ -1340,9 +1429,9 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn reconcile_rx_list_tai
         break
       }
     }
-    if is_comment_with_data(node, "facet:r") {
+    if is_slot_open_comment(node) {
       row_depth = row_depth + 1
-    } else if row_depth > 0 && is_comment_with_data(node, "rx list item") {
+    } else if row_depth > 0 && is_slot_close_comment(node) {
       row_depth = row_depth - 1
     }
     let next = node.next_sibling()
