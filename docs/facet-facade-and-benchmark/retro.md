@@ -149,3 +149,19 @@
 - **本轮用量**：无。
 - **活动墙钟**：<1 min。
 - **下一步**：等待 `M-02.1` 工作者完成检查点提交与「工作者提案」，随后派发第 2 圈独立验收者。
+
+## c2 · 工作者（M-02.1）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-02.1` 全部实现、负向自查与 `C-02` 门禁验证（代码检查点 `adfd2cec5f67d063984a3cc54f68ae70a82d4494`），已将 `M-02` 标为 `待审` 并在 `facet-facade-and-benchmark-acceptance.md` 写入「工作者提案」。
+- **对上一轮预期的核对**：（工作者不判定最终验收；本步实测结果供 `cycle 2` 验收者核对）
+  1. `src/integration_browser_test/moon.pkg` 严格仅含 `fluxionlab/delta` 与 `fluxionlab/facet`，`moon fmt --check ./src/integration_browser_test` 与全仓 `moon check --deny-warn --target js` 均退出码 `0`（0 警告）；
+  2. `bash scripts/ci.sh` 与 `node scripts/browser-test.mjs --release` 均退出码 `0`（全部 7 个 Headless Chromium 套件 `4,200/4,200` 断言通过，其中 `integration_browser_test` `106/106` 通过并打印 `metrics` 耗时摘要）；
+  3. `FullIsomorphicApp`（7 模块同构联调）与 `direct_hydrate_root_entry` 全部通过（0 mismatch、关键节点 100% 引用同一、组件体严格执行 1 次、四层诊断归零），且 3 项负向自查（SSR 标签漂移、漏释放原子、`--deny-warn` 警告）均按预期失败并还原复绿。
+- **本轮写下的预期与预计投入**：
+  1. 提议由 `cycle 2` 验收者在 `adfd2ce` 干净克隆上复验 `M-02` 并判定是否退休 `R-04`、推进至 `M-03.1`；预计验收者耗时 `~3–4 min`。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-facade-and-benchmark/evidence/cycle-2/c02-checks.txt`、`docs/facet-facade-and-benchmark/evidence/cycle-2/ci.txt`、`docs/facet-facade-and-benchmark/evidence/cycle-2/browser-release.txt`、`docs/facet-facade-and-benchmark/evidence/cycle-2/self-check.txt`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-acceptance.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~7 min。
+- **下一步**：交由主 agent 派发 `cycle 2` 独立验收者对 `M-02` 进行独立复验。

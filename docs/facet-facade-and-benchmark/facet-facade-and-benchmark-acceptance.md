@@ -55,4 +55,19 @@
 
 ## 工作者提案
 
-（待 `cycle 2` / `M-02.1` 工作者填写）
+- **步编号与代码检查点**：`M-02.1`，代码检查点提交 `adfd2cec5f67d063984a3cc54f68ae70a82d4494`（`adfd2ce`），已将 `M-02` 在设计文档里程碑表中标为 `待审`。
+- **本步完成内容**：
+  1. 按 `D-06` 完成 `scripts/browser-test.mjs` 向后兼容扩展：构建浏览器测试套件强制传入 `--deny-warn`；支持 `--release` 参数构建并加载 `_build/js/release/build/...` 执行真实 Chromium Release 校验；支持在控制台摘要下方逐行输出可选 `window.__FACET_BROWSER_SUMMARY__.metrics`（兼容字符串数组与键值对象）；既有 6 个套件零改动且全部绿灯。
+  2. 新建严格单导入的 `src/integration_browser_test/`（`pkgtype(kind: "executable")`，`moon.pkg` 严格仅包含 `fluxionlab/delta` 与 `fluxionlab/facet`，并由 `moon info ./src/integration_browser_test` 生成 `pkg.generated.mbti`）：
+     - `runner.mbt`：极简测试驱动桥与异步测试队列（`js_report_summary`、`js_perf_now`、`js_after_raf`、`js_computed_style`、`js_has_claimed_cssom_rule`、`js_inject_ssr_style_in_head`、`js_prepend_ssr_style_in_id`、`check_four_layers_clean`）。
+     - `full_isomorphic_app.mbt`：实现 `FullIsomorphicApp` 单应用 7 模块同构联调（纯函数组件具名可选插槽 `header?`/`footer?` + `Modifier` 扩展与严格 Run-Once 计数、内容寻址 `css(...)` 含 `&:hover` 伪类/`& > span` 嵌套/`@media (min-width: 600px)` + SSR `<style data-facet-ssr>` 无闪烁认领与零重复动态 `<style>` 注入、`Portal` SSR 分桶导出与客户端容器原位认领及跨树状态联动、`Context` 向深层组件与 Portal 子树双重透传、原生 `<input>` 与 `<select>` 双向 `@delta.Atom[String]` 绑定、`RxDOMSize` SSR 零泄漏与 Hydrate 后真实 `ResizeObserver` 尺寸变更更新、`@delta.create_single_selection` 点击切换严格仅 2 行重算），以及直接入口 `test_direct_hydrate_root_entry`（`@facet.hydrate_root`），全程 106/106 断言通过（0 mismatch、关键节点 100% `same_element` 同一、四层诊断严格归零）。
+- **实际投入**：活动墙钟 `~7 min`（估算 `~8–12 min`）。
+- **对照预期的完成情况**：
+  1. `src/integration_browser_test/moon.pkg` 严格仅含 `fluxionlab/delta` 与 `fluxionlab/facet`，`moon fmt --check ./src/integration_browser_test` 与全仓 `moon check --deny-warn --target js` 均返回退出码 `0`（证据：`docs/facet-facade-and-benchmark/evidence/cycle-2/c02-checks.txt`）。
+  2. `bash scripts/ci.sh` 返回退出码 `0`（7 个真实 Headless Chromium 套件 `4,200/4,200` 断言全过，`integration_browser_test` 报告 `passed=106 failed=0` 并输出 `metrics` 耗时摘要）；`node scripts/browser-test.mjs --release` 同样返回退出码 `0`（`4,200/4,200` 全过）（证据：`docs/facet-facade-and-benchmark/evidence/cycle-2/ci.txt`、`docs/facet-facade-and-benchmark/evidence/cycle-2/browser-release.txt`）。
+  3. 负向自查全部按预期拦截并在还原后复绿：① 篡改 SSR `<header>` 为 `<aside>` 触发 `on_mismatch`（`TagMismatch`）与 `id_header` 失败（退出码 `1`）；② 遗漏释放 `username` 原子触发四层归零断言失败（`delta_atoms=1`，退出码 `1`）；③ 注入未使用局部变量触发 `scripts/browser-test.mjs` `--deny-warn` 构建失败（退出码 `1`）（证据：`docs/facet-facade-and-benchmark/evidence/cycle-2/self-check.txt`）。
+  4. 不得退化项全绿：`audit-facade-mbti.mjs` 退出码 `0`（193/193、0 泄漏/0 未知/0 缺失）、`moon test --target js -v ./src` 与 `--release ./src` 均 `12/12` 通过、全仓 `moon test --target js` `576/576` 通过、`src/ssr` 与 `src/style` 零 `extern "js"` 且三后端 `29/29` 通过、外部只读仓库零改动。
+- **进度量本步值及来源**：`m02-checks-open = 0`（`C-02` 全部验收命令及 `node scripts/browser-test.mjs --release` 实测退出码 `0`，见 `evidence/cycle-2/`）。
+- **下一步提案及理由**：提请 `cycle 2` 独立验收者在 `adfd2ce` 干净克隆上复验 `M-02`；若验收通过并退休 `R-04`，推进至 `M-03.1`（在 `src/integration_browser_test/` 实现 `js-framework-benchmark` 1,000 行 7 阶段性能与零泄漏压力门禁并输出各阶段 ms 摘要）。
+- **复评或换量提案**：无（无决定被证伪，进度量准确反映剩余工作）。
+- **向主 agent 提过的问题及回答**：无。

@@ -1,0 +1,115 @@
+=== Negative Check 1: SSR HTML tag drift -> on_mismatch + node identity MUST FAIL ===
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium] fuzz_browser_test: passed=1374 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/integration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/integration_browser_test/integration_browser_test.js
+  [chromium] integration_browser_test: passed=104 failed=3
+    metric: full_isomorphic_ssr=3.10ms
+    metric: full_isomorphic_hydrate=9.50ms
+    FAIL: full_isomorphic_app :: hydrate_zero_mismatches (actual=1, expected=0)
+    FAIL: full_isomorphic_app :: hydrate_mismatch_details:TagMismatch:Element(<header#card-header-slot>)!=Element(<aside#card-header-slot>)
+    FAIL: full_isomorphic_app :: id_header
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=246 failed=0
+==> Headless Chromium summary: suites=7 passed=4198 failed=3
+Negative Check 1 exit code: 1
+
+=== Negative Check 2: Leaked atom (omit username.dispose()) -> 4-layer clean check MUST FAIL ===
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium] fuzz_browser_test: passed=1374 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/integration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/integration_browser_test/integration_browser_test.js
+  [chromium] integration_browser_test: passed=105 failed=1
+    metric: full_isomorphic_ssr=3.10ms
+    metric: full_isomorphic_hydrate=9.40ms
+    FAIL: full_isomorphic_app :: after_full_isomorphic_destroy not clean (facet_hosts=0, facet_lb=0, facet_listeners=0, style_entries=0, style_refs=0, style_dyn=0, style_ssr=0, style_claimed=0, dom_state_inst=0, dom_state_resize_t=0, dom_state_resize_o=0, delta_atoms=1, delta_effects=0, delta_scopes=0, dom_dyn_styles=0, dom_ssr_styles=0)
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=246 failed=0
+==> Headless Chromium summary: suites=7 passed=4199 failed=1
+Negative Check 2 exit code: 1
+
+=== Negative Check 3: Unused local variable -> browser-test.mjs --deny-warn MUST FAIL ===
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium] fuzz_browser_test: passed=1374 failed=0
+Error: [0002]
+   ╭─[ /Users/camus/Work/fluxionlab/facet/src/integration_browser_test/main.mbt:3:7 ]
+   │
+ 3 │   let unused_var = 42
+   │       ─────┬────  
+   │            ╰────── Error Warning (unused_value): Unused variable 'unused_var'
+───╯
+Failed with 0 warnings, 1 errors.
+Error: failed to run build for target Js
+
+Caused by:
+    failed when building project
+Error: Command failed: moon build --deny-warn --target js ./src/integration_browser_test
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at checkExecSyncError (node:child_process:988:11)
+    at execFileSync (node:child_process:1024:15)
+    at main (file:///Users/camus/Work/fluxionlab/facet/scripts/browser-test.mjs:89:7) {
+  status: 255,
+  signal: null,
+  output: [ null, null, null ],
+  pid: 64020,
+  stdout: null,
+  stderr: null
+}
+Negative Check 3 exit code: 1

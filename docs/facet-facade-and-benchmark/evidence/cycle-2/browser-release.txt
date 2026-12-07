@@ -1,0 +1,31 @@
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium [release]] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium [release]] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium [release]] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium [release]] fuzz_browser_test: passed=1374 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/integration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/integration_browser_test/integration_browser_test.js
+  [chromium [release]] integration_browser_test: passed=106 failed=0
+    metric: full_isomorphic_ssr=2.90ms
+    metric: full_isomorphic_hydrate=8.70ms
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium [release]] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium [release]] style_browser_test: passed=246 failed=0
+==> Headless Chromium [release] summary: suites=7 passed=4200 failed=0

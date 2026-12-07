@@ -1,0 +1,61 @@
+=== 1. moon fmt --check ./src/integration_browser_test ===
+Finished. moon: ran 2 tasks, now up to date
+EXIT=0
+
+=== 2. moon check --deny-warn --target js ===
+Finished. moon: ran 2 tasks, now up to date
+EXIT=0
+
+=== 3. static import check: src/integration_browser_test/moon.pkg ===
+imports: ["fluxionlab/delta","fluxionlab/facet"]
+PASS: strictly {fluxionlab/delta, fluxionlab/facet}
+EXIT=0
+
+=== 4. audit-facade-mbti.mjs ===
+{
+  "passed": true,
+  "counts": {
+    "exported": 193,
+    "approved": 193,
+    "forbidden": 0,
+    "unknown": 0,
+    "missing_required": 0,
+    "subpkg_universe": 282
+  },
+  "forbidden": [],
+  "unknown": [],
+  "missingRequired": []
+}
+EXIT=0
+
+=== 5. moon test --target js -v ./src ===
+/Users/camus/.nvm/versions/node/v26.11.1/bin/node --enable-source-maps ./_build/js/debug/test/fluxionlab/facet/facet.blackbox_test.js facet_test.mbt:0-6/README.mbt.md:0-6
+[fluxionlab/facet] test facet_test.mbt:20 ("facade version and delta runtime linkage") ok
+[fluxionlab/facet] test facet_test.mbt:34 ("facade single-import core builders, svg, control flow, context, ref, reusable, and lazy") ok
+[fluxionlab/facet] test facet_test.mbt:147 ("facade single-import ssr entry points, portals, and SsrError handling") ok
+[fluxionlab/facet] test facet_test.mbt:208 ("facade single-import content-addressed styles and style_dom in SSR") ok
+[fluxionlab/facet] test facet_test.mbt:277 ("facade single-import dom_state lifecycle and four-layer diagnostics") ok
+[fluxionlab/facet] test facet_test.mbt:322 ("facade single-import browser dom, hydration, and style handoff type contracts") ok
+[fluxionlab/facet] test README.mbt.md:13 ("readme: quick start builder and atom") ok
+[fluxionlab/facet] test README.mbt.md:56 ("readme: reactive list with rx_list and single selection") ok
+[fluxionlab/facet] test README.mbt.md:104 ("readme: strongly typed controlled form bindings") ok
+[fluxionlab/facet] test README.mbt.md:189 ("readme: pure components with named slots and modifier") ok
+[fluxionlab/facet] test README.mbt.md:233 ("readme: content-addressed css with hover and media query") ok
+[fluxionlab/facet] test README.mbt.md:278 ("readme: isomorphic ssr portals styles and hydration signatures") ok
+Total tests: 12, passed: 12, failed: 0.
+EXIT=0
+
+=== 6. moon test --target js --release ./src ===
+Total tests: 12, passed: 12, failed: 0.
+EXIT=0
+
+=== 7. moon test --target js (all packages) ===
+Total tests: 576, passed: 576, failed: 0.
+EXIT=0
+
+=== 8. extern js check in src/ssr and src/style ===
+PASS: zero extern js in src/ssr and src/style
+
+=== 9. external readonly repos check ===
+delta status: 0 dirty
+axii status: 7 dirty
