@@ -1,0 +1,78 @@
+# M-03.1 Verification Evidence (cycle-4)
+
+Date: 2026-12-07
+Worktree: /Users/camus/Work/fluxionlab/facet-content-style
+Branch: facet-content-style
+
+## 1. Merge origin/main (non-rebase)
+
+- Pre-merge cycle-3 docs commit: ee892ae (docs(facet-content-style): record cycle 3 acceptance and dispatch M-03.1)
+- origin/main before merge: 1f3d45e77533a3757cb1ed890f51a424b3edeeb8 (queue: mark Q-04 facet-dom-state 已修复)
+- Command: `git fetch origin && git merge origin/main --no-edit`
+- Result: Clean merge (`Merge made by the 'ort' strategy.`, 0 conflicts; 32 files from Q-04 brought in untouched)
+- Merged PR head commit: fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b
+
+## 2. R-08 Boundary Audit (origin/main..HEAD before PR)
+
+Command: `git diff --name-only 1f3d45e77533a3757cb1ed890f51a424b3edeeb8..fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b`
+Total changed files: 37 (all within src/style/, src/style_dom/, src/style_browser_test/, docs/facet-content-style/):
+- docs/facet-content-style/ (14 files)
+- src/style/ (7 files)
+- src/style_browser_test/ (8 files)
+- src/style_dom/ (8 files)
+
+Command: `git diff --name-only origin/main..HEAD | grep -Ev '^(src/(style|style_dom|style_browser_test)/|docs/facet-content-style/)'`
+Output: (empty, 0 out-of-scope files)
+
+Negative self-check of boundary detector:
+Input: `src/dom/predicates.mbt`, `src/core/host.mbt`, `src/style/css.mbt`
+Caught out-of-scope: `src/dom/predicates.mbt`, `src/core/host.mbt` (PASS)
+
+## 3. Full Gates on Merged Head (fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b)
+
+- `! rg -n 'extern "js"' src/style` -> PASS (0 matches)
+- `moon fmt --check ./src/style ./src/style_dom ./src/style_browser_test` -> PASS (no work to do)
+- `src/style` three-target check/test/info:
+  - target=js: moon check --deny-warn PASS; moon test Total tests: 11, passed: 11, failed: 0; moon info PASS
+  - target=native: moon check --deny-warn PASS; moon test Total tests: 11, passed: 11, failed: 0; moon info PASS
+  - target=wasm-gc: moon check --deny-warn PASS; moon test Total tests: 11, passed: 11, failed: 0; moon info PASS
+- Three-target `style.mbti` byte-for-byte diff:
+  - `_build/js/debug/check/fluxionlab/facet/style/style.mbti`: 1965 bytes
+  - `_build/native/debug/check/fluxionlab/facet/style/style.mbti`: 1965 bytes
+  - `_build/wasm-gc/debug/check/fluxionlab/facet/style/style.mbti`: 1965 bytes
+  - `diff -u js native` & `diff -u js wasm-gc`: exit 0 (0 diff)
+- `moon info ./src/style ./src/style_dom ./src/style_browser_test && git diff --exit-code -- 'src/style/*.mbti' 'src/style_dom/*.mbti' 'src/style_browser_test/*.mbti'` -> PASS (0 drift)
+- `moon check --deny-warn --target js ./src/style_dom ./src/style_browser_test` -> PASS (0 warnings)
+- `moon test --target js ./src/style_dom` -> Total tests: 11, passed: 11, failed: 0
+- `bash scripts/ci.sh` -> exit 0 (All facet CI gates passed):
+  - [0/6] ensure-deps.sh: PASS
+  - [1/6] moon fmt --check ./src: PASS
+  - [2/6] moon info ./src + .mbti drift check: PASS
+  - [3/6] moon check --deny-warn --target js ./src: PASS
+  - [4/6] native & wasm-gc check/test (src/ssr + src/style): Total tests: 29, passed: 29, failed: 0 (x2)
+  - [5/6] moon test --target js ./src: Total tests: 1, passed: 1, failed: 0
+  - [6/6] Headless Chromium Playwright suites:
+    - browser_smoke: passed=1 failed=0
+    - core_browser_test: passed=1322 failed=0
+    - dom_state_browser_test: passed=430 failed=0
+    - ssr_hydration_browser_test: passed=721 failed=0
+    - style_browser_test: passed=246 failed=0
+    - Summary: suites=5 passed=2720 failed=0
+
+## 4. PR Creation & Merge into origin/main
+
+- Push: `git push origin facet-content-style` (0779e16..fcbc35d)
+- PR Create: `gh pr create --fill --base main --head facet-content-style` -> https://github.com/fluxionlab/facet/pull/2
+- PR Merge: `gh pr merge 2 --merge` (without deleting branch) -> Merged pull request fluxionlab/facet#2
+- Verification (`git fetch origin && gh pr view 2 --json number,url,state,mergedAt,mergeCommit,headRefOid,baseRefName`):
+  - number: 2
+  - url: https://github.com/fluxionlab/facet/pull/2
+  - state: MERGED
+  - mergedAt: 2026-12-07T03:08:31Z
+  - baseRefName: main
+  - headRefOid: fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b
+  - mergeCommit.oid: f198ba9af85e4a2b1ac42afeb6621a8f2003a623
+- `git rev-parse origin/main`: f198ba9af85e4a2b1ac42afeb6621a8f2003a623
+- `git merge-base --is-ancestor fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b origin/main`: exit 0 (PASS)
+- `git merge-base --is-ancestor 400587840abad2f34dc410a5941e38cef523c960 origin/main`: exit 0 (PASS)
+- Post-merge boundary check (`git diff --name-only 1f3d45e..f198ba9` filtered by R-08 allowlist): 0 out-of-scope files (PASS)

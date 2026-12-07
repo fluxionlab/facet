@@ -240,3 +240,19 @@
 - **结论**：第 3 圈验收结论为 `接受`（`M-02` 标为 `已完成`、`R-02`/`R-03` 退休，`milestones: 2/3`，`risks: 4/4`，`cycle: 3/6`，`current-milestone: M-03`）；已核对状态头 `next-step` 与验收记录「下一步要达成的结果」一致，派发新工作者 `Worker M-03.1`（模型 Gemini 4 Neon / High）执行合并最新 `origin/main`、边界与全门禁校验及 PR 合入 `origin/main`。
 - **本轮用量**：无。
 - **下一步**：等待 `M-03.1` 工作者完成 PR 合入、检查点提交与「工作者提案」。
+
+## c4-worker · 工作者（M-03.1）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-03.1` 全部合入与验证工作：非 rebase 合并最新 `origin/main`（`1f3d45e` -> 合并头 `fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b`，零冲突）、验证 `R-08` 越界文件数为 `0` 且 `C-01`/`C-02`/`bash scripts/ci.sh` 全绿（5 组 Chromium 套件 `2720/2720` 全过）、创建并合入 **PR #2**（`https://github.com/fluxionlab/facet/pull/2`，`state=MERGED`，`origin/main` 合并提交 `f198ba9af85e4a2b1ac42afeb6621a8f2003a623`），已将 `M-03` 标为 `待审` 并在验收记录末尾提交「工作者提案」，推送文档检查点至 `origin facet-content-style` 交第 4 圈独立验收者终验。
+- **对上一轮预期的核对**：
+  1. `cycle 4` 预期 1（非 rebase 合并最新 `origin/main`、`R-08` 越界 `0`、PR 经 `gh pr merge --merge` 合入 `origin/main` 且 `MERGED` + `is-ancestor` 通过）：自测全部达成（PR #2 `MERGED`，`mergeCommit=f198ba9af85e4a2b1ac42afeb6621a8f2003a623`，`fcbc35d` 与 `4005878` 均为 `origin/main` 祖先；待 `cycle 4` 验收者核定）。
+  2. `cycle 4` 预期 2（合并后全量 `C-01`、`C-02` 与 `bash scripts/ci.sh` 全绿）：自测全部达成（`! rg -n 'extern "js"' src/style` 零匹配、`src/style/` 三后端 `11/11` 且 `style.mbti` 各 `1965` 字节零差异、`src/style_dom/` `11/11`、`bash scripts/ci.sh` `native`/`wasm-gc` 各 `29/29`、Headless Chromium `suites=5 passed=2720 failed=0`；待验收者在 `origin/main` 干净克隆独立复验）。
+  3. `cycle 4` 预期 3（`M-03` 标为 `待审` 且证据齐全）：已达成。
+  4. 投入预期（预计 `8–12 min`）：实际活动墙钟 `~3 min`。
+- **本轮写下的预期与预计投入**：以第 4 圈独立验收者在 `origin/main`（`f198ba9`）干净克隆 `/tmp/facet-style-accept-4` 的复验结论为准；预期全量 `C-01`、`C-02`、`C-03` 与 `bash scripts/ci.sh` 全绿并收敛至 `status: 已完成`（预计 `~6–8 min`）。
+- **偏离说明**：无（证据文件沿用 `.txt` 规避 `.gitignore` 忽略 `*.log`，确保干净克隆可读）。
+- **证据位置**：`docs/facet-content-style/evidence/cycle-4/m03-1-verification.txt`、`docs/facet-content-style/facet-content-style-acceptance.md`（`## 工作者提案`）、PR #2（`https://github.com/fluxionlab/facet/pull/2`）、合并提交 `f198ba9af85e4a2b1ac42afeb6621a8f2003a623`。
+- **本轮用量**：无。
+- **活动墙钟**：~3 min。
+- **下一步**：交付主 agent 派发 `cycle 4` 独立验收者在 `origin/main` 干净克隆上执行终验。

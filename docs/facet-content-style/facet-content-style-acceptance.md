@@ -60,4 +60,24 @@
 
 ## 工作者提案
 
-（待 `M-03.1` 工作者填写）
+- **本步做了什么（`M-03.1`）**：
+  1. 提交 `cycle 3` 验收记录与 `M-03.1` 派发文档（`ee892ae`），执行 `git fetch origin` 与 `git merge origin/main --no-edit`（非 rebase，零冲突，干净合入 `origin/main` `1f3d45e`，形成合并提交 `fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b`），完整保留并行任务 `Q-04`（`src/dom_state/` 等 32 个文件）无任何修改。
+  2. 执行 `R-08` 严格边界审计与检测器负向自查：`git diff --name-only 1f3d45e..fcbc35d` 共 37 个文件全部落在 `src/style/`、`src/style_dom/`、`src/style_browser_test/` 与 `docs/facet-content-style/`，越界文件数严格为 `0`；负向自查验证过滤正则能捕获 `src/dom/predicates.mbt`、`src/core/host.mbt`。
+  3. 在合并后的 `fcbc35d` 上执行全部 `C-01`、`C-02` 显式子包门禁与全仓 `bash scripts/ci.sh`，全部零警告、零失败通过：
+     - `! rg -n 'extern "js"' src/style` 零匹配；
+     - `moon fmt --check ./src/style ./src/style_dom ./src/style_browser_test` 通过；
+     - `./src/style` 三后端（`js`/`native`/`wasm-gc`）`moon check --deny-warn`、`moon test`（`11/11` × 3）与 `moon info` 全绿，三份 `_build/{js,native,wasm-gc}/debug/check/fluxionlab/facet/style/style.mbti` 各 `1965` 字节 `diff -u` 零差异，`src/{style,style_dom,style_browser_test}/*.mbti` 零未提交漂移；
+     - `./src/style_dom` 与 `./src/style_browser_test` `moon check --deny-warn --target js` 零警告，`./src/style_dom` `moon test --target js` `11/11` 通过；
+     - `bash scripts/ci.sh` 全 6 道门禁通过：`native`/`wasm-gc` 各 `29/29`（`src/ssr` 18 + `src/style` 11），Headless Chromium `suites=5 passed=2720 failed=0`（`browser_smoke=1/1`、`core_browser_test=1322/1322`、`dom_state_browser_test=430/430`、`ssr_hydration_browser_test=721/721`、`style_browser_test=246/246`）。
+  4. 推送 `facet-content-style` 至 `origin`，通过 `gh pr create --fill --base main --head facet-content-style` 创建 **PR #2**（`https://github.com/fluxionlab/facet/pull/2`），并通过 `gh pr merge 2 --merge`（保留分支）成功合入 `origin/main`（合并提交 `f198ba9af85e4a2b1ac42afeb6621a8f2003a623`）。
+  5. `git fetch origin` 核实：`gh pr view 2` 状态为 `MERGED`（`mergedAt=2026-12-07T03:08:31Z`），`git merge-base --is-ancestor fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b origin/main` 与 `git merge-base --is-ancestor 400587840abad2f34dc410a5941e38cef523c960 origin/main` 均退出码 `0`，且 `1f3d45e..f198ba9` 越界文件数为 `0`。
+  6. 完整验证输出与 PR 合入证据写入 `docs/facet-content-style/evidence/cycle-4/m03-1-verification.txt`，并在设计文档中将 `M-03` 标为 `待审`。
+- **实际投入**：活动墙钟约 `3 min`（预计 `8–12 min`）。
+- **对照预期的完成情况**：
+  - 预期 1（非 rebase 合并最新 `origin/main`、`R-08` 越界 `0`、PR 经 `gh pr merge --merge` 合入 `origin/main` 且 `MERGED` + `is-ancestor` 通过）：自测全部达成（合并提交 `f198ba9af85e4a2b1ac42afeb6621a8f2003a623`，PR #2）。
+  - 预期 2（合并后全量 `C-01`、`C-02` 与 `bash scripts/ci.sh` 全绿）：自测全部达成（`suites=5 passed=2720 failed=0`，三后端 `style.mbti` 逐字节一致），待 `cycle 4` 独立验收者在 `origin/main`（`f198ba9`）干净克隆 `/tmp/facet-style-accept-4` 独立复验。
+  - 预期 3（`M-03` 标为 `待审` 且证据齐全）：已达成。
+- **进度量的本步值及来源**：`m03-checks-open(down)` 自评由 `3` 降至 `1`（核对点 (1) 合并 `origin/main` + `R-08` 零越界 + 全门禁通过、(2) PR #2 合入 `origin/main` 均已完成；核对点 (3) `origin/main` 干净克隆独立终验待 `cycle 4` 验收者执行并归 `0`；证据：`docs/facet-content-style/evidence/cycle-4/m03-1-verification.txt`）。
+- **下一步提案及理由**：派发 `cycle 4` 独立验收者在 `origin/main`（`f198ba9af85e4a2b1ac42afeb6621a8f2003a623`）的干净克隆 `/tmp/facet-style-accept-4` 上执行全量终验（`C-01` + `C-02` + `C-03` + `bash scripts/ci.sh`）；复验通过后将 `M-03` 标为 `已完成`、`status` 置为 `已完成`，进入主 agent 终态文档合入与队列接力流程。
+- **复评或换量提案**：无。
+- **向主 agent 提过的问题及得到的回答**：无。

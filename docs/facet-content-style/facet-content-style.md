@@ -197,7 +197,7 @@ next-step: M-03.1：将最新 origin/main 合并进 facet-content-style（git me
 |---|---|---|---|---|---|---|
 | M-01 | 已完成 | 无 | R-01、R-02、R-03、R-08 | R-01 | `m01-checks-open(down)`（初值 `5`） | 1–2 圈 |
 | M-02 | 已完成 | M-01 | R-04、R-05、R-06、R-07、R-08 | R-02、R-03 | `m02-checks-open(down)`（初值 `6`） | 2–3 圈 |
-| M-03 | 开放 | M-02 | R-08、R-09（含全部 C-01/C-02/C-03 终验） | R-04（合入终验） | `m03-checks-open(down)`（初值 `3`） | 1 圈 |
+| M-03 | 待审 | M-02 | R-08、R-09（含全部 C-01/C-02/C-03 终验） | R-04（合入终验） | `m03-checks-open(down)`（初值 `3`） | 1 圈 |
 
 ### M-01（竖切片：零 DOM 三后端同构样式引擎 `src/style/` + SSR 集成）
 - **可观察结果**：`src/style/` 独立包实现完整 `css(...)` / `css_layers(...)`、`StyleDecl`、`cyrb53` 53 位哈希、`StyleSheetOrder` 排序、规则逃逸与 `</style` 守卫，并在 `native` / `js` / `wasm-gc` 三后端零警告通过单测（含 6 组黄金哈希向量与 `@ssr.render_to_string` 主树/Portal 集成），三后端 `.mbti` 逐字节一致，零 `extern "js"`。
