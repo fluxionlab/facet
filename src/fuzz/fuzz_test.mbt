@@ -288,3 +288,184 @@ test "check_three_way_diff and format_diff_failure cover all divergence kinds" {
     None => fail("expected Some(DiffFailure) for csr_and_hydrate_diverged")
   }
 }
+
+///|
+test "BatchMulti coverage tracks live per-sub-op outer and inner lengths for splice OOB" {
+  let row0 : @fuzz.OuterRowSpec = {
+    id: 1,
+    label: "a",
+    mode: ModeNestedList,
+    inner: [
+      { id: 11, kind: Compact, tag: "t1", },
+      { id: 12, kind: Dynamic, tag: "t2", },
+    ],
+  }
+  let row1 : @fuzz.OuterRowSpec = {
+    id: 2,
+    label: "b",
+    mode: ModeText,
+    inner: [{ id: 21, kind: Compact, tag: "t3", }],
+  }
+  let oracle = @fuzz.OracleState::from_spec({
+    seed: 77U,
+    rows: [row0, row1],
+    reusable_owner: -1,
+    reusable_label: "ru",
+    portal_owners: [-1, -1],
+    portal_texts: ["p0", "p1"],
+  })
+  let cov = @fuzz.OpCoverageStats::new()
+
+  // Batch 1: in-bounds inner splice (start=1 with inner_len=2) MUST NOT count as OOB.
+  cov.record_and_apply(
+    oracle,
+    @fuzz.FuzzOp::BatchMulti([
+      @fuzz.FuzzOp::InnerList(
+        row_idx=0,
+        op=@fuzz.ListOp::Splice(start=1, delete_count=1, inserted=[]),
+      ),
+    ]),
+  )
+  assert_eq(cov.batch_multi, 1)
+  assert_eq(cov.inner_list_ops, 1)
+  assert_eq(cov.list_splice, 1)
+  assert_eq(cov.list_splice_neg_or_oob, 0)
+  assert_eq(oracle.rows[0].inner.length(), 1)
+
+  // Batch 2: Pop outer (len 2 -> 1), then outer splice at start=2 IS OOB against live len=1
+  // (would have been missed if using pre-batch outer_len=2);
+  // followed by inner splice at start=-1 (negative -> OOB) and start=1 (in-bounds for inner_len=1).
+  cov.record_and_apply(
+    oracle,
+    @fuzz.FuzzOp::BatchMulti([
+      @fuzz.FuzzOp::OuterList(@fuzz.ListOp::Pop),
+      @fuzz.FuzzOp::OuterList(
+        @fuzz.ListOp::Splice(start=2, delete_count=0, inserted=[]),
+      ),
+      @fuzz.FuzzOp::InnerList(
+        row_idx=0,
+        op=@fuzz.ListOp::Splice(start=-1, delete_count=0, inserted=[]),
+      ),
+      @fuzz.FuzzOp::InnerList(
+        row_idx=0,
+        op=@fuzz.ListOp::Splice(start=1, delete_count=0, inserted=[]),
+      ),
+    ]),
+  )
+  assert_eq(cov.batch_multi, 2)
+  assert_eq(cov.list_pop, 1)
+  assert_eq(cov.list_splice, 4)
+  assert_eq(cov.list_splice_neg_or_oob, 2)
+}
+
+///|
+fn count_real_splice_oob_step(
+  oracle : @fuzz.OracleState,
+  op : @fuzz.FuzzOp,
+) -> Int32 {
+  match op {
+    BatchMulti(sub_ops) => {
+      let mut total = 0
+      for sub in sub_ops {
+        total = total + count_real_splice_oob_step(oracle, sub)
+      }
+      total
+    }
+    OuterList(Splice(start~, ..)) => {
+      let len = oracle.rows.length()
+      let is_oob = if start < 0 || start > len { 1 } else { 0 }
+      oracle.apply(op)
+      is_oob
+    }
+    InnerList(row_idx~, op=Splice(start~, ..)) => {
+      let len = if row_idx >= 0 && row_idx < oracle.rows.length() {
+        oracle.rows[row_idx].inner.length()
+      } else {
+        0
+      }
+      let is_oob = if start < 0 || start > len { 1 } else { 0 }
+      oracle.apply(op)
+      is_oob
+    }
+    _ => {
+      oracle.apply(op)
+      0
+    }
+  }
+}
+
+///|
+test "32-seed full matrix (28x60 + 4x100 steps) matches live splice OOB accounting and full coverage" {
+  let total_cov = @fuzz.OpCoverageStats::new()
+  let mut real_oob = 0
+  let mut total_steps = 0
+  let mut init_reusable_mounted = 0
+  let mut init_reusable_parked = 0
+  let mut reuse_cross_row_moves = 0
+  let mut reuse_parks = 0
+  let mut portal_cross_row_moves = 0
+  let mut portal_unmounts = 0
+  for s = 1; s <= 32; s = s + 1 {
+    let steps = if s <= 28 { 60 } else { 100 }
+    total_steps = total_steps + steps
+    let sc = @fuzz.generate_scenario(s.reinterpret_as_uint(), steps)
+    total_cov.merge(sc.coverage)
+    let oracle = @fuzz.OracleState::from_spec(sc.initial)
+    if oracle.is_reusable_mounted() {
+      init_reusable_mounted = init_reusable_mounted + 1
+    } else {
+      init_reusable_parked = init_reusable_parked + 1
+    }
+    for op in sc.ops {
+      let prev_reuse_mounted = oracle.is_reusable_mounted()
+      let prev_reuse_owner = oracle.reusable_owner
+      let prev_p0_mounted = oracle.portal_owners[0] >= 0 &&
+        oracle.has_row_id(oracle.portal_owners[0])
+      let prev_p0_owner = oracle.portal_owners[0]
+      let prev_p1_mounted = oracle.portal_owners[1] >= 0 &&
+        oracle.has_row_id(oracle.portal_owners[1])
+      let prev_p1_owner = oracle.portal_owners[1]
+
+      real_oob = real_oob + count_real_splice_oob_step(oracle, op)
+
+      let next_reuse_mounted = oracle.is_reusable_mounted()
+      if prev_reuse_mounted &&
+        next_reuse_mounted &&
+        oracle.reusable_owner != prev_reuse_owner {
+        reuse_cross_row_moves = reuse_cross_row_moves + 1
+      }
+      if prev_reuse_mounted && !next_reuse_mounted {
+        reuse_parks = reuse_parks + 1
+      }
+      let next_p0_mounted = oracle.portal_owners[0] >= 0 &&
+        oracle.has_row_id(oracle.portal_owners[0])
+      if prev_p0_mounted &&
+        next_p0_mounted &&
+        oracle.portal_owners[0] != prev_p0_owner {
+        portal_cross_row_moves = portal_cross_row_moves + 1
+      }
+      if prev_p0_mounted && !next_p0_mounted {
+        portal_unmounts = portal_unmounts + 1
+      }
+      let next_p1_mounted = oracle.portal_owners[1] >= 0 &&
+        oracle.has_row_id(oracle.portal_owners[1])
+      if prev_p1_mounted &&
+        next_p1_mounted &&
+        oracle.portal_owners[1] != prev_p1_owner {
+        portal_cross_row_moves = portal_cross_row_moves + 1
+      }
+      if prev_p1_mounted && !next_p1_mounted {
+        portal_unmounts = portal_unmounts + 1
+      }
+    }
+  }
+  assert_eq(total_steps, 2080)
+  assert_true(total_cov.all_twelve_list_ops_covered())
+  assert_true(total_cov.all_five_modes_covered())
+  assert_true(total_cov.all_composite_ops_covered())
+  assert_true(real_oob > 0)
+  assert_eq(total_cov.list_splice_neg_or_oob, real_oob)
+  assert_true(init_reusable_mounted > 0 && init_reusable_parked > 0)
+  assert_true(reuse_cross_row_moves > 0 && reuse_parks > 0)
+  assert_true(portal_cross_row_moves > 0 && portal_unmounts > 0)
+}

@@ -412,6 +412,36 @@ pub fn OpCoverageStats::record_op(
 }
 
 ///|
+/// Records `op` against `oracle`'s live outer/inner lengths and applies `op` to
+/// `oracle`. For `BatchMulti`, each sub-operation is recorded using the exact
+/// live `outer_len` and target row `inner_len` immediately before that
+/// sub-operation runs, eliminating stale pre-batch length attribution.
+pub fn OpCoverageStats::record_and_apply(
+  self : OpCoverageStats,
+  oracle : OracleState,
+  op : FuzzOp,
+) -> Unit {
+  match op {
+    BatchMulti(ops) => {
+      self.batch_multi = self.batch_multi + 1
+      for sub in ops {
+        self.record_and_apply(oracle, sub)
+      }
+    }
+    _ => {
+      let outer_len = oracle.rows.length()
+      let inner_len = match op {
+        InnerList(row_idx~, ..) if row_idx >= 0 && row_idx < outer_len =>
+          oracle.rows[row_idx].inner.length()
+        _ => 0
+      }
+      self.record_op(op, outer_len, inner_len)
+      oracle.apply(op)
+    }
+  }
+}
+
+///|
 /// Accumulates all counters from `other` into `self`.
 pub fn OpCoverageStats::merge(
   self : OpCoverageStats,
@@ -1316,14 +1346,7 @@ pub fn generate_scenario(seed : UInt32, steps : Int32) -> FuzzScenario {
   let coverage = OpCoverageStats::new()
   for _step = 0; _step < steps; _step = _step + 1 {
     let op = gen.next_op(oracle)
-    let outer_len = oracle.rows.length()
-    let inner_len = match op {
-      InnerList(row_idx~, ..) if row_idx >= 0 && row_idx < outer_len =>
-        oracle.rows[row_idx].inner.length()
-      _ => 0
-    }
-    coverage.record_op(op, outer_len, inner_len)
-    oracle.apply(op)
+    coverage.record_and_apply(oracle, op)
     ops.push(op)
   }
   { initial, ops, coverage, }

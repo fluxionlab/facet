@@ -159,6 +159,7 @@ pub fn OpCoverageStats::all_five_modes_covered(Self) -> Bool
 pub fn OpCoverageStats::all_twelve_list_ops_covered(Self) -> Bool
 pub fn OpCoverageStats::merge(Self, Self) -> Unit
 pub fn OpCoverageStats::new() -> Self
+pub fn OpCoverageStats::record_and_apply(Self, OracleState, FuzzOp) -> Unit
 pub fn OpCoverageStats::record_op(Self, FuzzOp, Int32, Int32) -> Unit
 
 pub struct OracleState {

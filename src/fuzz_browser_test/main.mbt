@@ -20,13 +20,15 @@ extern "js" fn js_report_timing(
   total_steps : Int32,
   elapsed_ms : Double,
   per_seed_ms : Double,
+  total_elapsed_ms : Double,
 ) -> Unit =
-  #|(seeds, totalSteps, elapsedMs, perSeedMs) => {
+  #|(seeds, totalSteps, elapsedMs, perSeedMs, totalElapsedMs) => {
   #|  window.__FACET_FUZZ_TIMING__ = {
   #|    seeds,
   #|    totalSteps,
   #|    elapsedMs,
   #|    perSeedMs,
+  #|    totalElapsedMs,
   #|  };
   #|}
 
@@ -979,49 +981,256 @@ fn run_dual_track_seed(
 }
 
 ///|
+/// Creates a synthetic DOM element `<tag class="cls">text</tag>` for negative
+/// differential tampering tests.
+fn make_tamper_element(
+  tag : String,
+  cls : String,
+  text : String,
+) -> @dom.DomElement {
+  let el = @dom.create_element(tag)
+  el.set_class_name(cls, false)
+  el.as_node().append_child(@dom.create_text_node(text).as_node())
+  el
+}
+
+///|
+/// Runs one deterministic in-browser negative differential injection case:
+/// executes `target_step + 1` steps cleanly, verifies pre-tamper 3-way match,
+/// applies `tamper(csr, hyd)`, asserts `check_three_way_diff` returns `Some(df)`
+/// and `format_diff_failure(df)` contains exact `seed=<seed>`, `step=<step>`,
+/// `op=<op>`, `diff=<expected_diff_kind>`, and `expected_marker`, then reverts
+/// the DOM tamper, destroys both tracks, and asserts empty containers + clean
+/// dual-layer retained diagnostics.
+fn run_negative_diff_case(
+  r : Runner,
+  app : @dom.DomElement,
+  case_name : String,
+  seed : UInt32,
+  target_step : Int32,
+  expected_diff_kind : String,
+  expected_marker : String,
+  tamper : (LiveTrack, LiveTrack) -> Array[@dom.DomNode],
+) -> Unit {
+  let label = "neg[" + case_name + "]"
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(false)
+
+  let scenario = @fuzz.generate_scenario(seed, target_step + 1)
+  let oracle = @fuzz.OracleState::from_spec(scenario.initial)
+  let csr = LiveTrack::new(scenario.initial, app)
+  let hyd = LiveTrack::new(scenario.initial, app)
+
+  csr.mount_csr()
+  hyd.mount_ssr_hydrate(r, label)
+
+  let mut last_op_desc = "initial_mount"
+  for step = 0; step <= target_step; step = step + 1 {
+    let op = scenario.ops[step]
+    last_op_desc = op.describe()
+    oracle.apply(op)
+    csr.apply_op(op)
+    hyd.apply_op(op)
+  }
+
+  let pre_tamper = @fuzz.check_three_way_diff(
+    seed,
+    target_step,
+    last_op_desc,
+    oracle.expected_snapshot(),
+    csr.snapshot(),
+    hyd.snapshot(),
+  )
+  r.check(label + ": clean three-way match before tamper", pre_tamper == None)
+
+  let injected_nodes = tamper(csr, hyd)
+  match
+    @fuzz.check_three_way_diff(
+      seed,
+      target_step,
+      last_op_desc,
+      oracle.expected_snapshot(),
+      csr.snapshot(),
+      hyd.snapshot(),
+    ) {
+    Some(df) => {
+      let msg = @fuzz.format_diff_failure(df)
+      r.check(
+        label + ": format contains exact seed=" + seed.to_string(),
+        msg.contains("seed=" + seed.to_string() + " "),
+      )
+      r.check(
+        label + ": format contains exact step=" + target_step.to_string(),
+        msg.contains("step=" + target_step.to_string() + " "),
+      )
+      r.check(
+        label + ": format contains exact op=" + last_op_desc,
+        msg.contains("op=" + last_op_desc + " "),
+      )
+      r.check(
+        label + ": format contains exact diff=" + expected_diff_kind,
+        msg.contains("diff=" + expected_diff_kind + " "),
+      )
+      r.check(
+        label + ": format captures tampered DOM marker " + expected_marker,
+        msg.contains(expected_marker),
+      )
+    }
+    None =>
+      r.check(
+        label + ": check_three_way_diff MUST detect injected DOM tamper",
+        false,
+      )
+  }
+
+  // Remove synthetic nodes before track teardown, confirm clean match restored,
+  // then assert complete cleanup.
+  for n in injected_nodes {
+    n.remove()
+  }
+  let post_revert = @fuzz.check_three_way_diff(
+    seed,
+    target_step,
+    last_op_desc,
+    oracle.expected_snapshot(),
+    csr.snapshot(),
+    hyd.snapshot(),
+  )
+  r.check(
+    label + ": clean three-way match restored after removing tamper",
+    post_revert == None,
+  )
+  csr.destroy()
+  hyd.destroy()
+  csr.assert_containers_empty_and_cleanup(r, label + " csr")
+  hyd.assert_containers_empty_and_cleanup(r, label + " hyd")
+  r.check_eq_int(label + ": CSR zero dev_errors", csr.dev_errors.length(), 0)
+  r.check_eq_int(
+    label + ": Hydrate zero dev_errors",
+    hyd.dev_errors.length(),
+    0,
+  )
+  r.check_clean(label + ": CSR dual-layer retained diagnostics clean", csr.rt)
+  r.check_clean(
+    label + ": Hydrate dual-layer retained diagnostics clean",
+    hyd.rt,
+  )
+
+  @core.set_dev_diagnostics_enabled(false)
+  @core.disable_retained_diagnostics()
+}
+
+///|
+/// In-browser qualification tests proving `check_three_way_diff` +
+/// `format_diff_failure` catch real DOM tampering in main tree, Portal
+/// containers, and dual divergence with exact `seed / step / op` output while
+/// leaving zero retained objects and zero pollution for subsequent seeds.
+fn run_negative_diff_injection_suite(r : Runner, app : @dom.DomElement) -> Unit {
+  // 1. Main-tree CSR DOM tamper -> diff=csr_vs_oracle
+  run_negative_diff_case(
+    r,
+    app,
+    "main_csr_tamper",
+    101U,
+    7,
+    "csr_vs_oracle",
+    "<span.injected-bug>T(tamper)</>",
+    fn(csr, _hyd) {
+      let bad = make_tamper_element("span", "injected-bug", "tamper")
+      csr.main_container.as_node().append_child(bad.as_node())
+      [bad.as_node()]
+    },
+  )
+
+  // 2. Portal-container Hydrate DOM tamper -> diff=hydrate_vs_oracle
+  run_negative_diff_case(
+    r,
+    app,
+    "portal_hydrate_tamper",
+    102U,
+    5,
+    "hydrate_vs_oracle",
+    "<div.portal-tamper>T(bad-portal)</>",
+    fn(_csr, hyd) {
+      let bad = make_tamper_element("div", "portal-tamper", "bad-portal")
+      hyd.portal_containers[0].as_node().append_child(bad.as_node())
+      [bad.as_node()]
+    },
+  )
+
+  // 3. Both tracks tampered differently -> diff=csr_and_hydrate_diverged
+  run_negative_diff_case(
+    r,
+    app,
+    "dual_track_diverged",
+    103U,
+    3,
+    "csr_and_hydrate_diverged",
+    "<b.hyd-err>T(y)</>",
+    fn(csr, hyd) {
+      let bad_csr = make_tamper_element("i", "csr-err", "x")
+      let bad_hyd = make_tamper_element("b", "hyd-err", "y")
+      csr.main_container.as_node().append_child(bad_csr.as_node())
+      hyd.portal_containers[1].as_node().append_child(bad_hyd.as_node())
+      [bad_csr.as_node(), bad_hyd.as_node()]
+    },
+  )
+}
+
+///|
 fn main {
   let r = Runner::new()
   let app = @dom.get_element_by_id("app").unwrap()
   app.as_node().clear_children()
 
-  // M-01.1 vertical slice: 5 deterministic seeds x 60 steps (300 total steps)
-  // exercising all 5 composite structures and all 12 RxList operations.
-  let seed_count : Int32 = 5
-  let steps_per_seed : Int32 = 60
+  let total_start_ms = js_now_ms()
+
+  // Run in-browser negative differential injection tests first so the
+  // subsequent 32 normal seeds also verify zero cross-case pollution.
+  run_negative_diff_injection_suite(r, app)
+
+  // M-01.2 full matrix: 32 deterministic seeds (28 x 60 steps + 4 x 100 steps
+  // = 2080 steps), alternating `dev_diagnostics` on even/odd seeds, exercising
+  // all 5 composite structures and all 12 RxList operations.
+  let seed_count : Int32 = 32
+  let mut total_steps : Int32 = 0
   let total_cov = @fuzz.OpCoverageStats::new()
-  let start_ms = js_now_ms()
+  let fuzz_start_ms = js_now_ms()
   for s = 1; s <= seed_count; s = s + 1 {
+    let steps = if s <= 28 { 60 } else { 100 }
+    total_steps = total_steps + steps
     let dev_diag = s % 2 == 0
     run_dual_track_seed(
       r,
       app,
       s.reinterpret_as_uint(),
-      steps_per_seed,
+      steps,
       dev_diag,
       total_cov,
     )
   }
-  let elapsed_ms = js_now_ms() - start_ms
-  let per_seed_ms = elapsed_ms / seed_count.to_double()
+  let fuzz_elapsed_ms = js_now_ms() - fuzz_start_ms
+  let total_elapsed_ms = js_now_ms() - total_start_ms
+  let per_seed_ms = fuzz_elapsed_ms / seed_count.to_double()
   js_report_timing(
-    seed_count,
-    seed_count * steps_per_seed,
-    elapsed_ms,
-    per_seed_ms,
+    seed_count, total_steps, fuzz_elapsed_ms, per_seed_ms, total_elapsed_ms,
+  )
+  r.check_eq_int(
+    "matrix: 32 seeds executed 2080 total steps", total_steps, 2080,
   )
   r.check(
-    "coverage: all 12 RxList ops + 5 RowModes + composite ops exercised in Chromium",
+    "coverage: all 12 RxList ops + 5 RowModes + composite ops exercised across 32 seeds",
     total_cov.all_composite_ops_covered() &&
     total_cov.list_splice_neg_or_oob > 0,
   )
-  // Guard that projected 32-seed runtime stays safely below 15000ms hard cap.
+  // Guard that full 32-seed + negative suite stays safely below 15000ms hard cap.
   r.check(
-    "timing budget: 5 seeds x 60 steps elapsed=" +
-    elapsed_ms.to_string() +
-    "ms (projected 32 seeds=" +
-    (per_seed_ms * 32.0).to_string() +
-    "ms < 10000ms)",
-    per_seed_ms * 32.0 < 10000.0,
+    "timing budget: 32 seeds (2080 steps) elapsed=" +
+    fuzz_elapsed_ms.to_string() +
+    "ms, total=" +
+    total_elapsed_ms.to_string() +
+    "ms (< 10000ms)",
+    total_elapsed_ms < 10000.0,
   )
 
   r.report("fuzz_browser_test")
