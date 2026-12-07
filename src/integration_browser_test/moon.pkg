@@ -1,0 +1,6 @@
+import {
+  "fluxionlab/delta",
+  "fluxionlab/facet",
+}
+
+pkgtype(kind: "executable")

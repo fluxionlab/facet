@@ -48,7 +48,23 @@ function discoverBrowserSuites(srcDir) {
   return suites.sort((a, b) => a.relPkg.localeCompare(b.relPkg))
 }
 
+function parseCliArgs(argv) {
+  let isRelease = false
+  for (const arg of argv) {
+    if (arg === '--release') {
+      isRelease = true
+    } else {
+      throw new Error(`Unknown argument for browser-test.mjs: ${arg}`)
+    }
+  }
+  return { isRelease }
+}
+
 async function main() {
+  const { isRelease } = parseCliArgs(process.argv.slice(2))
+  const buildProfile = isRelease ? 'release' : 'debug'
+  const modeTag = isRelease ? ' [release]' : ''
+
   const srcDir = path.join(rootDir, 'src')
   const suites = discoverBrowserSuites(srcDir)
   if (suites.length === 0) {
@@ -65,7 +81,12 @@ async function main() {
   try {
     for (const suite of suites) {
       const relFromRoot = path.relative(rootDir, suite.dir)
-      execFileSync('moon', ['build', '--target', 'js', `./${relFromRoot}`], {
+      const buildArgs = ['build', '--deny-warn', '--target', 'js']
+      if (isRelease) {
+        buildArgs.push('--release')
+      }
+      buildArgs.push(`./${relFromRoot}`)
+      execFileSync('moon', buildArgs, {
         cwd: rootDir,
         stdio: 'inherit',
       })
@@ -74,7 +95,7 @@ async function main() {
         rootDir,
         '_build',
         'js',
-        'debug',
+        buildProfile,
         'build',
         'fluxionlab',
         'facet',
@@ -109,8 +130,17 @@ async function main() {
       totalFailed += failed
 
       console.log(
-        `  [chromium] ${suite.relPkg}: passed=${passed} failed=${failed}`,
+        `  [chromium${modeTag}] ${suite.relPkg}: passed=${passed} failed=${failed}`,
       )
+      if (Array.isArray(summary?.metrics)) {
+        for (const metric of summary.metrics) {
+          console.log(`    metric: ${metric}`)
+        }
+      } else if (summary?.metrics && typeof summary.metrics === 'object') {
+        for (const [k, v] of Object.entries(summary.metrics)) {
+          console.log(`    metric: ${k}=${v}`)
+        }
+      }
       if (Array.isArray(summary?.failures)) {
         for (const f of summary.failures) {
           console.error(`    FAIL: ${f}`)
@@ -129,7 +159,7 @@ async function main() {
   }
 
   console.log(
-    `==> Headless Chromium summary: suites=${suites.length} passed=${totalPassed} failed=${totalFailed}`,
+    `==> Headless Chromium${modeTag} summary: suites=${suites.length} passed=${totalPassed} failed=${totalFailed}`,
   )
   if (totalFailed > 0) {
     process.exit(1)
