@@ -1,0 +1,242 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "fluxionlab/facet/dom_state"
+
+import {
+  "fluxionlab/facet/dom",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn get_dom_state_diagnostics() -> DomStateDiagnostics
+
+pub fn reset_dom_state_diagnostics() -> Unit
+
+pub fn same_dom_target(DomTarget, DomTarget) -> Bool
+
+// Errors
+
+// Types and methods
+pub struct DomStateBase[T] {
+  // private fields
+}
+pub fn[T] DomStateBase::bind_el(Self[T]) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+pub fn[T] DomStateBase::destroy(Self[T]) -> Unit
+pub fn[T] DomStateBase::get(Self[T]) -> T?
+pub fn[T] DomStateBase::is_destroyed(Self[T]) -> Bool
+pub fn[T : Eq] DomStateBase::new(@fluxionlab/delta/core.Runtime, value? : @fluxionlab/delta/core.Atom[T?], (DomTarget, @fluxionlab/delta/core.Atom[T?]) -> (() -> Unit)?, (DomTarget, @fluxionlab/delta/core.Atom[T?]) -> Unit) -> Self[T]
+pub fn[T] DomStateBase::peek(Self[T]) -> T?
+pub fn[T] DomStateBase::ref_cb(Self[T]) -> (@dom.DomElement?) -> Unit
+pub fn[T] DomStateBase::refresh(Self[T]) -> Unit
+pub fn[T] DomStateBase::runtime(Self[T]) -> @fluxionlab/delta/core.Runtime
+pub fn[T] DomStateBase::rx_ref(Self[T]) -> @fluxionlab/facet/core.RxRef[@dom.DomElement]
+pub fn[T] DomStateBase::set_element(Self[T], @dom.DomElement?) -> Unit
+pub fn[T] DomStateBase::set_target(Self[T], DomTarget) -> Unit
+pub fn[T] DomStateBase::target(Self[T]) -> DomTarget
+pub fn[T] DomStateBase::value(Self[T]) -> @fluxionlab/delta/core.Atom[T?]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DomStateDiagnostics {
+  active_instances : Int32
+  active_listeners : Int32
+  active_resize_targets : Int32
+  active_resize_observers : Int32
+  active_intersection_observers : Int32
+  active_raf_loops : Int32
+  active_intervals : Int32
+  active_pending_microtasks : Int32
+  active_signal_effects : Int32
+}
+pub fn DomStateDiagnostics::is_clean(Self) -> Bool
+
+pub(all) enum DomTarget {
+  NoTarget
+  Element(@dom.DomElement)
+  Window
+}
+
+pub(all) struct IntersectionOptions {
+  root : @dom.DomElement?
+  root_margin : String
+  thresholds : Array[Double]
+}
+pub fn IntersectionOptions::default() -> Self
+pub fn IntersectionOptions::new(root? : @dom.DomElement, root_margin? : String, thresholds? : Array[Double]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IntersectionState {
+  is_intersecting : Bool
+  intersection_ratio : Double
+  bounding_client_rect : RectObject
+  intersection_rect : RectObject
+  root_bounds : RectObject?
+}
+
+pub(all) enum IntersectionTrigger {
+  ObserverOnly
+  Events(Array[RectEventTrigger])
+  Signal(@fluxionlab/delta/core.Atom[Bool])
+  SignalFn(() -> Bool)
+}
+
+pub(all) enum RectEventTarget {
+  PlainRef(@fluxionlab/facet/core.Ref[@dom.DomElement])
+  ReactiveRef(@fluxionlab/facet/core.RxRef[@dom.DomElement])
+  Element(@dom.DomElement)
+  Window
+}
+
+pub(all) struct RectEventTrigger {
+  target : RectEventTarget
+  event : String
+}
+pub fn RectEventTrigger::new(RectEventTarget, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RectObject {
+  top : Double
+  left : Double
+  right : Double
+  bottom : Double
+  width : Double
+  height : Double
+  x : Double
+  y : Double
+}
+
+pub(all) enum RectTrigger {
+  Manual
+  AnimationFrame
+  Interval(Int32)
+  Events(Array[RectEventTrigger])
+  Signal(@fluxionlab/delta/core.Atom[Bool])
+  SignalFn(() -> Bool)
+}
+
+pub struct RxDOMFocus {
+  // private fields
+}
+pub fn RxDOMFocus::bind_el(Self) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+pub fn RxDOMFocus::destroy(Self) -> Unit
+pub fn RxDOMFocus::detach(Self) -> Unit
+pub fn RxDOMFocus::get(Self) -> Bool?
+pub fn RxDOMFocus::is_destroyed(Self) -> Bool
+pub fn RxDOMFocus::new(@fluxionlab/delta/core.Runtime, value? : @fluxionlab/delta/core.Atom[Bool?]) -> Self
+pub fn RxDOMFocus::peek(Self) -> Bool?
+pub fn RxDOMFocus::ref_cb(Self) -> (@dom.DomElement?) -> Unit
+pub fn RxDOMFocus::refresh(Self) -> Unit
+pub fn RxDOMFocus::rx_ref(Self) -> @fluxionlab/facet/core.RxRef[@dom.DomElement]
+pub fn RxDOMFocus::set_element(Self, @dom.DomElement?) -> Unit
+pub fn RxDOMFocus::target(Self) -> DomTarget
+pub fn RxDOMFocus::value(Self) -> @fluxionlab/delta/core.Atom[Bool?]
+
+pub struct RxDOMHover {
+  // private fields
+}
+pub fn RxDOMHover::bind_el(Self) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+pub fn RxDOMHover::destroy(Self) -> Unit
+pub fn RxDOMHover::detach(Self) -> Unit
+pub fn RxDOMHover::get(Self) -> Bool?
+pub fn RxDOMHover::is_destroyed(Self) -> Bool
+pub fn RxDOMHover::new(@fluxionlab/delta/core.Runtime, value? : @fluxionlab/delta/core.Atom[Bool?]) -> Self
+pub fn RxDOMHover::peek(Self) -> Bool?
+pub fn RxDOMHover::ref_cb(Self) -> (@dom.DomElement?) -> Unit
+pub fn RxDOMHover::refresh(Self) -> Unit
+pub fn RxDOMHover::rx_ref(Self) -> @fluxionlab/facet/core.RxRef[@dom.DomElement]
+pub fn RxDOMHover::set_element(Self, @dom.DomElement?) -> Unit
+pub fn RxDOMHover::target(Self) -> DomTarget
+pub fn RxDOMHover::value(Self) -> @fluxionlab/delta/core.Atom[Bool?]
+
+pub struct RxDOMIntersection {
+  // private fields
+}
+pub fn RxDOMIntersection::bind_el(Self) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+pub fn RxDOMIntersection::destroy(Self) -> Unit
+pub fn RxDOMIntersection::detach(Self) -> Unit
+pub fn RxDOMIntersection::get(Self) -> IntersectionState?
+pub fn RxDOMIntersection::is_destroyed(Self) -> Bool
+pub fn RxDOMIntersection::new(@fluxionlab/delta/core.Runtime, options? : IntersectionOptions, trigger? : IntersectionTrigger, value? : @fluxionlab/delta/core.Atom[IntersectionState?]) -> Self
+pub fn RxDOMIntersection::options(Self) -> IntersectionOptions
+pub fn RxDOMIntersection::peek(Self) -> IntersectionState?
+pub fn RxDOMIntersection::ref_cb(Self) -> (@dom.DomElement?) -> Unit
+pub fn RxDOMIntersection::refresh(Self) -> Unit
+pub fn RxDOMIntersection::rx_ref(Self) -> @fluxionlab/facet/core.RxRef[@dom.DomElement]
+pub fn RxDOMIntersection::set_element(Self, @dom.DomElement?) -> Unit
+pub fn RxDOMIntersection::target(Self) -> DomTarget
+pub fn RxDOMIntersection::trigger(Self) -> IntersectionTrigger
+pub fn RxDOMIntersection::value(Self) -> @fluxionlab/delta/core.Atom[IntersectionState?]
+
+pub struct RxDOMRect {
+  // private fields
+}
+pub fn RxDOMRect::attach_window(Self) -> Unit
+pub fn RxDOMRect::bind_el(Self) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+pub fn RxDOMRect::destroy(Self) -> Unit
+pub fn RxDOMRect::detach(Self) -> Unit
+pub fn RxDOMRect::get(Self) -> RectObject?
+pub fn RxDOMRect::is_destroyed(Self) -> Bool
+pub fn RxDOMRect::new(@fluxionlab/delta/core.Runtime, trigger? : RectTrigger, value? : @fluxionlab/delta/core.Atom[RectObject?]) -> Self
+pub fn RxDOMRect::peek(Self) -> RectObject?
+pub fn RxDOMRect::ref_cb(Self) -> (@dom.DomElement?) -> Unit
+pub fn RxDOMRect::refresh(Self) -> Unit
+pub fn RxDOMRect::rx_ref(Self) -> @fluxionlab/facet/core.RxRef[@dom.DomElement]
+pub fn RxDOMRect::set_element(Self, @dom.DomElement?) -> Unit
+pub fn RxDOMRect::target(Self) -> DomTarget
+pub fn RxDOMRect::trigger(Self) -> RectTrigger
+pub fn RxDOMRect::value(Self) -> @fluxionlab/delta/core.Atom[RectObject?]
+
+pub struct RxDOMScroll {
+  // private fields
+}
+pub fn RxDOMScroll::bind_el(Self) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+pub fn RxDOMScroll::destroy(Self) -> Unit
+pub fn RxDOMScroll::detach(Self) -> Unit
+pub fn RxDOMScroll::get(Self) -> ScrollPosition?
+pub fn RxDOMScroll::is_destroyed(Self) -> Bool
+pub fn RxDOMScroll::new(@fluxionlab/delta/core.Runtime, value? : @fluxionlab/delta/core.Atom[ScrollPosition?]) -> Self
+pub fn RxDOMScroll::peek(Self) -> ScrollPosition?
+pub fn RxDOMScroll::ref_cb(Self) -> (@dom.DomElement?) -> Unit
+pub fn RxDOMScroll::refresh(Self) -> Unit
+pub fn RxDOMScroll::rx_ref(Self) -> @fluxionlab/facet/core.RxRef[@dom.DomElement]
+pub fn RxDOMScroll::set_element(Self, @dom.DomElement?) -> Unit
+pub fn RxDOMScroll::target(Self) -> DomTarget
+pub fn RxDOMScroll::value(Self) -> @fluxionlab/delta/core.Atom[ScrollPosition?]
+
+pub struct RxDOMSize {
+  // private fields
+}
+pub fn RxDOMSize::attach_window(Self) -> Unit
+pub fn RxDOMSize::bind_el(Self) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+pub fn RxDOMSize::destroy(Self) -> Unit
+pub fn RxDOMSize::detach(Self) -> Unit
+pub fn RxDOMSize::get(Self) -> SizeObject?
+pub fn RxDOMSize::is_destroyed(Self) -> Bool
+pub fn RxDOMSize::new(@fluxionlab/delta/core.Runtime, value? : @fluxionlab/delta/core.Atom[SizeObject?]) -> Self
+pub fn RxDOMSize::peek(Self) -> SizeObject?
+pub fn RxDOMSize::ref_cb(Self) -> (@dom.DomElement?) -> Unit
+pub fn RxDOMSize::refresh(Self) -> Unit
+pub fn RxDOMSize::rx_ref(Self) -> @fluxionlab/facet/core.RxRef[@dom.DomElement]
+pub fn RxDOMSize::set_element(Self, @dom.DomElement?) -> Unit
+pub fn RxDOMSize::target(Self) -> DomTarget
+pub fn RxDOMSize::value(Self) -> @fluxionlab/delta/core.Atom[SizeObject?]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ScrollPosition {
+  scroll_top : Double
+  scroll_left : Double
+  scroll_width : Double
+  scroll_height : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SizeObject {
+  width : Double
+  height : Double
+  border_box_width : Double
+  border_box_height : Double
+  content_box_width : Double
+  content_box_height : Double
+}
+
+// Type aliases
+
+// Traits

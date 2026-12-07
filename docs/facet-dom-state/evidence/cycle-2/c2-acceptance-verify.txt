@@ -1,0 +1,24 @@
+=== Cycle 2 Independent Acceptance Verification (Clean Clone) ===
+Source repo: /Users/camus/Work/fluxionlab/facet-dom-state
+Verified commit: f06db4f3b09974a42de5cb6e8774db29d703085c (code checkpoint 518c77e8a61a01fa5937277acfdafac8b282ad40)
+Clean clone dir: /tmp/facet-dom-state-verify-2 (removed after verification)
+
+[0] bash scripts/ensure-deps.sh -> exit 0
+[1] moon fmt --check ./src ./src/dom_state ./src/dom_state_browser_test -> exit 0 (19 tasks, up to date)
+[2] moon info --target js ./src ./src/dom_state ./src/dom_state_browser_test && git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti' -> exit 0 (20 tasks, zero .mbti drift)
+[3] moon check --deny-warn --target js ./src/dom_state ./src/dom_state_browser_test -> exit 0 (19 tasks, 0 warnings)
+[4] moon test --target js ./src/dom_state -> exit 0 (Total tests: 9, passed: 9, failed: 0)
+[5] moon test --target js --release ./src/dom_state -> exit 0 (Total tests: 9, passed: 9, failed: 0)
+[5b] moon test --target js --release ./src ./src/dom_state -> exit 0 (Total tests: 10, passed: 10, failed: 0)
+[6] bash scripts/ci.sh -> exit 0
+    - isomorphic native/wasm-gc tests: 18/18 passed (each)
+    - root js tests: 1/1 passed
+    - Headless Chromium suites (4 suites, 2474 passed, 0 failed):
+      * browser_smoke: passed=1 failed=0
+      * core_browser_test: passed=1322 failed=0
+      * dom_state_browser_test: passed=430 failed=0
+      * ssr_hydration_browser_test: passed=721 failed=0
+[7] moon build --target js --release ./src/dom_state_browser_test + C-02 Release Headless Chromium check -> exit 0
+    {"release_summary":{"suite":"dom_state_browser_test","passed":430,"failed":0,"failures":[]},"pageErrors":[]}
+[8] Strong isolation path gate (ef73bd8bd91ab757f9316477c686aed642779763..HEAD) -> exit 0 (ISOLATION_OK: 28, 0 out-of-scope files)
+[9] Read-only external repos (/Users/camus/Work/fluxionlab/delta, /Users/camus/Work/axii/axii) -> 0 modified tracked files; top-level browser global access in src/dom_state/*.mbt -> 0; no Form component in src/dom_state
