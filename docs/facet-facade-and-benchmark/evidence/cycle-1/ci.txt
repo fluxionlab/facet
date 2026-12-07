@@ -1,0 +1,41 @@
+==> [0/6] Ensuring local workspace & Playwright dependencies...
+==> [1/6] Checking formatting (moon fmt --check ./src)...
+Finished. moon: no work to do
+==> [2/6] Updating & verifying package interfaces (.mbti)...
+Finished. moon: ran 18 tasks, now up to date
+==> [3/6] Typechecking JS frontend packages (moon check --deny-warn --target js ./src)...
+Finished. moon: ran 18 tasks, now up to date
+==> [4/6] Checking & testing DOM-free isomorphic packages across native & wasm-gc (when present)...
+Finished. moon: no work to do
+Finished. moon: no work to do
+Total tests: 29, passed: 29, failed: 0.
+Total tests: 29, passed: 29, failed: 0.
+==> [5/6] Running MoonBit JS unit & snapshot test suites (moon test --target js ./src)...
+Total tests: 12, passed: 12, failed: 0.
+==> [6/6] Running real Headless Chromium DOM suites (Playwright)...
+Finished. moon: ran 20 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: ran 3 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium] fuzz_browser_test: passed=1374 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=246 failed=0
+==> Headless Chromium summary: suites=6 passed=4094 failed=0
+==> All facet CI gates passed.

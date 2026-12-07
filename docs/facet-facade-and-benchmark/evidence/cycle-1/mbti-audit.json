@@ -1,0 +1,14 @@
+{
+  "passed": true,
+  "counts": {
+    "exported": 193,
+    "approved": 193,
+    "forbidden": 0,
+    "unknown": 0,
+    "missing_required": 0,
+    "subpkg_universe": 282
+  },
+  "forbidden": [],
+  "unknown": [],
+  "missingRequired": []
+}

@@ -1,0 +1,18 @@
+=== Self-check 1: zero internal subpkg refs in src/facet_test.mbt and README.mbt.md ===
+PASS: 0 internal subpackage refs
+=== Self-check 2: negative mutations against real src/pkg.generated.mbti ===
+PASS: injected StaticHost rejected (exit != 0)
+PASS: injected unknown symbol rejected (exit != 0)
+=== Self-check 3: strict external single-import consumer (only fluxionlab/delta + fluxionlab/facet) ===
+Finished. moon: ran 2 tasks, now up to date
+/Users/camus/.nvm/versions/node/v26.11.1/bin/node --enable-source-maps ./_build/js/debug/test/fluxionlab/facet/_tmp_single_import_check/_tmp_single_import_check.blackbox_test.js check_test.mbt:0-6
+[fluxionlab/facet] test _tmp_single_import_check/check_test.mbt:20 ("facade version and delta runtime linkage") ok
+[fluxionlab/facet] test _tmp_single_import_check/check_test.mbt:34 ("facade single-import core builders, svg, control flow, context, ref, reusable, and lazy") ok
+[fluxionlab/facet] test _tmp_single_import_check/check_test.mbt:147 ("facade single-import ssr entry points, portals, and SsrError handling") ok
+[fluxionlab/facet] test _tmp_single_import_check/check_test.mbt:208 ("facade single-import content-addressed styles and style_dom in SSR") ok
+[fluxionlab/facet] test _tmp_single_import_check/check_test.mbt:277 ("facade single-import dom_state lifecycle and four-layer diagnostics") ok
+[fluxionlab/facet] test _tmp_single_import_check/check_test.mbt:322 ("facade single-import browser dom, hydration, and style handoff type contracts") ok
+Total tests: 6, passed: 6, failed: 0.
+PASS: strict external single-import consumer compiled & passed 6/6
+=== Self-check 4: zero extern "js" in src/ssr and src/style ===
+PASS: 0 extern "js" in src/ssr and src/style

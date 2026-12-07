@@ -96,3 +96,19 @@
 - **本轮用量**：无。
 - **活动墙钟**：<1 min。
 - **下一步**：等待 `M-01.1` 工作者完成检查点提交与「工作者提案」，随后派发第 1 圈独立验收者。
+
+## c1 · 工作者（M-01.1）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-01.1` 全部实现、自查与门禁验证（代码检查点 `186d0e6b15eff8c0d79b4720efdf6bede96b7c0d`），已将 `M-01` 标为 `待审` 并在 `facet-facade-and-benchmark-acceptance.md` 写入「工作者提案」。
+- **对上一轮预期的核对**：（工作者不判定最终验收；本步实测结果供 `cycle 1` 验收者核对）
+  1. `audit-facade-mbti.mjs` 退出码 `0`（`exported: 193, approved: 193, forbidden: 0, unknown: 0, missing_required: 0`）；
+  2. `moon test --target js -v ./src` 与 `moon test --target js --release ./src` 均 `12/12` 零警告通过（含 `README.mbt.md` 全部 6 个 `mbt check` 块与 `src/facet_test.mbt` 6 个单导入测试）；
+  3. `bash scripts/ci.sh`（6 个 Chromium 套件 `4,094/4,094`、`src/ssr`+`src/style` 三后端 `29/29`）与全仓 `moon check --deny-warn --target js`、`moon test --target js`（`576/576`）全绿。
+- **本轮写下的预期与预计投入**：
+  1. 提议由 `cycle 1` 验收者在干净克隆上复验 `M-01` 并判定是否推进至 `M-02.1`；预计验收者耗时 `~3–4 min`。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-facade-and-benchmark/evidence/cycle-1/mbti-audit.json`、`docs/facet-facade-and-benchmark/evidence/cycle-1/c01-checks.txt`、`docs/facet-facade-and-benchmark/evidence/cycle-1/ci.txt`、`docs/facet-facade-and-benchmark/evidence/cycle-1/self-check.txt`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-acceptance.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~6 min。
+- **下一步**：交由主 agent 派发 `cycle 1` 独立验收者对 `M-01` 进行独立复验。
