@@ -1,3 +1,10 @@
 import {
   "fluxionlab/delta",
+  "fluxionlab/facet/dom",
+  "fluxionlab/facet/core",
+  "fluxionlab/facet/ssr",
+  "fluxionlab/facet/hydration",
+  "fluxionlab/facet/style",
+  "fluxionlab/facet/style_dom",
+  "fluxionlab/facet/dom_state",
 }

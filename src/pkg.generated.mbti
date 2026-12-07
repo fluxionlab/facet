@@ -1,15 +1,406 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "fluxionlab/facet"
 
+import {
+  "fluxionlab/delta/list",
+  "fluxionlab/facet/dom",
+  "fluxionlab/facet/dom_state",
+  "fluxionlab/facet/hydration",
+  "fluxionlab/facet/ssr",
+  "fluxionlab/facet/style",
+  "fluxionlab/facet/style_dom",
+}
+
 // Values
+pub const CONTENT_STYLE_ID_PREFIX : String = "axs-"
+
+pub fn a() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn apply_rx_style(@fluxionlab/delta/core.Runtime, () -> @fluxionlab/facet/core.StyleSheetEntry?, manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_atom(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.Atom[@fluxionlab/facet/core.StyleSheetEntry?], manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_atom_in(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.OwnerScope, @fluxionlab/delta/core.Atom[@fluxionlab/facet/core.StyleSheetEntry?], manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_computed(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.Computed[@fluxionlab/facet/core.StyleSheetEntry?], manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_computed_in(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.OwnerScope, @fluxionlab/delta/core.Computed[@fluxionlab/facet/core.StyleSheetEntry?], manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_in(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.OwnerScope, () -> @fluxionlab/facet/core.StyleSheetEntry?, manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_style(@fluxionlab/delta/core.Runtime, @fluxionlab/facet/core.StyleSheetEntry, manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_style_in(@fluxionlab/delta/core.OwnerScope, @fluxionlab/facet/core.StyleSheetEntry, manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_styles(@fluxionlab/delta/core.Runtime, Array[@fluxionlab/facet/core.StyleSheetEntry], manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_styles_in(@fluxionlab/delta/core.OwnerScope, Array[@fluxionlab/facet/core.StyleSheetEntry], manager? : @style_dom.StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn article() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn aside() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn at_rule(String, Array[@style.StyleDecl]) -> @style.StyleDecl
+
+pub fn atom_bool_text(@fluxionlab/delta/core.Atom[Bool]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn atom_int_text(@fluxionlab/delta/core.Atom[Int32]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn atom_text(@fluxionlab/delta/core.Atom[String]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn atom_text_opt(@fluxionlab/delta/core.Atom[String?]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn bool_text(Bool) -> @fluxionlab/facet/core.ViewNode
+
+pub fn br() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn button() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn circle() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn claim_ssr_styles(containers? : Array[@dom.DomElement], manager? : @style_dom.StyleManager) -> Int32
+
+pub fn code() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn component(name? : String, (@fluxionlab/facet/core.ComponentCtx) -> @fluxionlab/facet/core.ViewNode) -> @fluxionlab/facet/core.ViewNode
+
+pub fn computed_bool_text(@fluxionlab/delta/core.Computed[Bool]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn computed_int_text(@fluxionlab/delta/core.Computed[Int32]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn computed_text(@fluxionlab/delta/core.Computed[String]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn computed_text_opt(@fluxionlab/delta/core.Computed[String?]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn content_style_id(String, order_tier? : Int32) -> String
+
+pub fn[T] create_context(T) -> @fluxionlab/facet/core.Context[T]
+
+pub fn[T] create_ref() -> @fluxionlab/facet/core.Ref[T]
+
+pub fn create_reusable(@fluxionlab/facet/core.ViewNode) -> @fluxionlab/facet/core.ReusableHandle
+
+pub fn create_root(@fluxionlab/delta/core.Runtime, @dom.DomElement) -> @fluxionlab/facet/core.Root
+
+pub fn[T] create_rx_ref(@fluxionlab/delta/core.Runtime) -> @fluxionlab/facet/core.RxRef[T]
+
+pub fn css(Array[@style.StyleDecl], order_tier? : Int32) -> @fluxionlab/facet/core.StyleSheetEntry
+
+pub fn css_layers(Array[Array[@style.StyleDecl]]) -> Array[@fluxionlab/facet/core.StyleSheetEntry]
+
+pub fn default_style_manager() -> @style_dom.StyleManager
+
 pub fn delta_version() -> String
 
+pub fn disable_retained_diagnostics() -> Unit
+
+pub fn div() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn document_body() -> @dom.DomElement?
+
+pub fn dynamic(() -> @fluxionlab/facet/core.ViewNode) -> @fluxionlab/facet/core.ViewNode
+
+pub fn el(String) -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn em() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn empty() -> @fluxionlab/facet/core.ViewNode
+
+pub fn enable_retained_diagnostics(reset? : Bool) -> Unit
+
+pub fn finish_ssr_handoff(manager? : @style_dom.StyleManager) -> Int32
+
+pub fn fn_text(() -> String) -> @fluxionlab/facet/core.ViewNode
+
+pub fn fn_text_opt(() -> String?) -> @fluxionlab/facet/core.ViewNode
+
+pub fn footer() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn form() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn fragment(Array[@fluxionlab/facet/core.ViewNode]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn g() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn get_dom_state_diagnostics() -> @dom_state.DomStateDiagnostics
+
+pub fn get_element_by_id(String) -> @dom.DomElement?
+
+pub fn get_retained_diagnostics(@fluxionlab/delta/core.Runtime) -> @fluxionlab/facet/core.RetainedDiagnosticsSnapshot
+
+pub fn get_style_diagnostics(manager? : @style_dom.StyleManager) -> @style_dom.StyleRetainedDiagnostics
+
+pub fn group(Array[@style.StyleDecl]) -> @style.StyleDecl
+
+pub fn h1() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn h2() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn h3() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn h4() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn h5() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn h6() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn hash_style_content(String) -> String
+
+pub fn header() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn hr() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn html_el(String) -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn hydrate_into_root(@fluxionlab/facet/core.Root, @fluxionlab/facet/core.ViewNode, options? : @hydration.HydrateOptions) -> Unit
+
+pub fn hydrate_into_root_with_styles(@fluxionlab/facet/core.Root, @fluxionlab/facet/core.ViewNode, options? : @hydration.HydrateOptions, extra_containers? : Array[@dom.DomElement], manager? : @style_dom.StyleManager) -> Unit
+
+pub fn hydrate_root(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ViewNode, options? : @hydration.HydrateOptions) -> @fluxionlab/facet/core.Root
+
+pub fn hydrate_root_el(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ElementBuilder, options? : @hydration.HydrateOptions) -> @fluxionlab/facet/core.Root
+
+pub fn hydrate_root_el_with_styles(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ElementBuilder, options? : @hydration.HydrateOptions, extra_containers? : Array[@dom.DomElement], manager? : @style_dom.StyleManager) -> @fluxionlab/facet/core.Root
+
+pub fn hydrate_root_with_styles(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ViewNode, options? : @hydration.HydrateOptions, extra_containers? : Array[@dom.DomElement], manager? : @style_dom.StyleManager) -> @fluxionlab/facet/core.Root
+
+pub fn img() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn input() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn is_dev_diagnostics_enabled() -> Bool
+
+pub fn is_diagnostics_enabled() -> Bool
+
+pub fn keyframes(Array[(String, Array[@style.StyleDecl])]) -> @style.StyleDecl
+
+pub fn label() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn lazy_component(name? : String, (((@fluxionlab/facet/core.ComponentCtx) -> @fluxionlab/facet/core.ViewNode) -> Unit, (String) -> Unit) -> Unit, fallback? : (String?) -> @fluxionlab/facet/core.ViewNode) -> @fluxionlab/facet/core.LazyComponent
+
+pub fn[P] lazy_component_with(name? : String, (((P, @fluxionlab/facet/core.ComponentCtx) -> @fluxionlab/facet/core.ViewNode) -> Unit, (String) -> Unit) -> Unit, fallback? : (String?) -> @fluxionlab/facet/core.ViewNode) -> @fluxionlab/facet/core.LazyComponentWith[P]
+
+pub fn li() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn line() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn main_el() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn media(String, Array[@style.StyleDecl]) -> @style.StyleDecl
+
+pub fn nav() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn nest(String, Array[@style.StyleDecl]) -> @style.StyleDecl
+
+pub fn ol() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn optgroup() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn option() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn p() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn path() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn polygon() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn polyline() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn portal(@fluxionlab/facet/core.PortalTarget, @fluxionlab/facet/core.ViewNode, portal_key? : String, destroy_on_unmount? : Bool, root_ref? : @fluxionlab/facet/core.Ref[@fluxionlab/facet/core.Root]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn portal_to_element(@dom.DomElement, @fluxionlab/facet/core.ViewNode, portal_key? : String, destroy_on_unmount? : Bool, root_ref? : @fluxionlab/facet/core.Ref[@fluxionlab/facet/core.Root]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn portal_to_id(String, @fluxionlab/facet/core.ViewNode, portal_key? : String, destroy_on_unmount? : Bool, root_ref? : @fluxionlab/facet/core.Ref[@fluxionlab/facet/core.Root]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn portal_to_selector(String, @fluxionlab/facet/core.ViewNode, portal_key? : String, destroy_on_unmount? : Bool, root_ref? : @fluxionlab/facet/core.Ref[@fluxionlab/facet/core.Root]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn pre() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn prop(String, String) -> @style.StyleDecl
+
+pub fn prop_int(String, Int32, unit? : String) -> @style.StyleDecl
+
+pub fn prop_list(String, Array[String]) -> @style.StyleDecl
+
+pub fn prop_num(String, Double, unit? : String) -> @style.StyleDecl
+
+pub fn prop_opt(String, String?) -> @style.StyleDecl
+
+pub fn prop_unit(String, Double, String) -> @style.StyleDecl
+
+pub fn prop_unit_int(String, Int32, String) -> @style.StyleDecl
+
+pub fn rect() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn render_to_string(@fluxionlab/delta/core.Runtime, @fluxionlab/facet/core.ViewNode) -> @ssr.SsrResult raise @ssr.SsrError
+
+pub fn render_to_string_el(@fluxionlab/delta/core.Runtime, @fluxionlab/facet/core.ElementBuilder) -> @ssr.SsrResult raise @ssr.SsrError
+
+pub fn render_to_string_stateless(@fluxionlab/facet/core.ViewNode) -> @ssr.SsrResult raise @ssr.SsrError
+
+pub fn reset_dom_state_diagnostics() -> Unit
+
+pub fn reset_retained_diagnostics() -> Unit
+
+pub fn reusable(@fluxionlab/facet/core.ReusableHandle) -> @fluxionlab/facet/core.ViewNode
+
+pub fn[T] rx_list(@list.RxList[T], (T) -> @fluxionlab/facet/core.ViewNode) -> @fluxionlab/facet/core.ViewNode
+
+pub fn[T] rx_list_indexed(@list.RxList[T], (T, @fluxionlab/delta/core.Atom[Int32]) -> @fluxionlab/facet/core.ViewNode) -> @fluxionlab/facet/core.ViewNode
+
+pub fn rx_list_views(@list.RxList[@fluxionlab/facet/core.ViewNode]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn section() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn select() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn set_dev_diagnostics_enabled(Bool) -> Unit
+
+pub fn set_diagnostics_enabled(Bool) -> Unit
+
+pub fn show(() -> Bool, () -> @fluxionlab/facet/core.ViewNode, fallback? : () -> @fluxionlab/facet/core.ViewNode) -> @fluxionlab/facet/core.ViewNode
+
+pub fn span() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn static_array(Array[@fluxionlab/facet/core.ViewNode]) -> @fluxionlab/facet/core.ViewNode
+
+pub fn strong() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn style_sheet_order(@fluxionlab/facet/core.StyleSheetEntry) -> @style.StyleSheetOrder
+
+pub fn svg() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn svg_el(String) -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn svg_text() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn table() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn tbody() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn td() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn text(String) -> @fluxionlab/facet/core.ViewNode
+
+pub fn textarea() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn th() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn thead() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn tr() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn ul() -> @fluxionlab/facet/core.ElementBuilder
+
+pub fn[T] use_context(@fluxionlab/facet/core.Context[T]) -> T
+
+pub fn use_style(@fluxionlab/delta/core.Runtime, @fluxionlab/facet/core.StyleSheetEntry, manager? : @style_dom.StyleManager) -> @style_dom.StyleHandle
+
+pub fn use_style_in(@fluxionlab/delta/core.OwnerScope, @fluxionlab/facet/core.StyleSheetEntry, manager? : @style_dom.StyleManager) -> @style_dom.StyleHandle
+
 pub fn version() -> String
+
+pub fn view(@fluxionlab/facet/core.ElementBuilder) -> @fluxionlab/facet/core.ViewNode
+
+pub fn when(Bool, Array[@style.StyleDecl]) -> @style.StyleDecl
 
 // Errors
 
 // Types and methods
 
 // Type aliases
+pub using @fluxionlab/facet/core {type ComponentCtx}
+
+pub using @fluxionlab/facet/core {type Context}
+
+pub using @dom {type DomComment}
+
+pub using @dom {type DomElement}
+
+pub using @dom {type DomEvent}
+
+pub using @dom {type DomNode}
+
+pub using @dom_state {type DomStateDiagnostics}
+
+pub using @dom_state {type DomTarget}
+
+pub using @dom {type DomText}
+
+pub using @fluxionlab/facet/core {type ElementBuilder}
+
+pub using @fluxionlab/facet/core {type HostKind}
+
+pub using @hydration {type HydrateOptions}
+
+pub using @hydration {type HydrationMismatch}
+
+pub using @hydration {type HydrationMismatchKind}
+
+pub using @dom_state {type IntersectionOptions}
+
+pub using @dom_state {type IntersectionState}
+
+pub using @dom_state {type IntersectionTrigger}
+
+pub using @fluxionlab/facet/core {type LazyComponent}
+
+pub using @fluxionlab/facet/core {type LazyComponentWith}
+
+pub using @ssr {type PortalSsrPayload}
+
+pub using @fluxionlab/facet/core {type PortalTarget}
+
+pub using @dom_state {type RectEventTarget}
+
+pub using @dom_state {type RectEventTrigger}
+
+pub using @dom_state {type RectObject}
+
+pub using @dom_state {type RectTrigger}
+
+pub using @fluxionlab/facet/core {type Ref}
+
+pub using @fluxionlab/facet/core {type RetainedDiagnosticsSnapshot}
+
+pub using @fluxionlab/facet/core {type ReusableHandle}
+
+pub using @fluxionlab/facet/core {type Root}
+
+pub using @dom_state {type RxDOMFocus}
+
+pub using @dom_state {type RxDOMHover}
+
+pub using @dom_state {type RxDOMIntersection}
+
+pub using @dom_state {type RxDOMRect}
+
+pub using @dom_state {type RxDOMScroll}
+
+pub using @dom_state {type RxDOMSize}
+
+pub using @fluxionlab/facet/core {type RxRef}
+
+pub using @dom_state {type ScrollPosition}
+
+pub using @dom_state {type SizeObject}
+
+pub using @ssr {type SsrError}
+
+pub using @ssr {type SsrResult}
+
+pub using @style {type StyleDecl}
+
+pub using @style_dom {type StyleHandle}
+
+pub using @style_dom {type StyleManager}
+
+pub using @style_dom {type StyleRetainedDiagnostics}
+
+pub using @fluxionlab/facet/core {type StyleSheetEntry}
+
+pub using @style {type StyleSheetOrder}
+
+pub using @fluxionlab/facet/core {type ViewNode}
 
 // Traits
