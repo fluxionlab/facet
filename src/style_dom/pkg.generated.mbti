@@ -1,0 +1,88 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "fluxionlab/facet/style_dom"
+
+import {
+  "fluxionlab/facet/dom",
+  "fluxionlab/facet/hydration",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn apply_rx_style(@fluxionlab/delta/core.Runtime, () -> @fluxionlab/facet/core.StyleSheetEntry?, manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_atom(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.Atom[@fluxionlab/facet/core.StyleSheetEntry?], manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_atom_in(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.OwnerScope, @fluxionlab/delta/core.Atom[@fluxionlab/facet/core.StyleSheetEntry?], manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_computed(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.Computed[@fluxionlab/facet/core.StyleSheetEntry?], manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_computed_in(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.OwnerScope, @fluxionlab/delta/core.Computed[@fluxionlab/facet/core.StyleSheetEntry?], manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_rx_style_in(@fluxionlab/delta/core.Runtime, @fluxionlab/delta/core.OwnerScope, () -> @fluxionlab/facet/core.StyleSheetEntry?, manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_style(@fluxionlab/delta/core.Runtime, @fluxionlab/facet/core.StyleSheetEntry, manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_style_in(@fluxionlab/delta/core.OwnerScope, @fluxionlab/facet/core.StyleSheetEntry, manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_styles(@fluxionlab/delta/core.Runtime, Array[@fluxionlab/facet/core.StyleSheetEntry], manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn apply_styles_in(@fluxionlab/delta/core.OwnerScope, Array[@fluxionlab/facet/core.StyleSheetEntry], manager? : StyleManager) -> (@fluxionlab/facet/core.ElementBuilder) -> Unit
+
+pub fn claim_ssr_styles(containers? : Array[@dom.DomElement], manager? : StyleManager) -> Int32
+
+pub fn default_style_manager() -> StyleManager
+
+pub fn finish_ssr_handoff(manager? : StyleManager) -> Int32
+
+pub fn get_style_diagnostics(manager? : StyleManager) -> StyleRetainedDiagnostics
+
+pub fn hydrate_into_root_with_styles(@fluxionlab/facet/core.Root, @fluxionlab/facet/core.ViewNode, options? : @hydration.HydrateOptions, extra_containers? : Array[@dom.DomElement], manager? : StyleManager) -> Unit
+
+pub fn hydrate_root_el_with_styles(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ElementBuilder, options? : @hydration.HydrateOptions, extra_containers? : Array[@dom.DomElement], manager? : StyleManager) -> @fluxionlab/facet/core.Root
+
+pub fn hydrate_root_with_styles(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ViewNode, options? : @hydration.HydrateOptions, extra_containers? : Array[@dom.DomElement], manager? : StyleManager) -> @fluxionlab/facet/core.Root
+
+pub fn scan_ssr_style_classes(String) -> Array[String]
+
+pub fn use_style(@fluxionlab/delta/core.Runtime, @fluxionlab/facet/core.StyleSheetEntry, manager? : StyleManager) -> StyleHandle
+
+pub fn use_style_in(@fluxionlab/delta/core.OwnerScope, @fluxionlab/facet/core.StyleSheetEntry, manager? : StyleManager) -> StyleHandle
+
+// Errors
+
+// Types and methods
+pub struct StyleHandle {
+  // private fields
+}
+pub fn StyleHandle::class_name(Self) -> String
+pub fn StyleHandle::is_released(Self) -> Bool
+pub fn StyleHandle::noop(class_name? : String) -> Self
+pub fn StyleHandle::release(Self) -> Unit
+
+pub struct StyleManager {
+  // private fields
+}
+pub fn StyleManager::acquire(Self, @fluxionlab/facet/core.StyleSheetEntry) -> StyleHandle
+pub fn StyleManager::claim_ssr_styles(Self, containers? : Array[@dom.DomElement]) -> Int32
+pub fn StyleManager::clear(Self) -> Unit
+pub fn StyleManager::diagnostics(Self) -> StyleRetainedDiagnostics
+pub fn StyleManager::finish_ssr_handoff(Self) -> Int32
+pub fn StyleManager::has_class(Self, String) -> Bool
+pub fn StyleManager::new(target? : @dom.DomElement) -> Self
+pub fn StyleManager::ordered_classes(Self) -> Array[String]
+pub fn StyleManager::ref_count(Self, String) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StyleRetainedDiagnostics {
+  active_entries : Int32
+  total_refs : Int32
+  active_dynamic_style_nodes : Int32
+  active_ssr_style_nodes : Int32
+  claimed_ssr_classes : Int32
+  unscoped_mount_rejections : Int32
+}
+pub fn StyleRetainedDiagnostics::is_clean(Self) -> Bool
+
+// Type aliases
+
+// Traits
