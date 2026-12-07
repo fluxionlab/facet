@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 2/8
+cycle: 3/8
 current-milestone: M-02
 milestones: 1/3
 risks: 3/5
-progress: m02-checks-open(down): 5, 3, 0 || 5
+progress: m02-checks-open(down): 5, 3, 0 || 5, 4
 reentries: 0
-next-step: M-02.1：在 src/fuzz_browser_test/ 建立诊断开关关闭零驻留与跳过 O(N) 扫描、开启 dev_diagnostics 全分支 DOM 篡改捕获（列表 4 类 + 非列表 Root::destroy 根区间倒置与 safe_delete_range 倒置残余清理）及全 6 类回调异常（on_error、ComponentHost、FunctionHost、RxListHost）隔离清理与恢复用例；对先红后绿复现的核心缺口按 D-06/D-07 完成最小同构根因修复（含三后端 ./src/dom ./src/core ./src/ssr、./src/hydration、显式 fuzz 子包与 bash scripts/ci.sh 全绿）
+next-step: M-02.1（修复 DEF-01..03）：闭合 dev_diagnostics=false 倒置多节点行销毁残余（DEF-01）、RxListHost on_error 销毁 Root 时回退 EmptyHost 泄漏（DEF-02）与挂载期未捕获 abort 全同类资源泄漏（DEF-03），补齐回归断言并复验三后端 ./src/dom ./src/core ./src/ssr、./src/hydration、显式 fuzz 子包与 bash scripts/ci.sh 全绿
 ```
 
 # Facet 诊断硬化与双轨差分 Fuzz 验证套件 — 设计文档

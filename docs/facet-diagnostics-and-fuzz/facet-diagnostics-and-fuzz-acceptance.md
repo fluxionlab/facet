@@ -2,88 +2,118 @@
 
 ## 未闭合缺陷
 
-无（第 2 圈 `M-01.2` / `M-01` 全量待审交付在 commit `81ef158` / 代码提交 `d97cf21` 干净克隆 `/tmp/facet-accept-c2` 上独立复验全部通过，无阻塞实现缺陷或验证缺口；`M-01` 已标为 `已完成`，`R-02` 与 `R-03` 已退休，已切换至 `M-02`）。
+第 3 圈（`M-02.1`）独立验收结论：**`不接受`**（保留 `M-02` 为 `开放`，`next-step` 仍指向 `M-02.1`）。
+本步所有门禁命令（三后端 `./src/dom ./src/core ./src/ssr`、`./src/hydration ./src/fuzz ./src/fuzz_browser_test`、`.mbti` 零漂移、`bash scripts/ci.sh` 4 套件 `2980/2980`、包边界零越界、Chromium 总耗时 `198.2–203.0 ms`）均在 commit `d4bef1f` / 代码提交 `0835cc6` 的干净克隆 `/tmp/facet-accept-c3` 上独立复验通过，但对抗性探针在 `M-02.1` 新改动的 `src/core/rx_list.mbt` 与 `src/core/host.mbt` 中暴露出 **3 项范围内阻塞实现缺陷**：
+
+### 缺陷卡片 `DEF-01`（阻塞）
+
+- **现象**：`dev_diagnostics == false` 时，若 `RxListHost` 中单行多节点 `Fragment` 行（`<!--fragment start-->`、`<span>only</span>`、`<em>!</em>`、`<!--rx list item-->`）的首尾端点被倒置（`<!--rx list item-->` 移至 `<!--fragment start-->` 之前），随后执行 `items.splice(0, 1)`，列表父容器内残留 `<span>only</span>` 与 `<em>!</em>` 两个孤立 DOM 节点（实测 `#pa` `child_count() == 3`，预期 `1` 即仅剩 `<!--rx list-->`）。
+- **证据**：干净克隆 `/tmp/facet-accept-c3` 对抗探针 `PROBE_A` 实测失败：`FAIL: PROBE_A: #pa has only <!--rx list--> after splice(0,1) (actual=3, expected=1)`；源码定位 `src/core/rx_list.mbt:764-823`（`RxListHost::destroy_rows_and_dom`）。
+- **根因机制与模块**：`生命周期未闭合` · `src/core/rx_list.mbt`。
+- **能否在任务基线上复现**：是（基线无 `still_in_dom` 逻辑亦会残留，且本步新增的 `still_in_dom` 启发式在端点已由 `safe_delete_range` 移除时失效）。
+- **阻塞判断与依据（概念 8）**：**阻塞（范围内）** — 位于本步修改的 `src/core/rx_list.mbt`，直接违反 `M-02.1` 不变量 #1/#2（`dev_diagnostics == false` 篡改清理与倒置区间销毁均不得残留孤立 DOM 节点）。
+
+### 缺陷卡片 `DEF-02`（阻塞）
+
+- **现象**：`RxListHost` 在 `Splice`（以及初始挂载、`ReplaceAll`）行渲染抛错并派发至 `Root::on_error` 时，若 `on_error` 回调同步调用 `root.destroy()`，仍为已销毁的 `RxListHost` 分配并挂入 `len` 个回退 `EmptyHost`，导致 `Root` 销毁后永久泄漏 `hosts=2`（`is_clean() == false`）。
+- **证据**：干净克隆 `/tmp/facet-accept-c3` 对抗探针 `PROBE_B` 实测失败：`FAIL: PROBE_B: dual-layer clean when on_error destroys root (not clean: hosts=2, compact=0, bindings=0, listeners=0, delta_atoms=0, delta_effects=0, delta_scopes=0)`；源码定位 `src/core/rx_list.mbt:709-717, 947-992, 1112-1139, 1330-1344, 1510-1545`。
+- **根因机制与模块**：`生命周期未闭合` · `src/core/rx_list.mbt`。
+- **能否在任务基线上复现**：否（由本步新增的 `mount_rx_list_rows_guarded` / `build_fallback_empty_rows` 回退路径引入）。
+- **阻塞判断与依据（概念 8）**：**阻塞（范围内）** — 由本步改动造成且位于本步新建逻辑中，直接违反 `R-05`、`R-07` 与 `M-02.1` 不变量 #3（异常捕获并销毁后双层存活诊断必须严格归零）。
+
+### 缺陷卡片 `DEF-03`（阻塞）
+
+- **现象**：挂载期间未注册 `Root::on_error` 发生 `abort` 离开构造器时，未释放已创建但尚未返回给 `Root::render` 的 Host、`OwnerScope`、`LightBindingEffect` 与已挂载前序兄弟/子 Host，导致 `root.destroy()` 后双层存活诊断永久泄漏：
+  1. `ComponentHost` `use_effect` 无 `on_error` 抛错（`PROBE_C`）：泄漏 `hosts=2, delta_scopes=1`（`ComponentHost` + `inner_host` + `comp_scope`）；
+  2. `div()..children([SibOk, SibBoom])` 子组件无 `on_error` 抛错（`PROBE_E`）：泄漏 `hosts=3, delta_atoms=1, delta_scopes=1`（父 `StaticHost` + 前序兄弟 `SibOk` 及其内部 Host、`Atom` 与 `comp_scope`）。
+- **证据**：干净克隆 `/tmp/facet-accept-c3` 对抗探针实测失败：
+  - `FAIL: PROBE_C: dual-layer clean (not clean: hosts=2, compact=0, bindings=0, listeners=0, delta_atoms=0, delta_effects=0, delta_scopes=1)`；
+  - `FAIL: PROBE_E: dual-layer clean (not clean: hosts=3, compact=0, bindings=0, listeners=0, delta_atoms=1, delta_effects=0, delta_scopes=1)`；
+  源码定位 `src/core/host.mbt:350-405, 1553-1613, 2036-2067, 2272-2455, 3436-3605` 及 `mount_compact_element_host` / `_hydrate` 同类挂载构造路径。
+- **根因机制与模块**：`生命周期未闭合` · `src/core/host.mbt`。
+- **能否在任务基线上复现**：是（基线无挂载期未捕获 abort 回滚，本步已修复 `ComponentHost` 根级 render 无 `on_error` 抛错但遗漏 `inner_host`/`use_effect`/`use_layout_effect`、`FunctionHost` 与父容器挂载回滚）。
+- **阻塞判断与依据（概念 8）**：**阻塞（范围内）** — 直接违反 `R-05`、`R-07` 与 `M-02.1` 不变量 #3（`ComponentHost` 渲染/effect 抛错不得泄漏 `comp_scope`/Host，全部异常场景销毁后双层存活诊断必须严格归零）。
 
 ## 根因与范围
 
-- **第 2 圈（`M-01.2` 及 `M-01` 全量独立验收）复验事实**：
-  - 在独立干净克隆 `/tmp/facet-accept-c2`（commit `81ef158bb788251cac326b6b283c59eed1dea30a`，确认 `d97cf21..81ef158` 在 `src/` 下无差异）上执行全部 `C-01` 门禁及多后端测试：
-    - `moon fmt --check ./src/fuzz ./src/fuzz_browser_test`：退出码 `0`；
-    - `moon info ./src/fuzz ./src/fuzz_browser_test && git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti'`：退出码 `0`（`.mbti` 零漂移）；
-    - `moon check --deny-warn --target js ./src/fuzz ./src/fuzz_browser_test`：退出码 `0`；
-    - `moon test ./src/fuzz`：`js`、`native`、`wasm-gc` 三后端均 `7/7` 通过（含 `BatchMulti` 实时长度 OOB 单测与 32 种子全量逐子操作重放校验）；
-    - `bash scripts/ci.sh`：退出码 `0`（4 套件 `2619/2619`：`browser_smoke=1`、`core_browser_test=1322`、`fuzz_browser_test=575`、`ssr_hydration_browser_test=721`，既有套件零退化）。
-  - 独立 2 轮 Headless Chromium 计时（直接读取 `window.__FACET_FUZZ_TIMING__` 与 `window.__FACET_BROWSER_SUMMARY__`）：32 种子（`28×60 + 4×100 = 2080` 步）页面内耗时 `151.80 ms` / `152.60 ms`（`4.74–4.77 ms/seed`），含浏览器内负向注入总页面耗时 `168.80–169.50 ms`，宿主墙钟 `205.87–206.70 ms`，`pageErrors = []`，与 `evidence/cycle-2/chromium-timing.json`（`148.8–149.4 ms`）吻合，远低于 `5000ms` 目标与 `15000ms` 硬限。
-  - 包边界审计：`git diff --name-only b8a5fd3afa067cfc47f921098bfd41254d983082..HEAD` 仅包含 `src/fuzz/`、`src/fuzz_browser_test/` 与 `docs/facet-diagnostics-and-fuzz/`，零越界改动。
-  - 独立对抗性审查与负向探针（均在干净克隆 `/tmp/facet-accept-c2` 执行并清理）：
-    1. 32 种子外层/内层分项覆盖审计：`OUTER_ALL_12=true`（`879` 次外层列表操作）、`INNER_ALL_12=true`（`455` 次内层列表操作）、真实负索引 `NEG_SPLICE=11` 与超长越界 `OOB_HI_SPLICE=21`（合计 `32`）、空文本边界 `EMPTY_LABELS=10` / `EMPTY_TAGS=12`；
-    2. 真实 Chromium Host 活跃创建探针（`seed=32` 销毁前）：证实 `CompactElementHost=90`、`RxListHost=18`、`FunctionHost=288`、`AtomHost=238`、`ReusableHost=2`、`EmptyHost=356`、`StaticHost=92` 全部真实走通；
-    3. 100 步种子篡改探针（`seed=32 step=95` 向 CSR 主容器追加 `<em.probe-drift>T(z95)</>`）：差分引擎立即变红并精确报出 `seed=32 step=95 op=outer.reorder(moves=0) diff=csr_vs_oracle` 与销毁后 `main container child_count == 1`；
-    4. 泄漏注入探针（`seed=1` 省略 `hyd.scope.dispose()`）：`check_clean` 立即变红并报出 `Hydrate dual-layer retained diagnostics clean (not clean: ... delta_atoms=20, delta_scopes=11)`。
-- **里程碑与估算核对**：`M-01` 预计 `3` 圈，实测 `2` 圈零返工完成，`R-02`、`R-03` 均已退休，估算健康（`cycle: 2/8`），无需复评。
+- **第 3 圈（`M-02.1`）干净克隆独立复验事实**：
+  - 独立干净克隆 `/tmp/facet-accept-c3`（commit `d4bef1f9d396ab9ab8c1fd52f8d9dbecc6b1e719`，确认 `0835cc6..d4bef1f` 在 `src/` 下无差异）全套既有门禁均通过：
+    - `moon fmt --check ./src/dom ./src/core ./src/ssr ./src/hydration ./src/fuzz ./src/fuzz_browser_test`：退出码 `0`；
+    - 三后端（`native`、`js`、`wasm-gc`）`moon info` + `.mbti` 零漂移 + `moon check --deny-warn` + `moon test ./src/dom ./src/core ./src/ssr`：各 `48/48` 通过；
+    - `--target js` `moon info` + `.mbti` 零漂移 + `moon check --deny-warn` + `moon test ./src/hydration ./src/fuzz ./src/fuzz_browser_test`：`8/8` 通过；
+    - `bash scripts/ci.sh`：退出码 `0`，4 套件 `2980/2980`（`browser_smoke=1`、`core_browser_test=1322`、`fuzz_browser_test=936`、`ssr_hydration_browser_test=721`）；
+    - 独立 2 轮 Chromium 计时：`fuzz_browser_test` 32 种子 `163.0–166.8 ms`，全套件页面总耗时 `198.2–203.0 ms`，宿主墙钟 `238.2–240.3 ms`，`pageErrors=[]`；
+    - 静态与边界审计：`src/core/` 与 `src/ssr/` 零 `extern "js"` 声明、`StaticHost`/`StaticArrayHost` 零新增 `Root` 字段且零字段数增长、`git diff --name-only b8a5fd3a..HEAD` 零越界目录。
+- **逃逸证明与逃逸类别**：
+  - `DEF-01`：运行工作者全部验收命令（含 `test_diag_off_skips_tamper_scan`）全绿未报错；原因为测试仅覆盖单元素列表行篡改销毁，未覆盖 `dev_diagnostics == false` 下多节点 `Fragment` 行端点倒置后的 `splice`/销毁 → **B 用例不足**。
+  - `DEF-02`：运行工作者全部验收命令（含 `test_cb_exc_rx_list_*`）全绿未报错；原因为 `on_error` 用例仅记录消息数组，未覆盖 `on_error` 同步调用 `root.destroy()` 的重入销毁路径 → **B 用例不足**。
+  - `DEF-03`：运行工作者全部验收命令（含 `test_cb_exc_component_render_and_effects` 3c）全绿未报错；原因为无 `on_error` 用例仅覆盖单根 `ComponentHost` 的 `render` 抛错，未覆盖 `use_effect`/`use_layout_effect` 无 `on_error` 抛错、容器多兄弟中子挂载抛错及 `FunctionHost` 初始挂载无 `on_error` 抛错 → **B 用例不足**。
+- **同类普查**：
+  - `DEF-01` 同类：`RxListHost::destroy_rows_and_dom` 批量删除快路径在任意 `first_node..last_node` 不可达/倒置情况下（含 `dev_diagnostics == false` 与 `dev_diagnostics == true`），均不得仅凭首尾节点已离树即假设中间多节点已清除，应确保回落至逐行完整清理（`parent_handle = false`）不留孤立 DOM 节点。
+  - `DEF-02` 同类：`RxListHost` 全部 5 处行错误回退路径（`mount_rx_list_rows_guarded` 覆盖的初始挂载、`Splice`、`SetAt`、`ReplaceAll`，以及 `mount_rx_list_typed_hydrate` 两分支）在 `dispatch_error` 返回后若 `host.is_dead()` / `!ctx.gen.alive`，均不得分配或挂载回退 `EmptyHost`。
+  - `DEF-03` 同类：所有可能因未捕获 `abort` 中断构造的 Host 挂载入口——`mount_component_host` / `mount_component_host_hydrate`（`inner_host` 挂载、`use_effect`、同步 `use_layout_effect`）、`mount_function_host` / `mount_function_host_hydrate`（`apply_view` / 初始子挂载 / `pending_recompute`）、`mount_static_element_host` / `mount_static_fragment_host` / `mount_compact_element_host` / `mount_static_array_host` 及对应 `_hydrate` 入口——若在返回 `&Host` 前抛出未捕获 `abort`，均须确保已创建的本 Host 计数、已收集的子/兄弟 Host、绑定、监听器、`comp_scope`/`eval_scope` 与 `reusable_handles` 全部释放，且不留孤立 DOM 节点。
+- **复现判断**：本圈为 `M-02` 首圈，尚无历史同「机制·模块」卡片跨圈复现；但 `DEF-01`/`DEF-02` 同属 `生命周期未闭合 · src/core/rx_list.mbt`，`DEF-03` 属 `生命周期未闭合 · src/core/host.mbt`，须按同类普查一次闭合全部同类入口。
+- **范围外 / 上游边界观察（不阻塞）**：对抗探针 `PROBE_D` 验证了在 `FunctionHost` 的 `dynamic` 求值闭包内直接调用 `rt.on_cleanup(fn() { abort(...) })` 后再次触发 `atom.set(...)` 重算时，该清理在只读上游 `@delta.Runtime::run_tracked_autorun` -> `dispose_scope` 内部执行（早于 `facet` 回调入口），`@delta` 为纯三后端库无 JS `try/catch`，故 `facet` 无法在重算期拦截原始 `@delta` `rt.on_cleanup` 抛错（卸载期 `FunctionHost::dispose_reactive_tracking` 与分支 `ComponentHost::on_cleanup` 均已正常隔离）。此为上游 `@delta` 契约边界，不阻塞 `M-02.1`。
 
 ## 下一步要达成的结果
 
-- **归属里程碑与步**：`M-02` / `M-02.1`（开发诊断开关硬化、全分支 DOM 篡改捕获与全 6 类回调异常隔离清理及最小同构根因修复；保持 `M-02` 为 `开放`，`M-02.2` 补齐 `fatalBugs` 深水区回归后标 `待审`）
+- **归属里程碑与步**：`M-02` / `M-02.1`（续用同一工作者修复 `DEF-01`、`DEF-02`、`DEF-03` 及全部同类位置；保持 `M-02` 为 `开放`，待验收通过后再进入 `M-02.2`）
 - **要成立的不变量**：
-  1. **开发诊断开关关闭零驻留与跳过 `O(N)` 扫描（`R-06`、`D-06`）**：
-     - 在 `set_dev_diagnostics_enabled(false)` 且 `disable_retained_diagnostics()` 下运行复合渲染、更新与销毁，断言 `get_retained_diagnostics(rt)` 中全部 `facet` 创建/销毁/活跃计数均为 `0`（零额外追踪状态驻留），且正常操作零误报；
-     - 在 `set_dev_diagnostics_enabled(false)` 下构造 `RxListHost` 顺序篡改，断言跳过 `O(N)` 篡改扫描、不触发诊断上报或抛错，销毁后容器清空且双层存活诊断（在开启 `retained_diagnostics` 且关闭 `dev_diagnostics` 对照下）归零。
-  2. **开启 `dev_diagnostics` 全分支非法 DOM 篡改精准捕获与恢复（`R-06`、`R-05`、`D-06`）**：
-     - 列表 4 类篡改（相邻/跨行乱序、行节点移至 `<!--rx list-->` 锚点之后、多节点行 `last_node` 移至 `first_node` 之前、行节点外部移除）与非列表根区间倒置破坏（覆盖 `StaticHost` Fragment 与 `StaticArrayHost` 根区间 `last_node` 移至 `first_node` 之前）均在 `set_dev_diagnostics_enabled(true)` 下被精准捕获：
-       - 注册 `Root::on_error` 时向监听器上报清晰错误（且销毁期间触发的异常能正常触达 `Root::on_error` 与外层 Portal `parent_error_root`），未注册时抛错；
-       - `safe_delete_range` 遇区间倒置时完整清理残余节点，不留孤立 DOM 子节点；
-       - 热路径 `StaticHost` 与 `StaticArrayHost` 不新增 `Root` 字段开销；
-       - 按 `D-06` 严格验证恢复契约：已捕获（注册 `on_error`）路径与非 `@delta::flush` 路径（如 `Root::destroy` 期间未注册 `on_error` 抛错）销毁受损 `Root` 后，在**同一 `@delta.Runtime`** 上新建 `Root` 并执行后续 `Atom`/`RxList` 响应式更新完全可恢复且双层存活诊断归零；未注册 `on_error` 且 `abort` 逃逸 `@delta::flush` 的路径，外层捕获后销毁受损 `Root` 满足双层存活诊断归零且独立新 `@delta.Runtime` + 新 `Root` 完全可恢复。
-  3. **全 6 类回调异常隔离清理与后续会话可恢复（`R-07`、`R-05`、`D-07`）**：
-     - 覆盖全部 6 类场景：① `Root::on_error` 钩子自身抛错（不掩盖原始错误、不阻断后续监听器与外层 Portal `parent_error_root` 转发）；② `ComponentHost` 卸载中 `use_layout_effect` / `use_effect` / `on_cleanup` 抛错（不阻断其余兄弟清理、`detach_refs`、`comp_scope.dispose()` 与 `inner_host.destroy()`）；③ `ComponentHost` 渲染/effect 抛错（不提交副作用、不泄漏 `comp_scope`/`Context`）；④ `FunctionHost` 重算/清理抛错（通过 `on_error` 隔离不逃逸 `@delta::flush`，不泄漏 `OwnerScope`/`Context`，同一 `Runtime` 后续正常重算与新 `Root` 完全可恢复）；⑤ `RxListHost` 行渲染抛错（覆盖初始挂载、`Splice`、`SetAt`、`ReplaceAll`，释放失败行的 `row_scope`/`idx_atom` 与本批已挂前序行，不破坏 `host.rows` 与 DOM 顺序不变量，通过 `on_error` 隔离不逃逸 `@delta::flush`，同一 `Runtime` 后续列表变更与新 `Root` 完全可恢复）；⑥ 以上全部场景销毁后双层存活诊断严格归零且容器 `child_count == 0`。
-     - 同构与栈帧不变量：若为修复上述核心缺口改动 `src/dom/` 与 `src/core/`，必须先记录失败复现证据（先红后绿）写入 `evidence/cycle-3/`，保持 `src/core/` 与 `src/ssr/` 零 `extern "js"`，且异常捕获原语严格位于所有 `with_scope` / `untrack` / `with_context_env` / `enter_dep_probe` 及 `@delta::flush` 回调的最内层。
-  4. **包边界、三后端同构与全门禁（`R-08`、`C-01`、`C-02`）**：
-     - 严守并行 worktree 包边界（禁触 `src/style/`、`src/style_dom/`、`src/dom_state/`、根包 `src/moon.pkg`/`src/pkg.generated.mbti` 与 `docs/facet-roadmap/`）；
-     - 全部受影响基础包在 `native`、`js`、`wasm-gc` 三后端零警告编译且单测全绿（含三后端 `.mbti` 零漂移），`./src/hydration`、`./src/fuzz`、`./src/fuzz_browser_test` 显式门禁与 `bash scripts/ci.sh` 全绿（既有 3 套件零退化，`fuzz_browser_test` 总耗时 `< 10000ms`）。
+  1. **`DEF-01` 闭合（`dev_diagnostics == false` 倒置多节点行销毁零孤立节点）**：
+     - 在 `set_dev_diagnostics_enabled(false)` 下，对 `RxListHost` 中单行及多行多节点 `Fragment` 行倒置 `first_node`/`last_node` 后执行 `splice`、`clear` 或 `root.destroy()`，列表父容器内零孤立 DOM 节点残留（`splice` 后仅余 `<!--rx list-->` 与未删行，`root.destroy()` 后容器 `child_count() == 0`），不触发诊断误报或 `abort`，且双层存活诊断归零。
+  2. **`DEF-02` 闭合（`RxListHost` `on_error` 同步销毁 `Root` 零泄漏）**：
+     - 在 `RxListHost` 初始挂载、`Splice`、`SetAt`、`ReplaceAll`（及 Hydrate 路径）行渲染抛错触发 `Root::on_error` 时，若 `on_error` 回调同步调用 `root.destroy()`，销毁后容器 `child_count() == 0` 且双层存活诊断严格归零（零 `EmptyHost` 泄漏），同一 `Runtime` 可恢复。
+  3. **`DEF-03` 闭合（挂载期未捕获 `abort` 全同类零泄漏与零残余）**：
+     - 未注册 `Root::on_error` 时，以下任意挂载路径抛出未捕获 `abort`，外层捕获并调用 `root.destroy()` 后，必须满足 `Context::stack_depth() == 0`、容器 `child_count() == 0`、双层存活诊断严格归零（零 Host / `LightBindingEffect` / `dom_listeners` / `@delta` Atom / Scope 泄漏）且同一 `Runtime`（非 `@delta::flush` 路径）完全可恢复：
+       - `ComponentHost`（CSR 与 Hydrate）：`inner_host` 挂载抛错、`use_effect` 抛错、已附着容器下同步 `use_layout_effect` 抛错；
+       - `FunctionHost`（CSR 与 Hydrate）：初始 `apply_view` / 子挂载抛错；
+       - `StaticHost`（Element / Fragment）、`CompactElementHost`、`StaticArrayHost`（CSR 与 Hydrate）：容器内存在已挂载前序兄弟（含子 `ComponentHost` / 响应式绑定 / DOM 监听器）时，后续子挂载抛出未捕获 `abort`。
+  4. **既有不变量与边界零退化**：
+     - 保留 `M-02.1` 全部已通过的 936 条断言、`StaticHost`/`StaticArrayHost` 零新增 `Root` 字段、`src/core/` 与 `src/ssr/` 零 `extern "js"`、所有 `run_catching_abort` 严格位于 `with_scope`/`untrack`/`with_context_env`/`enter_dep_probe` 最内层、以及 `git diff --name-only b8a5fd3a..HEAD` 零越界目录。
 - **输入范围与判定标准**：
-  - `evidence/cycle-3/` 留存先红后绿失败复现日志（针对本步修复的 `src/core/` 诊断与回调异常缺口）及修复后全门禁通过日志；
-  - `C-01` + `C-02` 全部命令退出码 `0`（含三后端 `./src/dom ./src/core ./src/ssr`、`--target js ./src/hydration ./src/fuzz ./src/fuzz_browser_test` 与 `bash scripts/ci.sh`）；
-  - 本步完成后保持 `M-02` 为 `开放`（`M-02.2` 完成 `fatalBugs` 深水区回归后标 `待审`）。
+  - 在 `src/fuzz_browser_test/diagnostics_hardening.mbt` 新增覆盖 `DEF-01`、`DEF-02`、`DEF-03`（含 `PROBE_A`、`PROBE_B`、`PROBE_C`、`PROBE_E` 及 `FunctionHost`/`StaticArrayHost`/Fragment 同类场景）的确定性回归用例；
+  - `evidence/cycle-4/` 记录全门禁通过日志与 Chromium 计时；
+  - 本步完成后仍保持 `M-02` 为 `开放` 交第 4 圈验收者独立复验。
 - **下一圈可二元判定的预期与预计投入**：
-  1. 预期 1：`evidence/cycle-3/` 记录 `M-02.1` 先红后绿复现证据（覆盖非列表根区间倒置与 6 类回调异常缺口）及修复后全绿日志；
-  2. 预期 2：`src/fuzz_browser_test/` 在真实 Headless Chromium 中全部通过开关关闭零驻留、全分支 DOM 篡改（列表 4 类 + 非列表根区间 `StaticHost` Fragment/`StaticArrayHost`）与全 6 类回调异常（含 `RxListHost` 4 路径）隔离清理与恢复用例，所有用例销毁后双层存活诊断严格归零且 `fuzz_browser_test` 总耗时 `< 10000ms`；
-  3. 预期 3：三后端（`native`/`js`/`wasm-gc`）`./src/dom ./src/core ./src/ssr`（且 `src/core/`、`src/ssr/` 零 `extern "js"`）、`--target js` `./src/hydration ./src/fuzz ./src/fuzz_browser_test`、`.mbti` 零漂移、`bash scripts/ci.sh`（既有 3 套件零退化）全绿，且 `git diff --name-only b8a5fd3a..HEAD` 零越界目录；
-  4. 预计投入：工作者 `1` 步（`~12–16 min`）+ 验收者 `1` 圈（`~5–6 min`）。
+  1. 预期 1：`DEF-01`、`DEF-02`、`DEF-03` 及其同类回归用例在真实 Headless Chromium 中全部通过（`fuzz_browser_test: passed>936 failed=0`，总耗时 `< 10000ms`），且所有异常/篡改场景销毁后双层存活诊断严格归零、容器子节点归零；
+  2. 预期 2：三后端（`native`/`js`/`wasm-gc`）`./src/dom ./src/core ./src/ssr`（`core`/`ssr` 零 `extern "js"`）、`--target js ./src/hydration ./src/fuzz ./src/fuzz_browser_test`、`.mbti` 零漂移、`bash scripts/ci.sh`（既有 3 套件零退化）全绿，且 `git diff --name-only b8a5fd3a..HEAD` 零越界目录；
+  3. 预计投入：续用同一工作者 `1` 轮（`~5–8 min`）+ 验收者 `1` 圈（`~4–5 min`）。
 
 ## 门禁
 
-- **当前应红（待 `M-02.1` 完成）**：
-  - `src/fuzz_browser_test/` 尚未覆盖诊断开关关闭零驻留、全分支 DOM 篡改捕获（含非列表根区间倒置）与全 6 类回调异常隔离恢复；
-  - `src/core/` 尚未对 `Root::destroy` 非列表根区间倒置、`safe_delete_range` 倒置残余清理及 6 类回调异常做最内层捕获隔离。
+- **当前应红（待 `M-02.1` 修复 `DEF-01..03`）**：
+  - `DEF-01`：`dev_diagnostics == false` 单行多节点 `Fragment` 行倒置 `splice(0, 1)` 残留 2 个孤立 DOM 节点；
+  - `DEF-02`：`RxListHost` `Splice` 行渲染抛错且 `on_error` 同步调用 `root.destroy()` 泄漏 `hosts=2`；
+  - `DEF-03`：`ComponentHost` `use_effect` 无 `on_error` 抛错泄漏 `hosts=2, delta_scopes=1`；`div([SibOk, SibBoom])` 无 `on_error` 抛错泄漏 `hosts=3, delta_atoms=1, delta_scopes=1`。
 - **本步完成应绿**：
   - `moon fmt --check ./src/dom ./src/core ./src/ssr ./src/hydration ./src/fuzz ./src/fuzz_browser_test`
   - `moon info ./src/dom ./src/core ./src/ssr ./src/hydration ./src/fuzz ./src/fuzz_browser_test && git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti'`
   - `for t in native js wasm-gc; do moon check --deny-warn --target $t ./src/dom ./src/core ./src/ssr && moon test --target $t ./src/dom ./src/core ./src/ssr; done`
   - `moon check --deny-warn --target js ./src/hydration ./src/fuzz ./src/fuzz_browser_test && moon test --target js ./src/hydration ./src/fuzz`
-  - `bash scripts/ci.sh`（须包含 `[chromium] fuzz_browser_test: passed>575 failed=0`，总耗时 `< 10000ms`）
+  - `bash scripts/ci.sh`（须包含 `[chromium] fuzz_browser_test: passed>936 failed=0`，总耗时 `< 10000ms`）
   - 静态边界检查：`src/core/` 与 `src/ssr/` 零 `extern "js"`，`StaticHost`/`StaticArrayHost` 无新增 `Root` 字段，`git diff --name-only b8a5fd3afa067cfc47f921098bfd41254d983082..HEAD` 零越界目录
 - **不得退化**：
-  - `bash scripts/ci.sh` 中 `browser_smoke`（≥1）、`core_browser_test`（≥1322）、`ssr_hydration_browser_test`（≥721）、`fuzz_browser_test` 既有 32 种子 + 负向注入（≥575）全绿；
+  - `bash scripts/ci.sh` 中 `browser_smoke`（≥1）、`core_browser_test`（≥1322）、`ssr_hydration_browser_test`（≥721）、`fuzz_browser_test` 既有 936 条断言全绿；
   - `./src/dom ./src/core ./src/ssr` 三后端（`native`/`js`/`wasm-gc`）全绿。
 
 ## 工作者提案
 
-- **本步（`M-02.1`）做了什么**：
-  1. **先红后绿复现（`evidence/cycle-3/red-repro.log`）**：在未修改 `src/dom/` 与 `src/core/` 前，于 `src/fuzz_browser_test/diagnostics_hardening.mbt` 建立完整诊断开关、DOM 篡改与 6 类回调异常回归测试并运行真实 Headless Chromium，复现出 **90 项真实红灯失败**（覆盖 `safe_delete_range` 倒置 Fragment 残留 4 节点、`RxListHost::destroy_rows_and_dom` 无 `on_error` 时 `assert_range_ordered_in_parent` 提前 `abort` 致 Host 泄漏、`Root::destroy` 未检测非列表根区间倒置且过早清空 `error_handlers`/`parent_error_root`、`Root::dispatch_error` 钩子抛错阻断后续监听器与 Portal 转发、`ComponentHost` 卸载/渲染/effect 抛错泄漏 `Context`/`comp_scope`/`Host`、`FunctionHost` 重算/清理抛错逃逸 `@delta::flush` 锁死同 `Runtime`、以及 `RxListHost` 初始挂载/`Splice`/`SetAt`/`ReplaceAll` 行渲染抛错未回滚前序行且逃逸 `@delta::flush`）。
-  2. **三后端同构最小根因修复（代码检查点 commit `0835cc61a7961c2c200d51fe7acf78738cbf7c54`）**：
-     - `src/dom/`（`dom_js.mbt`、`dom_stub.mbt`、`types.mbt`、`pkg.generated.mbti`）：新增跨 `js`/`native`/`wasm-gc` 三后端同构原语 `pub fn run_catching_abort(() -> Unit) -> String?`（JS 下 `try/catch`，非 JS 桩直接执行返回 `None`，三后端 `.mbti` 零差异；`src/core/` 与 `src/ssr/` 保持零 `extern "js"` 声明）。
-     - `src/core/root.mbt`：`Root::dispatch_error` 逐监听器隔离抛错不掩盖原错误也不阻断后续监听器与外层 Portal `parent_error_root`；`Root::destroy` 按 `D-06`/`N-04` 在 `h.destroy(false)` 前（`is_dev_diagnostics_enabled()` 开启时）检查 `is_range_reachable(h.first_node(), h.last_node())`，完整执行 `h.destroy(false)` 与 `gen.dispose()` 后再清空 `error_handlers`/`parent_error_root`（且仅在未被重入渲染接管时清空）并按需 `abort`；`Root::render_with_context`/`hydrate_with_context` 与 `RenderGeneration::flush_attach_queue` 在最内层捕获未处理 `abort` 以保障 `with_scope`/`with_context_env`/`gen.dispose()` 零泄漏。
-     - `src/core/host.mbt`：新增 `is_range_reachable` 并加固 `safe_delete_range` 处理倒置区间；以 `priv fragment_nodes : Array[@dom.DomNode]?` 替代未使用的 `priv is_fragment : Bool`（`StaticHost` 与 `StaticArrayHost` 零新增字段、零 `Root` 字段、Element 热路径零额外分配），确保 Fragment 区间倒置或 `first` 外部移除时彻底清理全部子节点零残余；`StaticHost::destroy`/`StaticArrayHost::destroy` 逐子隔离；`ComponentHost`（CSR 与 Hydrate）与 `FunctionHost`（CSR 与 Hydrate）全部用户回调将 `@dom.run_catching_abort` 严格置于 `untrack`/`with_scope`/`with_context_env`/`enter_dep_probe` 最内层，杜绝跳过 `defer` 或逃逸 `@delta::flush`；`mount_view`/`mount_view_hydrate`/`materialize_children_into`/`hydrate_children_into` 中 `ContextProvider` 同步保障未处理 `abort` 下 `push_context_frame` 正常弹栈。
-     - `src/core/rx_list.mbt`：`RxListHost::assert_range_ordered_in_parent` 改为返回 `String?`，使 `destroy_rows_and_dom` 先完成全部行与 DOM 清理再上报/抛错，并在 `delete_node_range` 批量快路径下对被外部移出区间的行回落单项移除（杜绝 `dev_diagnostics == false` 篡改销毁残留）；`mount_rx_list_row`/`mount_rx_list_rows_guarded`/`mount_rx_list_row_hydrate` 在最内层捕获行渲染与挂载异常，立即释放失败行的 `row_scope`/`idx_atom` 与本批已挂前序行，并填充轻量 `EmptyHost` 占位行维持 `host.rows.length() == list.peek_length()` 与 DOM 顺序不变量，覆盖初始挂载、`Splice`、`SetAt`、`ReplaceAll` 四路径，同一 `Runtime` 后续变更与新 `Root` 完全可恢复。
-  3. **完整验证套件（`src/fuzz_browser_test/diagnostics_hardening.mbt`）**：新增 `361` 条真实 Headless Chromium 断言（`fuzz_browser_test` 由 `575` 增至 `936`），覆盖关闭诊断开关零驻留与跳过 `O(N)` 扫描、开启开关全 5 类 DOM 篡改（含 `StaticHost` Fragment/Element、`StaticArrayHost`、`first` 外部移除与 Portal `parent_error_root` 销毁期转发，有/无 `on_error` 双路径按 `D-06` 恢复）以及全 6 类回调异常（含 `RxListHost` 全部 4 路径及无 `on_error` 路径），每组销毁后均断言双层存活诊断归零与容器子节点归零。
-- **实际投入**：活动墙钟 `~22 min`（1 步完成先红后绿复现、最小根因修复、负向自查与全门禁验证）。
+- **本步（`M-02.1` 第 4 圈续做）做了什么**：
+  1. **一次性闭合 `DEF-01`（`src/core/rx_list.mbt`）**：在 `RxListHost::destroy_rows_and_dom` 中，非 `is_sole_content` 路径仅在 `is_range_reachable(first_node, last_node)` 为 `true` 时走批量 `@dom.delete_node_range`；若 `[first_node..last_node]` 发生倒置/不可达（即使 `dev_diagnostics == false`），直接回落到逐行 `row.destroy(false)`，使 `StaticHost` 多节点 `Fragment` 行完整移除 `fragment_nodes` 与行锚点，杜绝孤立 DOM 节点残留。
+  2. **一次性闭合 `DEF-02`（`src/core/rx_list.mbt`、`src/core/host.mbt`）**：在 `mount_rx_list_rows_guarded`（覆盖初始挂载、`Splice`、`SetAt`、`ReplaceAll`）与 `mount_rx_list_typed_hydrate` 两处错误分支中，调用 `dispatch_error` 后立即检查 `host.is_dead()` / `!ctx.gen.alive`，若 `on_error` 回调同步调用了 `root.destroy()` 则立即返回 `RowBatchResult::Dead` / `break` 而绝不分配回退 `EmptyHost`；同时在 `mount_view_hydrate`（`Element`/`Fragment`/`StaticArrayHost`）同步处理 `!ctx.gen.alive` 时认领紧邻的 SSR `<!--root-->` 锚点，确保 Hydrate 路径同步销毁后容器 `child_count() == 0` 且零孤立注释残留。
+  3. **一次性闭合 `DEF-03` 及全同类挂载入口（`src/core/host.mbt`、`src/core/rx_list.mbt`、`src/core/portal.mbt`、`src/core/reusable.mbt`）**：
+     - 新增 `StaticResourceCollector::cleanup_on_abort()` 释放已收集的 `bindings`、`listeners`、`child_hosts` 与 `refs`；
+     - 在 `mount_static_element_host`、`mount_static_fragment_host`、`mount_compact_element_host`、`mount_static_array_host` 及对应 `_hydrate` 入口全量捕获未处理挂载/附着 `abort`，释放已挂前序兄弟、资源与本 Host 计数后原样传播 `abort`；
+     - 在 `mount_component_host` / `mount_component_host_hydrate` 中全量闭合 `inner_host` 挂载、`use_effect` 未处理 `abort` 与已附着容器同步 `use_layout_effect` 未处理 `abort` 的回滚销毁；
+     - 在 `mount_function_host` / `mount_function_host_hydrate` 中闭合初始 `apply_view`、Hydrate 子挂载与 `pending_recompute` 未处理 `abort` 的回滚销毁；
+     - 同步闭合 `CompactElementHost::destroy`、`mount_rx_list_typed` 同步 `flush_attach_queue`、`mount_rx_list_row_hydrate` 视图挂载、`PortalHost`（CSR/Hydrate）与 `ReusableHost`（CSR/Hydrate）同类未捕获挂载 `abort` 泄漏路径。
+  4. **回归验证套件（`src/fuzz_browser_test/diagnostics_hardening.mbt`）**：新增 `184` 条确定性真实 Chromium 断言（`fuzz_browser_test` 由 `936` 增至 `1120`），完整覆盖 `DEF-01`（`PROBE_A` 单行与多行倒置 `Fragment` 行 `splice`/`clear`/`root.destroy()`）、`DEF-02`（`PROBE_B` `Splice`、初始挂载、`SetAt`、`ReplaceAll`、Hydrate 同步销毁 `Root`）、`DEF-03`（`PROBE_C` `ComponentHost` `use_effect`、`inner_host`、同步 `use_layout_effect`、`PROBE_E` `StaticHost` Element/Fragment、`StaticArrayHost`、`FunctionHost`、`CompactElementHost`、`PortalHost`、`ReusableHost` 的 CSR 与 Hydrate 未捕获挂载 `abort`），全部验证 `Context::stack_depth() == 0`、容器 `child_count() == 0`、双层存活诊断归零与同 `Runtime` 恢复。
+- **实际投入**：活动墙钟 `~10 min`（代码检查点 commit `1a2830fdeb90761cd896d6e09cd1392c510c9318`）。
 - **对照预期的完成情况**：
-  1. 预期 1（`evidence/cycle-3/` 留存先红后绿复现与修复后全绿日志）：**达成**（`red-repro.log` 90 项红灯 → `m02-1-gates.log` 全绿；另附 `self-check-negative.log` 与 `chromium-timing.json`）。
-  2. 预期 2（真实 Chromium 全通过开关关闭零驻留、全分支 DOM 篡改与全 6 类回调异常隔离恢复，双层归零且耗时 `< 10000ms`）：**达成**（`fuzz_browser_test: passed=936 failed=0`，3 轮实测总页面耗时 `198.6–201.0 ms`、宿主墙钟 `237.5–243.1 ms`、`pageErrors=[]`）。
-  3. 预期 3（三后端 `./src/dom ./src/core ./src/ssr` 零警告全绿、`src/core/` 与 `src/ssr/` 零 `extern "js"`、`./src/hydration ./src/fuzz ./src/fuzz_browser_test` 与 `.mbti` 零漂移、`bash scripts/ci.sh` 4 套件 `2980/2980` 既有 3 套件零退化、零越界目录）：**达成**（全部命令退出码 `0`）。
-- **进度量的本步值及来源**：建议由第 3 圈验收者复验后将 `m02-checks-open(down)` 由 `5` 更新为 `2`（完成条件 1、2、3 已在 `M-02.1` 达成，剩余条件 4 `fatalBugs` 回归与条件 5 最终全门禁收口留待 `M-02.2`；本步按计划保持 `M-02` 为 `开放`）。
+  1. 预期 1（`DEF-01..03` 及同类回归全绿、`fuzz_browser_test: passed>936 failed=0`、总耗时 `< 10000ms`、双层归零与零容器残留）：**达成**（`fuzz_browser_test: passed=1120 failed=0`，3 轮 Chromium 总页面耗时 `190.2–194.5 ms`、宿主墙钟 `231.2–233.3 ms`、`pageErrors=[]`，见 `evidence/cycle-4/chromium-timing.json`）。
+  2. 预期 2（三后端 `./src/dom ./src/core ./src/ssr` 零警告、`core`/`ssr` 零 `extern "js"`、`--target js ./src/hydration ./src/fuzz ./src/fuzz_browser_test`、`.mbti` 零漂移、`bash scripts/ci.sh` 全绿、零越界目录）：**达成**（三后端各 `48/48`、JS `./src/hydration ./src/fuzz` `8/8`、`bash scripts/ci.sh` 4 套件 `3164/3164` 既有 3 套件零退化、`StaticHost`/`StaticArrayHost` 零新增字段、零越界文件，见 `evidence/cycle-4/m02-1-c4-gates.log`）。
+- **进度量的本步值及来源**：建议第 4 圈验收者复验通过后将 `m02-checks-open(down)` 由 `4` 更新为 `2`（完成条件 1、2、3 全部达成，剩余条件 4 `fatalBugs` 回归与条件 5 最终收口由 `M-02.2` 完成；本步按计划保持 `M-02` 为 `开放`）。
 - **下一步提案及理由**：验收通过后推进至 `M-02.2`（对照 `axii/__tests__/fatalBugs*.spec.tsx` 补齐 `ReusableHost` 在 `Fragment`/`RxList` 行拆卸存活、带前导兄弟 `RxList` `sort_self`/`set(0)`、`<select>`/`<optgroup>`/`checkbox`/`range`/空值表单边界与同步重入变更深水区回归用例，完成全门禁后将 `M-02` 标为 `待审`）。
-- **复评或换量提案**：无（进度与估算均健康，无阻塞问题或决定被证伪）。
+- **复评或换量提案**：无。
 - **向主 agent 提过的问题及得到的回答**：无。
-- **检查点提交**：代码检查点 `0835cc61a7961c2c200d51fe7acf78738cbf7c54`（`src/dom/`、`src/core/`、`src/fuzz_browser_test/`），后续紧跟本步文档与证据提交。
+- **检查点提交**：代码检查点 `1a2830fdeb90761cd896d6e09cd1392c510c9318`（`src/core/`、`src/fuzz_browser_test/`），紧跟本步文档与证据提交。
