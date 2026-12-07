@@ -75,6 +75,22 @@ pub(open) trait HydrateAdapter {
   /// Strips the SSR-only `<!--facet:r-->` opening marker emitted before each
   /// non-element `RxList` row (no-op in RCDATA/RAWTEXT or if absent).
   fn strip_rx_list_item_start(Self) -> Unit = _
+  /// Prepares cursor before hydrating a non-element `RxList` row: strips
+  /// `<!--facet:r-->` on the matched path and returns `None`, or detects a
+  /// drifted `CompactElementHost` row (removing that single element and
+  /// returning `Some((parent, ref_node))` for local CSR fallback).
+  fn prepare_rx_list_non_element_row(Self) -> (@dom.DomNode, @dom.DomNode?)? = _
+  /// Claims a `FunctionHost` text branch, self-healing if SSR rendered a
+  /// structure branch (`...<!--computed node-->[<!--facet:0-->]`) in this slot.
+  fn claim_function_text(Self, expected : String, anchor_label : String?) -> @dom.DomText = _
+  /// Checks if SSR rendered a text branch where a `FunctionHost` structure
+  /// branch expects non-text start; on drift, drops the SSR text unit, reports
+  /// `TagMismatch`, and returns `Some((parent, ref_node))` for local CSR mount.
+  fn try_recover_function_text_branch_for_structure(
+    Self,
+    expects_non_text : Bool,
+    anchor_label : String?,
+  ) -> (@dom.DomNode, @dom.DomNode?)? = _
   /// Returns `true` if the current cursor is already sitting at `<!--expected-->`.
   fn is_at_comment(Self, expected : String) -> Bool
   /// Returns `(parent, ref_node)` at the current cursor for local CSR insertion.
@@ -99,6 +115,26 @@ pub(open) trait HydrateAdapter {
 ///|
 impl HydrateAdapter with fn strip_rx_list_item_start(_self) {
   ()
+}
+
+///|
+impl HydrateAdapter with fn prepare_rx_list_non_element_row(self) {
+  self.strip_rx_list_item_start()
+  None
+}
+
+///|
+impl HydrateAdapter with fn claim_function_text(self, expected, _anchor_label) {
+  self.claim_text(expected)
+}
+
+///|
+impl HydrateAdapter with fn try_recover_function_text_branch_for_structure(
+  _self,
+  _expects_non_text,
+  _anchor_label,
+) {
+  None
 }
 
 ///|

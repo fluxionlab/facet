@@ -721,6 +721,9 @@ pub(open) trait HydrateAdapter {
   fn claim_comment(Self, String) -> @dom.DomNode
   fn reconcile_rx_list_tail(Self, String) -> @dom.DomNode
   fn strip_rx_list_item_start(Self) -> Unit = _
+  fn prepare_rx_list_non_element_row(Self) -> (@dom.DomNode, @dom.DomNode?)? = _
+  fn claim_function_text(Self, String, String?) -> @dom.DomText = _
+  fn try_recover_function_text_branch_for_structure(Self, Bool, String?) -> (@dom.DomNode, @dom.DomNode?)? = _
   fn is_at_comment(Self, String) -> Bool
   fn current_insertion_point(Self) -> (@dom.DomNode, @dom.DomNode?)
   fn report_list_length_mismatch(Self, Int32, Int32) -> Unit

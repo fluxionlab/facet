@@ -945,8 +945,12 @@ fn apply_element_attrs(
         if bp.is_static_attr_shadowed(i) {
           continue
         }
+        let attr_name = attr_binding_name(attrs[i])
+        if skip_class_attrs && @dom.is_class_attr(attr_name) {
+          continue
+        }
         if is_controlled_option &&
-          canonical_attr_key(attr_binding_name(attrs[i]), is_svg) == "selected" {
+          canonical_attr_key(attr_name, is_svg) == "selected" {
           continue
         }
         match attrs[i] {
@@ -2664,6 +2668,19 @@ fn mount_static_array_host_hydrate(
 }
 
 ///|
+fn view_expects_non_text_start(view : ViewNode) -> Bool {
+  match view {
+    ViewNode::Element(_)
+    | ViewNode::Fragment(_)
+    | ViewNode::Empty
+    | ViewNode::RxList(_)
+    | ViewNode::Portal(_) => true
+    ViewNode::ContextProvider(cp) => view_expects_non_text_start(cp.child)
+    _ => false
+  }
+}
+
+///|
 fn mount_function_host_hydrate(
   ctx : MountCtx,
   adapter : &HydrateAdapter,
@@ -2722,7 +2739,7 @@ fn mount_function_host_hydrate(
   }
   let ph : @dom.DomNode = match initial_view {
     ViewNode::Text(s) => {
-      let t = adapter.claim_text(s)
+      let t = adapter.claim_function_text(s, anchor_label)
       host.text_node = Some(t)
       match anchor_label {
         Some(lbl) =>
@@ -2735,7 +2752,10 @@ fn mount_function_host_hydrate(
       }
     }
     ViewNode::BoolText(b) => {
-      let t = adapter.claim_text(@dom.normalize_bool_text(b))
+      let t = adapter.claim_function_text(
+        @dom.normalize_bool_text(b),
+        anchor_label,
+      )
       host.text_node = Some(t)
       match anchor_label {
         Some(lbl) =>
@@ -2747,38 +2767,91 @@ fn mount_function_host_hydrate(
         None => t.as_node()
       }
     }
-    _ => {
-      let (inner, child_ph) = ctx.rt.untrack(fn() {
-        ctx.rt.without_owner(fn() {
-          mount_view_hydrate(ctx, adapter, initial_view, "computed node")
-        })
-      })
-      if host.is_dead() {
-        inner.destroy(false)
-        claiming = false
-        let dead_ph = match anchor_label {
-          Some(lbl) =>
-            if adapter.is_at_comment(lbl) {
+    _ =>
+      match
+        adapter.try_recover_function_text_branch_for_structure(
+          view_expects_non_text_start(initial_view),
+          anchor_label,
+        ) {
+        Some((parent, ref_node)) => {
+          let csr_ctx : MountCtx = {
+            rt: ctx.rt,
+            root: ctx.root,
+            gen: ctx.gen,
+            context_env: ctx.context_env,
+            hydrate: None,
+            in_controlled_select: ctx.in_controlled_select,
+          }
+          let frag = @dom.create_document_fragment()
+          let child_ph = @dom.create_comment("computed node").as_node()
+          frag.as_node().append_child(child_ph)
+          let inner = ctx.rt.untrack(fn() {
+            ctx.rt.without_owner(fn() {
+              mount_view(csr_ctx, initial_view, child_ph)
+            })
+          })
+          if host.is_dead() {
+            inner.destroy(false)
+            claiming = false
+            let dead_ph = match anchor_label {
+              Some(lbl) =>
+                if adapter.is_at_comment(lbl) {
+                  adapter.claim_comment(lbl)
+                } else {
+                  child_ph
+                }
+              None => child_ph
+            }
+            host.placeholder = dead_ph
+            return (host, dead_ph)
+          }
+          host.inner_host = Some(inner)
+          match anchor_label {
+            Some(lbl) => {
+              parent.insert_before(frag.as_node(), ref_node)
               adapter.claim_comment(lbl)
-            } else {
-              child_ph
             }
-          None =>
-            if adapter.is_at_comment("facet:0") {
-              adapter.claim_comment("facet:0")
-            } else {
-              child_ph
+            None => {
+              let empty_t = @dom.create_text_node("").as_node()
+              frag.as_node().append_child(empty_t)
+              parent.insert_before(frag.as_node(), ref_node)
+              empty_t
             }
+          }
         }
-        host.placeholder = dead_ph
-        return (host, dead_ph)
+        None => {
+          let (inner, child_ph) = ctx.rt.untrack(fn() {
+            ctx.rt.without_owner(fn() {
+              mount_view_hydrate(ctx, adapter, initial_view, "computed node")
+            })
+          })
+          if host.is_dead() {
+            inner.destroy(false)
+            claiming = false
+            let dead_ph = match anchor_label {
+              Some(lbl) =>
+                if adapter.is_at_comment(lbl) {
+                  adapter.claim_comment(lbl)
+                } else {
+                  child_ph
+                }
+              None =>
+                if adapter.is_at_comment("facet:0") {
+                  adapter.claim_comment("facet:0")
+                } else {
+                  child_ph
+                }
+            }
+            host.placeholder = dead_ph
+            return (host, dead_ph)
+          }
+          host.inner_host = Some(inner)
+          match anchor_label {
+            Some(lbl) => adapter.claim_comment(lbl)
+            None => adapter.claim_text("").as_node()
+          }
+        }
       }
-      host.inner_host = Some(inner)
-      match anchor_label {
-        Some(lbl) => adapter.claim_comment(lbl)
-        None => adapter.claim_text("").as_node()
-      }
-    }
   }
   host.placeholder = ph
   claiming = false

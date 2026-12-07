@@ -1654,7 +1654,7 @@ fn has_residual_facet_marker_comments(node : @dom.DomNode) -> Bool {
   match node.as_comment() {
     Some(c) => {
       let d = c.data()
-      if d == "facet:t" || d == "facet:/t" || d == "facet:0" {
+      if d == "facet:t" || d == "facet:/t" || d == "facet:0" || d == "facet:r" {
         return true
       }
     }
@@ -2907,5 +2907,6 @@ fn main {
   test_m02_reentrant_self_destroy_all_hosts(r)
   test_m02_adversarial_edge_cases(r)
   test_m02_def04_def05_def06_regressions(r)
+  run_m03_tests(r)
   r.report("ssr_hydration_browser_test")
 }

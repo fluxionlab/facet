@@ -353,13 +353,7 @@ fn mount_portal_host_hydrate(
   }
   let export_key = bp.resolve_export_key()
   match adapter.resolve_portal_container(export_key, bp.target) {
-    PortalHydrateTarget::Missing(msg) => {
-      if !ctx.root.dispatch_error(msg) {
-        Host::destroy(host, true)
-        abort(msg)
-      }
-      (host, ph)
-    }
+    PortalHydrateTarget::Missing(_) => (host, ph)
     PortalHydrateTarget::Claim(portal_el, portal_adapter) => {
       let inner_root = create_root(ctx.rt, portal_el)
       inner_root.parent_error_root = Some(ctx.root)

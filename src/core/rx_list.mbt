@@ -1193,13 +1193,35 @@ fn[T] mount_rx_list_row_hydrate(
       ctx.rt.without_owner(fn() {
         mount_compact_element_host_hydrate(ctx, adapter, el_bp) as &Host
       })
-    _ => {
-      adapter.strip_rx_list_item_start()
-      let (h, _row_ph) = ctx.rt.without_owner(fn() {
-        mount_view_hydrate(ctx, adapter, view, "rx list item")
-      })
-      h
-    }
+    _ =>
+      match adapter.prepare_rx_list_non_element_row() {
+        Some((parent, ref_node)) => {
+          let csr_ctx : MountCtx = {
+            rt: ctx.rt,
+            root: ctx.root,
+            gen: ctx.gen,
+            context_env: ctx.context_env,
+            hydrate: None,
+            in_controlled_select: ctx.in_controlled_select,
+          }
+          let frag = @dom.create_document_fragment()
+          let row_ph = @dom.create_comment("rx list item").as_node()
+          frag.as_node().append_child(row_ph)
+          let h = ctx.rt.without_owner(fn() {
+            mount_view(csr_ctx, view, row_ph)
+          })
+          if ctx.gen.alive {
+            parent.insert_before(frag.as_node(), ref_node)
+          }
+          h
+        }
+        None => {
+          let (h, _row_ph) = ctx.rt.without_owner(fn() {
+            mount_view_hydrate(ctx, adapter, view, "rx list item")
+          })
+          h
+        }
+      }
   }
   { host, scope: kept_scope, index_atom: idx_atom, }
 }

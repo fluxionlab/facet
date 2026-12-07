@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn hydrate_into_root(@fluxionlab/facet/core.Root, @fluxionlab/facet/core.ViewNode, options? : HydrateOptions) -> Unit
+
 pub fn hydrate_root(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ViewNode, options? : HydrateOptions) -> @fluxionlab/facet/core.Root
 
 pub fn hydrate_root_el(@fluxionlab/delta/core.Runtime, @dom.DomElement, @fluxionlab/facet/core.ElementBuilder, options? : HydrateOptions) -> @fluxionlab/facet/core.Root
