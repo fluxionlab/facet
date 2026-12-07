@@ -164,3 +164,58 @@
 - **本轮用量**：无。
 - **活动墙钟**：~5 min。
 - **下一步**：交第 2 圈验收者独立核验 `M-01` 待审交付；通过后进入 `M-02.1`。
+
+## c2-dispatch-acceptor · 主 agent（派发第 2 圈验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-01.2` 检查点提交 `d97cf21` / `81ef158`（已推送 `origin/facet-diagnostics-and-fuzz`）、`M-01` 已标 `待审` 且验收记录「工作者提案」齐全；派发第 2 圈验收者（模型 Gemini 4 Neon / High）在干净克隆上执行 `M-01` 完整独立验收。
+- **本轮用量**：无。
+- **下一步**：等待第 2 圈验收者返回验收结论。
+
+## c2 · 验收者（M-01.2 / M-01 全量验收）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`接受`（`M-01` 全部 5 项完成条件与契约 `C-01` 独立复验通过，已将 `M-01` 标为 `已完成`，`milestones` 更新为 `1/3`；退休风险 `R-02` 与 `R-03`，`risks` 更新为 `3/5`；`progress` 记入 `0` 并换量为 `m02-checks-open(down): 5, 3, 0 || 5`；`cycle` 推进至 `2/8`；`current-milestone` 切换为 `M-02`，`next-step` 指向 `M-02.1`）。
+- **对上一轮预期的核对**：
+  1. `c1` 验收者预期 1（`src/fuzz/` `BatchMulti` 实时覆盖口径修正 + 单测与 `src/fuzz_browser_test/` 32 种子 `28×60 + 4×100` 步 + 浏览器内负向 `seed/step/op` 注入通过 `C-01` 全部 5 条命令与 `bash scripts/ci.sh` 全绿）：**命中**（在独立干净克隆 `/tmp/facet-accept-c2` commit `81ef158` 上全量复跑：`moon fmt --check`、`moon info` + `.mbti` 零漂移、`moon check --deny-warn --target js`、`moon test ./src/fuzz` 在 `js`/`native`/`wasm-gc` 三后端均 `7/7`、`bash scripts/ci.sh` 4 套件 `2619/2619`，其中 `fuzz_browser_test: passed=575 failed=0`，既有 3 套件 `1 + 1322 + 721` 零退化）。
+  2. `c1` 验收者预期 2（`evidence/cycle-2/` 记录 32 种子真实 Chromium 耗时 `< 5000ms`、每轮双层诊断归零、标 `M-01` 为 `待审`）：**命中**（独立 2 轮 Headless Chromium 实测 32 种子页面内耗时 `151.80–152.60 ms`、`4.74–4.77 ms/seed`，含负向注入总计 `168.80–169.50 ms`，宿主墙钟 `205.87–206.70 ms`，`pageErrors=[]`，与 `evidence/cycle-2/chromium-timing.json` 一致；`M-01` 已标 `待审`）。
+  3. `c1` 验收者预期 3（`git diff --name-only b8a5fd3a..HEAD` 零越界改动）：**命中**（仅含 `src/fuzz/`、`src/fuzz_browser_test/` 与 `docs/facet-diagnostics-and-fuzz/`，未触碰基础包或其它并行子包）。
+  4. 预计投入（工作者 `1` 步 `~8–12 min` + 验收者 `1` 圈 `~5–6 min`）：**命中**（工作者实际 `~5 min`，验收者实际 `~4 min`）。
+  5. 独立对抗性审查与探针验证（均在干净克隆 `/tmp/facet-accept-c2` 完成并清理）：① 32 种子外/内层分项审计证实 `OUTER_ALL_12=true`（`879` 次）、`INNER_ALL_12=true`（`455` 次）、`NEG_SPLICE=11`、`OOB_HI_SPLICE=21`、`EMPTY_LABELS=10`、`EMPTY_TAGS=12`；② `seed=32` 销毁前 Host 创建计数探针证实 `CompactElementHost=90`、`RxListHost=18`、`FunctionHost=288`、`AtomHost=238`、`ReusableHost=2`、`EmptyHost=356`、`StaticHost=92` 均真实激活；③ `seed=32 step=95` CSR 篡改探针准确变红报出 `seed=32 step=95 op=outer.reorder(moves=0) diff=csr_vs_oracle` 与 `main container child_count == 1`；④ `seed=1` 省略 `hyd.scope.dispose()` 泄漏探针准确变红报出 `delta_atoms=20, delta_scopes=11`。
+  6. 估算核对点（`M-01` 完成时）：`M-01` 预计 `3` 圈，实测 `2` 圈零返工完成，剩余 `6` 圈余量充足，无需复评。
+- **换量理由**：`M-01` 进度量 `m01-checks-open(down)` 已归零并完成全部 5 项条件，按圈计划切换至 `M-02`，以实测初值 `5` 执行 `progress redefine "m02-checks-open(down)" 5`。
+- **本轮写下的预期与预计投入**：
+  1. `evidence/cycle-3/` 记录 `M-02.1` 先红后绿复现证据（覆盖非列表根区间倒置与 6 类回调异常缺口）及修复后全绿日志；
+  2. `src/fuzz_browser_test/` 在真实 Headless Chromium 中全部通过开关关闭零驻留、全分支 DOM 篡改（列表 4 类 + 非列表根区间 `StaticHost` Fragment/`StaticArrayHost`）与全 6 类回调异常（含 `RxListHost` 4 路径）隔离清理与恢复用例，销毁后双层存活诊断严格归零且 `fuzz_browser_test` 总耗时 `< 10000ms`；
+  3. 三后端（`native`/`js`/`wasm-gc`）`./src/dom ./src/core ./src/ssr`（且 `src/core/`、`src/ssr/` 零 `extern "js"`）、`--target js` `./src/hydration ./src/fuzz ./src/fuzz_browser_test`、`.mbti` 零漂移、`bash scripts/ci.sh` 全绿，且 `git diff --name-only b8a5fd3a..HEAD` 零越界目录；
+  4. 预计投入：工作者 `1` 步（`~12–16 min`）+ 验收者 `1` 圈（`~5–6 min`）。
+- **偏离说明**：无。
+- **证据位置**：干净克隆 `/tmp/facet-accept-c2`（commit `81ef158`，已清理）独立复验输出（`C-01` 5 条门禁全绿、`moon test ./src/fuzz` 三后端 `7/7`、`bash scripts/ci.sh` 4 套件 `2619/2619`、独立 Chromium 计时 `151.80–152.60 ms` / 总 `168.80–169.50 ms`、4 项对抗探针）、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md`（状态头与里程碑/风险表）、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~4 min。
+- **下一步**：交回主 agent 派发新工作者执行 `M-02.1`。
+
+## c3-dispatch-worker · 主 agent（派发 M-02.1 工作者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：第 2 圈验收结论 `接受`（`M-01` 已完成、`milestones: 1/3`、`R-02`/`R-03` 已退休、`risks: 3/5`、已切换至 `M-02`）；已核对状态头与验收记录「下一步要达成的结果」一致，派发新工作者（模型 Gemini 4 Neon / High）执行 `M-02.1`。
+- **本轮用量**：无。
+- **下一步**：等待 `M-02.1` 工作者完成并留下检查点提交与「工作者提案」。
+
+## c3 · 工作者（M-02.1）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-02.1` 并留下代码检查点提交 `0835cc61a7961c2c200d51fe7acf78738cbf7c54`（保持 `M-02` 为 `开放` 交第 3 圈验收者独立复验）。按先红后绿纪律先在 `src/fuzz_browser_test/diagnostics_hardening.mbt` 建立完整诊断开关零驻留、全分支 DOM 篡改捕获与全 6 类回调异常隔离恢复用例，在未修改基础包时实证复现 `90` 项红灯失败（`evidence/cycle-3/red-repro.log`）；随后按 `D-06`/`D-07`/`N-04` 在 `src/dom/` 新增三后端同构 `run_catching_abort` 并在 `src/core/`（`root.mbt`、`host.mbt`、`rx_list.mbt`）完成最小根因修复（`StaticHost`/`StaticArrayHost` 零新增字段、`src/core/` 与 `src/ssr/` 零 `extern "js"`、所有 `run_catching_abort` 严格置于 `with_scope`/`untrack`/`with_context_env`/`enter_dep_probe` 最内层）。全部三后端门禁、显式子包门禁与 `bash scripts/ci.sh` 全绿（4 套件 `2980/2980`，其中 `fuzz_browser_test: passed=936 failed=0`）。
+- **对上一轮预期的核对**：
+  1. `c2` 验收者预期 1（`evidence/cycle-3/` 记录 `M-02.1` 先红后绿复现证据及修复后全绿日志）：**命中**（`red-repro.log` 记录 90 项红灯复现，`m02-1-gates.log` 记录全门禁退出码 `0`）。
+  2. `c2` 验收者预期 2（`src/fuzz_browser_test/` 在真实 Headless Chromium 中全通过开关关闭零驻留、全分支 DOM 篡改与全 6 类回调异常隔离恢复，双层诊断归零且耗时 `< 10000ms`）：**命中**（`fuzz_browser_test: passed=936 failed=0`，3 轮 Chromium 计时总页面耗时 `198.6–201.0 ms`、宿主墙钟 `237.5–243.1 ms`、`pageErrors=[]`，见 `evidence/cycle-3/chromium-timing.json`）。
+  3. `c2` 验收者预期 3（三后端 `./src/dom ./src/core ./src/ssr` 零警告且零 `extern "js"`、`--target js` `./src/hydration ./src/fuzz ./src/fuzz_browser_test`、`.mbti` 零漂移、`bash scripts/ci.sh` 全绿、零越界目录）：**命中**（三后端各 `48/48`、JS `./src/hydration ./src/fuzz` `8/8`、`bash scripts/ci.sh` 4 套件 `2980/2980` 既有 3 套件零退化、零越界文件）。
+  4. 预计投入（工作者 `1` 步 `~12–16 min`）：**略超**（实际活动墙钟 `~22 min`，因补充了无 `on_error` 路径与 Hydrate 对称分支的完整异常隔离及先红后绿双次取证）。
+- **本轮写下的预期与预计投入**：
+  1. 第 3 圈验收者在干净克隆上复验三后端 `./src/dom ./src/core ./src/ssr`、`--target js ./src/hydration ./src/fuzz ./src/fuzz_browser_test`、`.mbti` 零漂移、`bash scripts/ci.sh`（`fuzz_browser_test: passed=936 failed=0`，总耗时 `< 10000ms`）与包边界审计全绿，判 `接受` 并将 `next-step` 推进至 `M-02.2`；
+  2. 预计投入：验收者 `1` 圈（`~5–6 min`）。
+- **偏离说明**：无（提交前额外做了负向自查：临时关闭 `Root::destroy` 根区间可达性校验，验证 8 条根区间倒置与 Portal 转发断言立即变红，还原后 4 套件 `2980/2980` 全绿，证据见 `evidence/cycle-3/self-check-negative.log`）。
+- **证据位置**：`docs/facet-diagnostics-and-fuzz/evidence/cycle-3/red-repro.log`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-3/m02-1-gates.log`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-3/chromium-timing.json`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-3/self-check-negative.log`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md`（工作者提案）、commit `0835cc61a7961c2c200d51fe7acf78738cbf7c54`。
+- **本轮用量**：无。
+- **活动墙钟**：~22 min。
+- **下一步**：交第 3 圈验收者独立复验 `M-02.1`；通过后进入 `M-02.2`（补齐 `fatalBugs` 深水区回归并将 `M-02` 标为 `待审`）。

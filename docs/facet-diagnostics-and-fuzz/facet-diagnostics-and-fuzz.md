@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 1/8
-current-milestone: M-01
-milestones: 0/3
-risks: 1/5
-progress: m01-checks-open(down): 5, 3
+cycle: 2/8
+current-milestone: M-02
+milestones: 1/3
+risks: 3/5
+progress: m02-checks-open(down): 5, 3, 0 || 5
 reentries: 0
-next-step: M-01.2：将 src/fuzz_browser_test/ 扩充至 32 个不同确定性种子（28×60 步 + 4×100 步，交替开关 dev_diagnostics），加入浏览器内负向 seed/step/op 差分注入断言，修复 BatchMulti 内 splice OOB 覆盖计数口径，验证全部 5 项 M-01 完成条件（双轨零差异、每轮双层诊断归零、Chromium 耗时 < 10s、全显式子包门禁与 bash scripts/ci.sh 全绿）并标 M-01 为待审
+next-step: M-02.1：在 src/fuzz_browser_test/ 建立诊断开关关闭零驻留与跳过 O(N) 扫描、开启 dev_diagnostics 全分支 DOM 篡改捕获（列表 4 类 + 非列表 Root::destroy 根区间倒置与 safe_delete_range 倒置残余清理）及全 6 类回调异常（on_error、ComponentHost、FunctionHost、RxListHost）隔离清理与恢复用例；对先红后绿复现的核心缺口按 D-06/D-07 完成最小同构根因修复（含三后端 ./src/dom ./src/core ./src/ssr、./src/hydration、显式 fuzz 子包与 bash scripts/ci.sh 全绿）
 ```
 
 # Facet 诊断硬化与双轨差分 Fuzz 验证套件 — 设计文档
@@ -123,8 +123,8 @@ next-step: M-01.2：将 src/fuzz_browser_test/ 扩充至 32 个不同确定性�
 | 编号 | 不确定的量 | 依赖决定 | 消除方式与分支 | 状态 |
 |---|---|---|---|---|
 | **R-01** | `@delta` 是否缺少 Q-05 所需 12 种 `RxList` 原语或诊断接口，`gh`/Chromium 环境是否就绪（立项期义务） | `D-01`、`D-03`、`D-08` | 立项期核查 `delta/src/list/pkg.generated.mbti`、`delta/src/core/pkg.generated.mbti`、`gh auth status` 与基线 `bash scripts/ci.sh`。全部就绪（见 `evidence/d0/baseline-slice.log`、`audit-snapshot.log`）。 | **已退休**（`d0`） |
-| **R-02** | 5 类复合结构 × 12 种操作 × CSR/Hydrate 双轨差分是否会打出 `src/core/`、`src/ssr/` 或 `src/hydration/` 未知深水区边界 Bug | `D-01`、`D-02`、`D-03` | `M-01` 竖切先跑通 5 种子再扩至 32 种子（60–100 步）；若未打出 Bug 则直接退休；若打出 Bug，先红后绿固定最小回归用例并在对应基础包做最小根因修复（若根因在 `@delta`，立即停止并按自有框架条款上报）。 | 开放（`M-01` 退休） |
-| **R-03** | 32 种子 × 60–100 步双轨差分 + 硬化测试在 Headless Chromium 中是否会逼近 `scripts/browser-test.mjs` 的 `15000ms` 超时 | `D-03`、`D-05` | `M-01.1` 5 种子竖切即实测单种子耗时并推算 32 种子总墙钟；目标 `≤ 5s`（硬红线 `< 10s`）。若超预算则优化 DOM 序列化器分配与列表软上限，绝不缩减种子数（`≥ 30`）或步数（`50–100`）。 | 开放（`M-01` 退休） |
+| **R-02** | 5 类复合结构 × 12 种操作 × CSR/Hydrate 双轨差分是否会打出 `src/core/`、`src/ssr/` 或 `src/hydration/` 未知深水区边界 Bug | `D-01`、`D-02`、`D-03` | `M-01` 竖切先跑通 5 种子再扩至 32 种子（60–100 步）；实证 32 种子（`2080` 步、外层 `879` + 内层 `455` 全 12 操作与 5 形态全覆盖）双轨差分 `0` 分歧、`0` 漂移、`0` `dev_errors`、`0` 存活残留，未触发基础包 Bug。 | **已退休**（`c2`） |
+| **R-03** | 32 种子 × 60–100 步双轨差分 + 硬化测试在 Headless Chromium 中是否会逼近 `scripts/browser-test.mjs` 的 `15000ms` 超时 | `D-03`、`D-05` | `M-01.1` 5 种子实测 `42.7–43.3 ms`，`M-01.2` 32 种子（`28×60 + 4×100` 步）干净克隆独立 Chromium 实测 `151.8–152.6 ms`（含负向注入总计 `168.8–169.5 ms`，宿主墙钟 `205.9–206.7 ms`），远低于 `5000ms` 目标与 `15000ms` 硬限。 | **已退休**（`c2`） |
 | **R-04** | `src/core/` 非列表根 DOM 边界破坏（`Root::destroy` + `safe_delete_range`）与 6 类回调异常（`on_error`/`ComponentHost`/`FunctionHost`/`RxListHost`）修复是否在 `native`/`js`/`wasm-gc` 三后端或 `@delta` 栈帧清理引入副作用 | `D-06`、`D-07` | `M-02.1` 先建立失败复现验证缺口，采用 `src/dom/` 同构 `run_catching_abort` 且强制置于 `with_scope`/`untrack`/`with_context_env`/`enter_dep_probe` 最内层（不逃逸 `@delta::flush`），并同步在三后端运行 `./src/dom ./src/core ./src/ssr` 校验零警告与零退化。 | 开放（`M-02` 退休） |
 | **R-05** | 并行任务 `Q-03`/`Q-04` 先行合入 `main` 后，本分支合入 `origin/main` 与 PR 合并是否出现冲突或越界改动 | `D-01`、`D-08` | `M-03.1` 审计 `git diff --name-only` 严守目录白名单，执行 `git merge origin/main`（禁用 rebase）解决任何共享台账并集，重跑全门禁后 `gh pr create --fill` + `gh pr merge --merge`，由验收者在 `origin/main` 干净克隆核验。 | 开放（`M-03` 退休） |
 
@@ -181,7 +181,7 @@ next-step: M-01.2：将 src/fuzz_browser_test/ 扩充至 32 个不同确定性�
 
 | 里程碑 | 状态 | 前置 | 覆盖要求 | 退休风险 | 进度量 | 估算圈数及依据 |
 |---|---|---|---|---|---|---|
-| **M-01** | 待审 | 无 | `R-01..R-05`, `R-08`(部分) | `R-02`, `R-03` | `m01-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留深水区 Bug/对抗收敛） |
+| **M-01** | 已完成 | 无 | `R-01..R-05`, `R-08`(部分) | `R-02`, `R-03` | `m01-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留深水区 Bug/对抗收敛；实测 `2` 圈完成） |
 | **M-02** | 开放 | `M-01` | `R-05..R-08` | `R-04` | `m02-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留异常恢复/三后端对抗收敛） |
 | **M-03** | 开放 | `M-02` | `R-08`, `R-09` | `R-05` | `m03-checks-open(down)`（初值 `3`） | `2` 圈（1 步合并 `origin/main` + PR 合入 + 1 圈预留冲突/收尾） |
 
