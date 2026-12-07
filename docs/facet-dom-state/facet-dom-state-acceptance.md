@@ -47,4 +47,27 @@
 
 ## 工作者提案
 
-（待 `M-03.1` 工作者填写）
+- **本步（`M-03.1`）做了什么**：
+  1. 先提交 `cycle 2` 验收记录未提交变更（`c50ff89`），核实强隔离边界相对基线 `ef73bd8bd91ab757f9316477c686aed642779763` 零越界，只读外部仓库 `/Users/camus/Work/fluxionlab/delta` 与 `/Users/camus/Work/axii/axii` 均未改动，且 `src/dom_state/` 无 `Form` 组件；
+  2. 执行 `git fetch origin && git merge --no-edit origin/main`（无 rebase、零冲突，合并提交 `660cc6f120d2c93aaf777d8e83a468b0fe2d70fe` 接入 `origin/main` 提交 `b8a5fd3`）；
+  3. 在合并后的干净工作树上完整执行 `M-03` 全部 8 道门禁（退出码全为 `0`，完整输出见 `docs/facet-dom-state/evidence/cycle-3/m03-gates.txt`）：
+     - `moon fmt --check ./src ./src/dom_state ./src/dom_state_browser_test` → `0`；
+     - `moon info --target js ./src ./src/dom_state ./src/dom_state_browser_test && git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti'` → `0`；
+     - `moon check --deny-warn --target js ./src/dom_state ./src/dom_state_browser_test` → `0`（零警告）；
+     - `moon test --target js ./src/dom_state` → `9/9` 通过；
+     - `moon test --target js --release ./src ./src/dom_state` → `10/10` 通过；
+     - `bash scripts/ci.sh` → 全 6 道门禁通过（同构 `native`/`wasm-gc` 各 `18/18`，Real Headless Chromium 4 套件共 `2,474/2,474`、`0` 失败，其中 `dom_state_browser_test` `430/430`）；
+     - `moon build --target js --release ./src/dom_state_browser_test` + `C-02` Release Headless Chromium 命令 → `release_summary: { suite: "dom_state_browser_test", passed: 430, failed: 0, failures: [] }, pageErrors: []`；
+     - 合并后强隔离路径审计（`origin/main..HEAD` 与 `ef73bd8..HEAD^1`）→ `29/29` 全部属于 `{src/dom_state/**, src/dom_state_browser_test/**, docs/facet-dom-state/**}`，越界 `0`；
+  4. 推送 `660cc6f120d2c93aaf777d8e83a468b0fe2d70fe` 至 `origin facet-dom-state`，通过 `gh pr create --fill` 创建 PR #1（`https://github.com/fluxionlab/facet/pull/1`），合并前核实 `gh pr view 1 --json files` `29` 个文件零越界，再通过 `gh pr merge 1 --merge` 合入 `main`；
+  5. 核验 `gh pr view 1 --json number,url,state,mergeCommit,headRefOid,files` 为 `MERGED`（PR head `660cc6f120d2c93aaf777d8e83a468b0fe2d70fe`、merge commit `293b3862afac08927d5ea671d845bc89110a3a3c`、`outOfScope: []`）且 `git fetch origin && git merge-base --is-ancestor 660cc6f120d2c93aaf777d8e83a468b0fe2d70fe origin/main` 退出码 `0`；
+  6. 留存证据 `docs/facet-dom-state/evidence/cycle-3/m03-gates.txt`，将设计文档 `M-03` 标为 `待审`，并推送文档检查点至 `origin facet-dom-state`。
+- **实际投入**：活动墙钟 `~4 min`；付费验证 `0 美元`。
+- **对照预期的完成情况**：
+  - 预期 1（强隔离审计 + 合并 `origin/main` 后全量门禁与 Release Chromium 全绿）：已自测达成（`m03-gates.txt` 全部 8 道门禁退出码 `0`，越界 `0`）；
+  - 预期 2（PR 创建并合入 `origin/main` 且 `gh pr view --json files` 零越界、`is-ancestor` 退出码 `0`）：已达成（PR #1 `MERGED`，merge commit `293b3862afac08927d5ea671d845bc89110a3a3c`）；
+  - 预期 3（`origin/main` 干净克隆终验、退休 `R-05` 并标任务 `已完成`）：待 `cycle 3` 验收者在 `origin/main` 干净克隆独立复验判定。
+- **进度量的本步值及来源**：`m03-checks-open(down)` 建议核验值 `1`（分支合并门禁与 PR 合入 2 项已由工作者自测完成，剩余 1 项为验收者在 `origin/main` 干净克隆执行终验；终验通过后即归 `0`）；最终数值由 `cycle 3` 验收者独立实测写入。
+- **下一步提案及理由**：交 `cycle 3` 验收者在 `origin/main`（`293b3862afac08927d5ea671d845bc89110a3a3c`）全新干净克隆 `/tmp/facet-dom-state-verify-3` 上执行终验（核对 PR #1 `MERGED`、改动文件隔离零越界、`is-ancestor`、`M-02`/`M-03` 全量门禁与 Release Headless Chromium 命令）；若全部通过则退休 `R-05`（`risks: 5/5`）、将 `M-03` 标为 `已完成`（`milestones: 3/3`）并将任务 `status` 更新为 `已完成`。
+- **复评或换量提案**：无。
+- **向主 agent 提过的问题及得到的回答**：无。

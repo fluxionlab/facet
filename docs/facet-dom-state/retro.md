@@ -165,3 +165,15 @@
 - **结论**：`cycle 2` 验收结论为 `接受`（`M-02` 已完成、`milestones: 2/3`、`current-milestone: M-03`、`progress: m03-checks-open(down): 5, 0 || 5, 0 || 3`）；已核对状态头与验收记录一致，派发新工作者（模型 Gemini 4 Neon / High）执行 `M-03.1`。
 - **本轮用量**：无。
 - **下一步**：等待工作者完成 `M-03.1`（合并 `origin/main`、全量门禁、PR 创建与合入 `main`、推送检查点及填写「工作者提案」）。
+
+## c3 · 工作者（`M-03.1`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已完成 `M-03.1` 全部执行与自查：提交 `cycle 2` 验收记录（`c50ff89`），执行 `git fetch origin && git merge --no-edit origin/main`（无 rebase、零冲突，合并提交 `660cc6f120d2c93aaf777d8e83a468b0fe2d70fe`），在合并后代码上全量通过 `M-03` 全部 8 道门禁（Node 单测 debug `9/9`、release `./src ./src/dom_state` `10/10`、`bash scripts/ci.sh` 4 套件 `2,474/2,474`、`dom_state_browser_test` debug/release 均 `430/430`、`pageErrors=[]`、强隔离 `29/29` 越界 `0`）；已通过 `gh pr create --fill` 与 `gh pr merge 1 --merge` 将 PR #1（`https://github.com/fluxionlab/facet/pull/1`）合入 `origin/main`（merge commit `293b3862afac08927d5ea671d845bc89110a3a3c`，`git merge-base --is-ancestor 660cc6f120d2c93aaf777d8e83a468b0fe2d70fe origin/main` 退出码 `0`，`gh pr view 1 --json files` `29` 文件越界 `0`）；已留存证据、将 `M-03` 标为 `待审`、填写「工作者提案」并推送文档检查点至 `origin facet-dom-state`。
+- **对上一轮预期的核对**：上一轮 `cycle 2` 验收者预期本步完成强隔离审计、合并最新 `origin/main`、复跑全量与 Release Chromium 门禁、创建并合入 PR、留存证据并标 `M-03` 待审，预计投入 `~6–10 min`；实际自测全部达成（活动墙钟 `~4 min`），最终结果待 `cycle 3` 验收者在 `origin/main` 干净克隆独立终验判定。
+- **本轮预期与预计投入**：预期 `cycle 3` 验收者在 `origin/main`（`293b3862afac08927d5ea671d845bc89110a3a3c`）干净克隆上复跑全部终验门禁与 PR 审计全绿，退休 `R-05`（`risks: 5/5`）、将 `M-03` 标为 `已完成`（`milestones: 3/3`）并将任务 `status` 更新为 `已完成`；预计验收投入 `~5–7 min`。
+- **偏离说明**：无（严格遵循 `D-07` 与隔离边界，先提交未提交的 `cycle 2` 验收文档再 `git merge origin/main`，未改动任何越界文件或只读外部仓库）。
+- **证据位置**：`docs/facet-dom-state/evidence/cycle-3/m03-gates.txt`、`docs/facet-dom-state/facet-dom-state-acceptance.md`（「工作者提案」）、PR #1（`https://github.com/fluxionlab/facet/pull/1`，head `660cc6f120d2c93aaf777d8e83a468b0fe2d70fe`，merge commit `293b3862afac08927d5ea671d845bc89110a3a3c`）。
+- **本轮用量**：无（执行环境不报告 token/费用；付费验证已用量 `0 美元`）。
+- **活动墙钟**：~4 min。
+- **下一步**：交 `cycle 3` 验收者在 `origin/main` 干净克隆上完成终验。
