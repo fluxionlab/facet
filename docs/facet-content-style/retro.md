@@ -155,3 +155,53 @@
 - **本轮用量**：无。
 - **活动墙钟**：~14 min。
 - **下一步**：交付主 agent 派发 `cycle 2` 独立验收者复验 `M-02.1`。
+
+## c2-dispatch-acceptor · 主 agent（派发第 2 圈验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-02.1` 检查点提交（`96b45cb` / `eea0947`，已推送 `origin/facet-content-style`）与「工作者提案」齐全；派发第 2 圈独立验收者（`Acceptor c2`，模型 Gemini 4 Neon / High）。
+- **本轮用量**：无。
+- **下一步**：等待第 2 圈验收者返回验收结论。
+
+## c2-acceptor · 验收者（第 2 圈，`M-02` / `M-02.1`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：**接受**（`M-02.1` 通过干净克隆独立复验；`m02-checks-open(down)` 由 `6` 降至 `4`，`cycle: 2/6`；`M-02`、`R-02`、`R-03` 按计划保持 `开放`；推进至 `M-02.2`）。
+- **对上一轮预期的核对**（在干净克隆 `/tmp/facet-style-accept-2`、`eea0947` / 代码检查点 `96b45cb` 上独立核验，核验后已清理临时克隆）：
+  1. `cycle 2` 预期 1（`src/style_dom/` 在 `--target js` 零警告通过 `moon fmt --check`、`moon check --deny-warn`、`moon test` 与 `moon info` `.mbti` 零漂移，公开 API 覆盖 `D-05`、`D-06`、`D-07`）：**命中**（`moon fmt --check` 退出码 `0`、`moon check --deny-warn --target js ./src/style_dom` 零警告、`moon test --target js ./src/style_dom` `11/11` 全绿、`pkg.generated.mbti` 零 diff 且完整导出全部 API；证据：`docs/facet-content-style/evidence/cycle-2/acceptor-c2-verification.txt`）。
+  2. `cycle 2` 预期 2（单测验证 SSR 零 DOM 透传与 `@ssr.render_to_string` 联调、词法安全 `axs-*` 扫描、`StyleRetainedDiagnostics` 负向/正向断言与 `StyleHandle::release()` 幂等性）：**命中**（黑盒 4 组 + MockDom 白盒 7 组全绿；另在临时干净克隆内编写并执行真实 Headless Chromium 对抗探针，验证 `style_dom_js.mbt` 在真实 `document.head`/`<body>` 下的有序注入、`ComponentHost`/`RxListHost`/`FunctionHost`/`ReusableHost`、SSR→`hydrate_root_with_styles` 条件 (a) 与 Case B 晋升、多根共享 SSR 认领、域外误用拒收与三层诊断归零，核心断言 `38/38` + 多根共享全绿）。
+  3. `cycle 2` 预期 3（`bash scripts/ci.sh` 全 6 道门禁全绿无退化、`src/style/` 三后端零退化、`R-08` 越界文件数为 `0`）：**命中**（`! rg -n 'extern "js"' src/style` 零匹配、`src/style/` 三后端 `11/11` 且三份 `style.mbti` 逐字节一致、`bash scripts/ci.sh` `native`/`wasm-gc` `29/29` × 2 + Chromium `suites=3 passed=2044 failed=0`、`R-08` 越界 `0`）。
+  4. 工作者投入与偏离核对：实际 `~14 min` 低于预计 `15–20 min` 且全部预期命中；证据文件使用 `.txt` 规避 `.gitignore` 忽略 `*.log` 满足干净克隆可读目的。
+- **本轮写下的预期与预计投入**：
+  1. `src/style_browser_test/` 通过 `moon fmt --check`、`moon check --deny-warn --target js` 与 `moon info`（`.mbti` 零漂移），并由 `node scripts/browser-test.mjs` 与 `bash scripts/ci.sh` 自动执行通过（`suites=4`，`style_browser_test` `failed=0` 且既有 3 组 2044 断言无退化）。
+  2. `src/style_browser_test/` 真实 Headless Chromium 断言完整覆盖 `R-07(a)-(d)` 与 `R-02`/`R-03` 风险消除条件（`getComputedStyle` 全语法、100+ `RxList` 共享去重与动态切换、多层级联、SSR `head`/根容器/Portal 认领与条件 (a)/(b) 晋升、6 类宿主、域外拒收负例及三层诊断归零）。
+  3. 契约 `C-01`、`src/style_dom/` JS 单测与 `R-08` 边界审计全部零失败、零警告、零越界文件，`M-02` 标为 `待审` 并推送 `origin facet-content-style`。
+  4. 预计投入：工作者 `M-02.2` 约 `15–20 min`；`cycle 3` 独立验收约 `6–8 min`。
+- **偏离说明**：无（另在验收记录中留存一项非阻塞设计说明：当 `<head>` 与 `<body>` 内 Portal `<style data-facet-ssr>` 同时含重叠低层级规则时原生 HTML 静态文档序行为，供 `M-02.2` 场景设计参考）。
+- **证据位置**：`docs/facet-content-style/evidence/cycle-2/acceptor-c2-verification.txt`、`docs/facet-content-style/facet-content-style-acceptance.md`、`docs/facet-content-style/facet-content-style.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~8 min。
+- **下一步**：主 agent 派发新工作者执行 `M-02.2`（新建并交付 `src/style_browser_test/` 真实 Chromium 套件并标 `M-02` 为 `待审`）。
+
+## c3-dispatch-worker · 主 agent（派发 M-02.2 工作者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：第 2 圈验收结论为 `接受`（`cycle: 2/6`，`m02-checks-open(down): 6 -> 4`，`M-02` 保持 `开放`）；已核对状态头 `next-step` 与验收记录「下一步要达成的结果」一致，派发新工作者 `Worker M-02.2`（模型 Gemini 4 Neon / High）。
+- **本轮用量**：无。
+- **下一步**：等待 `M-02.2` 工作者完成 `src/style_browser_test/` 检查点提交与「工作者提案」。
+
+## c3-worker · 工作者（M-02.2）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-02.2` 全部实现、负向变异自查与全量门禁验证（代码检查点 `400587840abad2f34dc410a5941e38cef523c960`），交付真实 Headless Chromium 端到端契约套件 `src/style_browser_test/`（`246/246` 断言全绿），已将 `M-02` 标为 `待审` 并在验收记录末尾提交「工作者提案」，推送至 `origin facet-content-style` 交第 3 圈独立验收者复验。
+- **对上一轮预期的核对**：
+  1. `cycle 3` 预期 1（`src/style_browser_test/` 通过 `moon fmt --check`、`moon check --deny-warn --target js`、`moon info` `.mbti` 零漂移，并由 `node scripts/browser-test.mjs` 与 `bash scripts/ci.sh` 自动执行通过 `suites=4`、`failed=0`）：自测全部达成（`style_browser_test: passed=246 failed=0`，合计 `suites=4 passed=2290 failed=0`，既有 3 组 2044 断言无退化；待独立验收者在干净克隆核定）。
+  2. `cycle 3` 预期 2（完整覆盖 `R-07(a)-(d)` 及 `R-02`/`R-03` 风险消除条件）：自测全部达成（覆盖 `getComputedStyle` 全语法/逃逸门禁、120 行 `RxListHost` 共享去重与切换/重排/清空、多层级联与 `order_sub`、SSR `head`/`<body>`/Portal 认领与条件 (a)/(b) 及 Case B 晋升/多根共享/漂移回退、6 类宿主生命周期、顶层预构建复用、显式 `*_in`、域外拒收 6 项负例与 5 层严格归零）。
+  3. `cycle 3` 预期 3（契约 `C-01`、`src/style_dom/` JS 单测与 `R-08` 边界审计零失败/零警告/零越界，`M-02` 标为 `待审` 并推送）：自测全部达成（`src/style/` 三后端 `11/11`、三份 `style.mbti` 各 `1965` 字节逐字节一致、`! rg -n 'extern "js"' src/style` 零匹配、`src/style_dom/` `11/11`、`R-08` 越界文件数 `0`）。
+  4. 投入预期（预计 `15–20 min`）：实际活动墙钟 `~10 min`。
+- **本轮写下的预期与预计投入**：以独立验收者复验结论为准；预期 `cycle 3` 独立验收在干净克隆复跑 `C-01` + `C-02` + `bash scripts/ci.sh` + `R-08` 审计全绿，退休 `R-02`/`R-03` 并推进至 `M-03.1`（预计 `~6–8 min`）。
+- **偏离说明**：无（证据文件沿用 `.txt` 规避 `.gitignore` 忽略 `*.log`，确保干净克隆内可读；自查通过变异 `src/style_dom/manager.mbt` 条件 (a) 证伪并还原验证通过）。
+- **证据位置**：`docs/facet-content-style/evidence/cycle-3/m02-2-verification.txt`、`docs/facet-content-style/facet-content-style-acceptance.md`（`## 工作者提案`）、代码检查点 `400587840abad2f34dc410a5941e38cef523c960`。
+- **本轮用量**：无。
+- **活动墙钟**：~10 min。
+- **下一步**：交付主 agent 派发 `cycle 3` 独立验收者复验 `M-02`。

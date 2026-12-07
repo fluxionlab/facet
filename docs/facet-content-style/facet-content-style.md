@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 1/6
+cycle: 2/6
 current-milestone: M-02
 milestones: 1/3
 risks: 2/4
-progress: m02-checks-open(down): 5, 0 || 6
+progress: m02-checks-open(down): 5, 0 || 6, 4
 reentries: 0
-next-step: M-02.1：实现 src/style_dom/（DOM FFI、引用计数 StyleManager、StyleRetainedDiagnostics、OwnerScope 静态/响应式绑定及 SSR <style data-facet-ssr> 无闪烁认领移交）与 JS 单测，提交检查点并推送 origin facet-content-style
+next-step: M-02.2：新建并实现 src/style_browser_test/ 覆盖全部 R-07 真实 Headless Chromium 端到端场景与三层诊断归零，跑通契约 C-01/C-02 与 bash scripts/ci.sh 全门禁及自查，标 M-02 为 待审，提交检查点并推送 origin facet-content-style
 ```
 
 # 设计文档：轻量内容寻址样式引擎与浏览器样式表生命周期管理（`facet-content-style`）
@@ -196,7 +196,7 @@ next-step: M-02.1：实现 src/style_dom/（DOM FFI、引用计数 StyleManager�
 | 里程碑 | 状态 | 前置 | 覆盖要求 | 退休风险 | 进度量 | 估算圈数 |
 |---|---|---|---|---|---|---|
 | M-01 | 已完成 | 无 | R-01、R-02、R-03、R-08 | R-01 | `m01-checks-open(down)`（初值 `5`） | 1–2 圈 |
-| M-02 | 开放 | M-01 | R-04、R-05、R-06、R-07、R-08 | R-02、R-03 | `m02-checks-open(down)`（初值 `6`） | 2–3 圈 |
+| M-02 | 待审 | M-01 | R-04、R-05、R-06、R-07、R-08 | R-02、R-03 | `m02-checks-open(down)`（初值 `6`） | 2–3 圈 |
 | M-03 | 开放 | M-02 | R-08、R-09（含全部 C-01/C-02/C-03 终验） | R-04（合入终验） | `m03-checks-open(down)`（初值 `3`） | 1 圈 |
 
 ### M-01（竖切片：零 DOM 三后端同构样式引擎 `src/style/` + SSR 集成）

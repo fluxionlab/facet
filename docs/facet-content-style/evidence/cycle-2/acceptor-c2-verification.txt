@@ -1,0 +1,56 @@
+=== Acceptor Cycle 2 Clean Clone Verification (commit eea0947) ===
+--- R-08 boundary audit ---
+OK: 0 out-of-scope files
+--- extern js in src/style ---
+OK: 0 matches
+--- moon fmt --check ./src/style ./src/style_dom ---
+Finished. moon: no work to do
+--- style_dom check/test/info ---
+Finished. moon: ran 5 tasks, now up to date
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 15 tasks, now up to date
+OK: src/style_dom/pkg.generated.mbti 0 diff
+--- style 3-target check/test/info + mbti diff ---
+target=js
+Finished. moon: ran 13 tasks, now up to date
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 13 tasks, now up to date
+target=native
+Finished. moon: no work to do
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 13 tasks, now up to date
+target=wasm-gc
+Finished. moon: no work to do
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 13 tasks, now up to date
+OK: three-target style.mbti byte-identical
+--- bash scripts/ci.sh ---
+==> [0/6] Ensuring local workspace & Playwright dependencies...
+==> [1/6] Checking formatting (moon fmt --check ./src)...
+Finished. moon: no work to do
+==> [2/6] Updating & verifying package interfaces (.mbti)...
+Finished. moon: ran 1 task, now up to date
+==> [3/6] Typechecking JS frontend packages (moon check --deny-warn --target js ./src)...
+Finished. moon: ran 11 tasks, now up to date
+==> [4/6] Checking & testing DOM-free isomorphic packages across native & wasm-gc (when present)...
+Finished. moon: ran 13 tasks, now up to date
+Finished. moon: ran 13 tasks, now up to date
+Total tests: 29, passed: 29, failed: 0.
+Total tests: 29, passed: 29, failed: 0.
+==> [5/6] Running MoonBit JS unit & snapshot test suites (moon test --target js ./src)...
+Total tests: 1, passed: 1, failed: 0.
+==> [6/6] Running real Headless Chromium DOM suites (Playwright)...
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /private/tmp/facet-style-accept-2/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /private/tmp/facet-style-accept-2/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /private/tmp/facet-style-accept-2/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+==> Headless Chromium summary: suites=3 passed=2044 failed=0
+==> All facet CI gates passed.
