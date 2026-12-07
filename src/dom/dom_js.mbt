@@ -466,10 +466,18 @@ extern "js" fn raw_remove_html_prop_or_attr(
   name : String,
 ) -> Unit =
   #|(el, name) => {
+  #|  let replayRange = false;
+  #|  if ((name === 'min' || name === 'max' || name === 'step') && el.tagName === 'INPUT' && el.type === 'range') {
+  #|    replayRange = el.__facetInputAppliedValue__ !== undefined && el.value === el.__facetInputAppliedValue__;
+  #|  }
   #|  if (name in el) {
   #|    try { el[name] = ''; } catch {}
   #|  }
   #|  el.removeAttribute(name);
+  #|  if (replayRange && el.__facetInputValue__ !== undefined) {
+  #|    el.value = el.__facetInputValue__;
+  #|    el.__facetInputAppliedValue__ = el.value;
+  #|  }
   #|}
 
 ///|

@@ -1224,6 +1224,10 @@ fn main {
   // and all 6 callback exception isolation & recovery classes.
   run_diagnostics_hardening_suite(r, app)
 
+  // M-02.2: fatalBugs*.spec.tsx deep-water regressions (F52, BUG 4a/4b, F22/F47,
+  // F33/F34/F35/F37/F39/F46/F49 forms, synchronous reentrant mutations & self-destroy).
+  run_fatal_bugs_regression_suite(r, app)
+
   let total_elapsed_ms = js_now_ms() - total_start_ms
   js_report_timing(
     seed_count, total_steps, fuzz_elapsed_ms, per_seed_ms, total_elapsed_ms,
