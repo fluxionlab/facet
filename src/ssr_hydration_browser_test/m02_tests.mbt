@@ -2596,3 +2596,599 @@ fn test_m02_adversarial_edge_cases(r : Runner) -> Unit {
   @core.set_dev_diagnostics_enabled(false)
   @core.disable_retained_diagnostics()
 }
+
+///|
+fn test_m02_def04_def05_def06_regressions(r : Runner) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  // =========================================================================
+  // DEF-04: Nested / Host-slot RxList with empty containers (no anchor ambiguity)
+  // =========================================================================
+
+  // ADV-1a: 2-level direct nested RxList where inner RxList has [StaticArray([]), <span>s1</span>, <span>s2</span>]
+  let a1_inner = @delta.rx_list(rt, [0, 1, 2])
+  let a1_outer = @delta.rx_list(rt, [a1_inner])
+  let v_a1 = @core.div()
+    ..id("def04-a1")
+    ..rx_list(a1_outer, fn(sub) {
+      @core.rx_list(sub, fn(k) {
+        if k == 0 {
+          @core.static_array([])
+        } else {
+          @core.span()
+          ..id("def04-a1-s" + k.to_string())
+          ..text("s" + k.to_string())
+          .to_view()
+        }
+      })
+    })
+    .to_view()
+  let ssr_a1 = @ssr.render_to_string(rt, v_a1) catch {
+    _ => abort("unexpected SsrError in DEF-04 ADV-1a")
+  }
+  app.set_inner_html(ssr_a1.html)
+  let orig_a1_s1 = @dom.get_element_by_id("def04-a1-s1").unwrap()
+  let orig_a1_s2 = @dom.get_element_by_id("def04-a1-s2").unwrap()
+  let orig_a1_s1_txt = orig_a1_s1.as_node().child_nodes()[1]
+  let m_a1 : Array[@hydration.HydrationMismatch] = []
+  let r_a1 = @hydration.hydrate_root(
+    rt,
+    app,
+    v_a1,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_a1.push(m) }),
+  )
+  r.check_eq_str("def04 ADV-1a: 0 mismatches", format_mismatches(m_a1), "")
+  r.check(
+    "def04 ADV-1a: no residual <!--facet:*--> comments",
+    !has_residual_facet_marker_comments(app.as_node()),
+  )
+  r.check(
+    "def04 ADV-1a: spans & text preserve identity",
+    orig_a1_s1.same_element(@dom.get_element_by_id("def04-a1-s1").unwrap()) &&
+    orig_a1_s2.same_element(@dom.get_element_by_id("def04-a1-s2").unwrap()) &&
+    orig_a1_s1_txt.same_node(orig_a1_s1.as_node().first_child().unwrap()),
+  )
+  r.check_eq_int(
+    "def04 ADV-1a: active CompactElementHost == 2",
+    @core.get_retained_diagnostics(rt).active_hosts_of(
+      @core.HostKind::CompactElementHost,
+    ),
+    2,
+  )
+  r_a1.destroy()
+  a1_outer.dispose()
+  a1_inner.dispose()
+  r.check_clean("def04 ADV-1a: clean", rt)
+
+  // ADV-1b: 3-level direct nested RxList with empty leaf list followed by <strong>ok</strong>,
+  //         plus live push/splice/reorder/clear on the previously-empty leaf list!
+  let l3_empty = @delta.rx_list(rt, ([] : Array[String]))
+  let l2_rows = @delta.rx_list(rt, [0, 1])
+  let l1_rows = @delta.rx_list(rt, [0])
+  let v_a1b = @core.div()
+    ..id("def04-a1b")
+    ..rx_list(l1_rows, fn(_) {
+      @core.rx_list(l2_rows, fn(k) {
+        if k == 0 {
+          @core.rx_list(l3_empty, fn(s) {
+            @core.em()..id("def04-l3-" + s)..text(s).to_view()
+          })
+        } else {
+          @core.strong()..id("def04-a1b-ok")..text("ok").to_view()
+        }
+      })
+    })
+    .to_view()
+  let ssr_a1b = @ssr.render_to_string(rt, v_a1b) catch {
+    _ => abort("unexpected SsrError in DEF-04 ADV-1b")
+  }
+  app.set_inner_html(ssr_a1b.html)
+  let orig_a1b_ok = @dom.get_element_by_id("def04-a1b-ok").unwrap()
+  let m_a1b : Array[@hydration.HydrationMismatch] = []
+  let inv_a1b : Array[String] = []
+  let r_a1b = @hydration.hydrate_root(
+    rt,
+    app,
+    v_a1b,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_a1b.push(m) }),
+  )
+  ignore(r_a1b.on_error(fn(e) { inv_a1b.push(e) }))
+  r.check_eq_str("def04 ADV-1b: 0 mismatches", format_mismatches(m_a1b), "")
+  r.check(
+    "def04 ADV-1b: no residual <!--facet:*--> comments",
+    !has_residual_facet_marker_comments(app.as_node()),
+  )
+  r.check(
+    "def04 ADV-1b: <strong> identity preserved",
+    orig_a1b_ok.same_element(@dom.get_element_by_id("def04-a1b-ok").unwrap()),
+  )
+  r.check_eq_int(
+    "def04 ADV-1b: active CompactElementHost == 1",
+    @core.get_retained_diagnostics(rt).active_hosts_of(
+      @core.HostKind::CompactElementHost,
+    ),
+    1,
+  )
+  let a1b_box = @dom.get_element_by_id("def04-a1b").unwrap()
+  l3_empty.push("x")
+  l3_empty.push("y")
+  r.check_eq_str(
+    "def04 ADV-1b: empty leaf push works before ok",
+    a1b_box.as_node().text_content(),
+    "xyok",
+  )
+  l3_empty.reposition(1, 0)
+  r.check_eq_str(
+    "def04 ADV-1b: empty leaf reorder works",
+    a1b_box.as_node().text_content(),
+    "yxok",
+  )
+  ignore(l3_empty.splice(0, 1, inserted=["z"]))
+  r.check_eq_str(
+    "def04 ADV-1b: empty leaf splice works",
+    a1b_box.as_node().text_content(),
+    "zxok",
+  )
+  l3_empty.clear()
+  r.check_eq_str(
+    "def04 ADV-1b: empty leaf clear leaves ok intact",
+    a1b_box.as_node().text_content(),
+    "ok",
+  )
+  r.check(
+    "def04 ADV-1b: <strong> still identical after leaf mutations",
+    orig_a1b_ok.same_element(@dom.get_element_by_id("def04-a1b-ok").unwrap()),
+  )
+  r.check_eq_int("def04 ADV-1b: 0 dev invariant errors", inv_a1b.length(), 0)
+  r_a1b.destroy()
+  l1_rows.dispose()
+  l2_rows.dispose()
+  l3_empty.dispose()
+  r.check_clean("def04 ADV-1b: clean", rt)
+
+  // ADV-1c: StaticArray -> RxList -> [StaticArray([StaticArray([])]), <span>c</span>]
+  let a1c_rows = @delta.rx_list(rt, [0, 1])
+  let v_a1c = @core.div()
+    ..id("def04-a1c")
+    ..child(
+      @core.static_array([
+        @core.rx_list(a1c_rows, fn(k) {
+          if k == 0 {
+            @core.static_array([@core.static_array([])])
+          } else {
+            @core.span()..id("def04-a1c-sp")..text("c").to_view()
+          }
+        }),
+      ]),
+    )
+    .to_view()
+  let ssr_a1c = @ssr.render_to_string(rt, v_a1c) catch {
+    _ => abort("unexpected SsrError in DEF-04 ADV-1c")
+  }
+  app.set_inner_html(ssr_a1c.html)
+  let orig_a1c_sp = @dom.get_element_by_id("def04-a1c-sp").unwrap()
+  let m_a1c : Array[@hydration.HydrationMismatch] = []
+  let r_a1c = @hydration.hydrate_root(
+    rt,
+    app,
+    v_a1c,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_a1c.push(m) }),
+  )
+  r.check_eq_str("def04 ADV-1c: 0 mismatches", format_mismatches(m_a1c), "")
+  r.check(
+    "def04 ADV-1c: span identity preserved",
+    orig_a1c_sp.same_element(@dom.get_element_by_id("def04-a1c-sp").unwrap()),
+  )
+  r_a1c.destroy()
+  a1c_rows.dispose()
+  r.check_clean("def04 ADV-1c: clean", rt)
+
+  // ADV-1d: Dynamic -> ContextProvider -> Component -> RxList -> [Dynamic(StaticArray([])), Component(StaticArray([])), <span>d</span>]
+  let a1d_rows = @delta.rx_list(rt, [0, 1, 2])
+  let a1d_ctx : @core.Context[String] = @core.create_context("def")
+  let v_a1d = @core.div()
+    ..id("def04-a1d")
+    ..dynamic(fn() {
+      a1d_ctx.provide(
+        "ok",
+        @core.component(name="WrapList", fn(_) {
+          @core.rx_list(a1d_rows, fn(k) {
+            if k == 0 {
+              @core.dynamic(fn() { @core.static_array([]) })
+            } else if k == 1 {
+              @core.component(name="EmptyCompRow", fn(_) {
+                @core.static_array([])
+              })
+            } else {
+              @core.span()
+              ..id("def04-a1d-sp")
+              ..text("d:" + a1d_ctx.get())
+              .to_view()
+            }
+          })
+        }),
+      )
+    })
+    .to_view()
+  let ssr_a1d = @ssr.render_to_string(rt, v_a1d) catch {
+    _ => abort("unexpected SsrError in DEF-04 ADV-1d")
+  }
+  app.set_inner_html(ssr_a1d.html)
+  let orig_a1d_sp = @dom.get_element_by_id("def04-a1d-sp").unwrap()
+  let m_a1d : Array[@hydration.HydrationMismatch] = []
+  let r_a1d = @hydration.hydrate_root(
+    rt,
+    app,
+    v_a1d,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_a1d.push(m) }),
+  )
+  r.check_eq_str("def04 ADV-1d: 0 mismatches", format_mismatches(m_a1d), "")
+  r.check(
+    "def04 ADV-1d: no residual <!--facet:*--> comments",
+    !has_residual_facet_marker_comments(app.as_node()),
+  )
+  r.check(
+    "def04 ADV-1d: span identity preserved",
+    orig_a1d_sp.same_element(@dom.get_element_by_id("def04-a1d-sp").unwrap()),
+  )
+  r_a1d.destroy()
+  a1d_rows.dispose()
+  r.check_clean("def04 ADV-1d: clean", rt)
+
+  // DEF-04 positive drift controls:
+  // (1) Genuine fewer server rows on nested RxList -> ListLengthMismatch + local CSR fill.
+  let drift_l1 = @delta.rx_list(rt, [0])
+  let drift_srv_l2 = @delta.rx_list(rt, [0])
+  let drift_cli_l2 = @delta.rx_list(rt, [0, 1])
+  let drift_l3 = @delta.rx_list(rt, ([] : Array[String]))
+  let make_drift_view = fn(l2 : @delta.RxList[Int32]) {
+    @core.div()
+    ..id("def04-drift")
+    ..rx_list(drift_l1, fn(_) {
+      @core.rx_list(l2, fn(k) {
+        if k == 0 {
+          @core.rx_list(drift_l3, fn(s) { @core.em()..text(s).to_view() })
+        } else {
+          @core.strong()..id("def04-drift-healed")..text("healed").to_view()
+        }
+      })
+    })
+    .to_view()
+  }
+  let ssr_fewer = @ssr.render_to_string(rt, make_drift_view(drift_srv_l2)) catch {
+    _ => abort("unexpected SsrError in DEF-04 fewer drift")
+  }
+  app.set_inner_html(ssr_fewer.html)
+  let m_fewer : Array[@hydration.HydrationMismatch] = []
+  let r_fewer = @hydration.hydrate_root(
+    rt,
+    app,
+    make_drift_view(drift_cli_l2),
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_fewer.push(m) }),
+  )
+  r.check(
+    "def04 positive drift (fewer rows): reports ListLengthMismatch",
+    m_fewer.length() == 1 &&
+    m_fewer[0].kind == @hydration.HydrationMismatchKind::ListLengthMismatch,
+  )
+  r.check_eq_str(
+    "def04 positive drift (fewer rows): missing row self-healed",
+    @dom.get_element_by_id("def04-drift-healed")
+    .unwrap()
+    .as_node()
+    .text_content(),
+    "healed",
+  )
+  r_fewer.destroy()
+
+  // (2) Genuine extra non-element server row on nested RxList -> ListLengthMismatch + clean removal.
+  let drift_extra_srv = @delta.rx_list(rt, [0, 2])
+  let make_extra_view = fn(l2 : @delta.RxList[Int32]) {
+    @core.div()
+    ..id("def04-extra")
+    ..rx_list(drift_l1, fn(_) {
+      @core.rx_list(l2, fn(k) {
+        if k == 0 {
+          @core.rx_list(drift_l3, fn(s) { @core.em()..text(s).to_view() })
+        } else {
+          @core.fragment([
+            @core.span()..id("def04-extra-sp")..text("extra").to_view(),
+          ])
+        }
+      })
+    })
+    .to_view()
+  }
+  let ssr_extra = @ssr.render_to_string(rt, make_extra_view(drift_extra_srv)) catch {
+    _ => abort("unexpected SsrError in DEF-04 extra drift")
+  }
+  app.set_inner_html(ssr_extra.html)
+  let m_extra : Array[@hydration.HydrationMismatch] = []
+  let r_extra = @hydration.hydrate_root(
+    rt,
+    app,
+    make_extra_view(drift_srv_l2),
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_extra.push(m) }),
+  )
+  r.check(
+    "def04 positive drift (extra non-element row): reports ListLengthMismatch",
+    m_extra.length() == 1 &&
+    m_extra[0].kind == @hydration.HydrationMismatchKind::ListLengthMismatch,
+  )
+  r.check(
+    "def04 positive drift (extra non-element row): extra row removed",
+    @dom.get_element_by_id("def04-extra-sp") is None,
+  )
+  r_extra.destroy()
+  drift_extra_srv.dispose()
+  drift_srv_l2.dispose()
+  drift_cli_l2.dispose()
+  drift_l3.dispose()
+  drift_l1.dispose()
+  r.check_clean("def04 positive drifts: clean", rt)
+
+  // =========================================================================
+  // DEF-05: Controlled <select> <option> StaticStr/StaticOptStr/StaticBool selected
+  // =========================================================================
+
+  let v_d5 = @core.div()
+    ..id("def05-wrap")
+    ..child_el(
+      @core.select()
+      ..id("def05-sel-ctrl")
+      ..value("b")
+      ..child_el(
+        @core.option()
+        ..id("def05-opt-str")
+        ..value("a")
+        ..attr("selected", "selected")
+        ..text("A"),
+      )
+      ..child_el(
+        @core.option()
+        ..id("def05-opt-optstr")
+        ..value("b")
+        ..attr_opt("selected", None)
+        ..text("B"),
+      )
+      ..child_el(
+        @core.option()
+        ..id("def05-opt-optstr-some")
+        ..value("c")
+        ..attr_opt("selected", Some("true"))
+        ..text("C"),
+      )
+      ..child_el(
+        @core.option()
+        ..id("def05-opt-bool")
+        ..value("d")
+        ..bool_attr("selected", true)
+        ..text("D"),
+      ),
+    )
+    .to_view()
+  let ssr_d5 = @ssr.render_to_string(rt, v_d5) catch {
+    _ => abort("unexpected SsrError in DEF-05")
+  }
+  app.set_inner_html(ssr_d5.html)
+  let orig_d5_sel = @dom.get_element_by_id("def05-sel-ctrl").unwrap()
+  let orig_d5_a = @dom.get_element_by_id("def05-opt-str").unwrap()
+  let orig_d5_b = @dom.get_element_by_id("def05-opt-optstr").unwrap()
+  let orig_d5_c = @dom.get_element_by_id("def05-opt-optstr-some").unwrap()
+  let orig_d5_d = @dom.get_element_by_id("def05-opt-bool").unwrap()
+
+  let m_d5 : Array[@hydration.HydrationMismatch] = []
+  let r_d5 = @hydration.hydrate_root(
+    rt,
+    app,
+    v_d5,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_d5.push(m) }),
+  )
+  r.check_eq_str(
+    "def05 ADV-2 controlled select StaticStr/StaticOptStr/StaticBool selected: 0 mismatches",
+    format_mismatches(m_d5),
+    "",
+  )
+  r.check(
+    "def05 ADV-2: element identities preserved & selected matches controlled select",
+    orig_d5_sel.same_element(@dom.get_element_by_id("def05-sel-ctrl").unwrap()) &&
+    orig_d5_a.same_element(@dom.get_element_by_id("def05-opt-str").unwrap()) &&
+    orig_d5_b.same_element(@dom.get_element_by_id("def05-opt-optstr").unwrap()) &&
+    orig_d5_c.same_element(
+      @dom.get_element_by_id("def05-opt-optstr-some").unwrap(),
+    ) &&
+    orig_d5_d.same_element(@dom.get_element_by_id("def05-opt-bool").unwrap()) &&
+    orig_d5_sel.get_input_value() == "b" &&
+    !orig_d5_a.get_selected() &&
+    orig_d5_b.get_selected() &&
+    !orig_d5_c.get_selected() &&
+    !orig_d5_d.get_selected(),
+  )
+  r_d5.destroy()
+
+  // Positive control: UNCONTROLLED <select> with genuinely drifted static `selected` MUST report AttrDrift!
+  app.set_inner_html(
+    "<select id=\"def05-unctrl\"><option id=\"def05-u1\" value=\"x\"><!--facet:t-->X<!--facet:/t--></option><option id=\"def05-u2\" value=\"y\"><!--facet:t-->Y<!--facet:/t--></option></select><!--root-->",
+  )
+  let orig_u1 = @dom.get_element_by_id("def05-u1").unwrap()
+  let orig_u2 = @dom.get_element_by_id("def05-u2").unwrap()
+  let m_d5_ctrl : Array[@hydration.HydrationMismatch] = []
+  let r_d5_ctrl = @hydration.hydrate_root(
+    rt,
+    app,
+    @core.select()
+    ..id("def05-unctrl")
+    ..child_el(
+      @core.option()
+      ..id("def05-u1")
+      ..value("x")
+      ..attr("selected", "selected")
+      ..text("X"),
+    )
+    ..child_el(
+      @core.option()
+      ..id("def05-u2")
+      ..value("y")
+      ..bool_attr("selected", true)
+      ..text("Y"),
+    )
+    .to_view(),
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) {
+      m_d5_ctrl.push(m)
+    }),
+  )
+  r.check(
+    "def05 positive control (uncontrolled select drift): 2 AttrDrifts reported",
+    m_d5_ctrl.length() == 2 &&
+    m_d5_ctrl[0].kind == @hydration.HydrationMismatchKind::AttrDrift &&
+    m_d5_ctrl[1].kind == @hydration.HydrationMismatchKind::AttrDrift,
+  )
+  r.check(
+    "def05 positive control: identities preserved on AttrDrift",
+    orig_u1.same_element(@dom.get_element_by_id("def05-u1").unwrap()) &&
+    orig_u2.same_element(@dom.get_element_by_id("def05-u2").unwrap()),
+  )
+  r_d5_ctrl.destroy()
+  r.check_clean("def05: clean", rt)
+
+  // =========================================================================
+  // DEF-06: HTML <textarea> leading newline preservation (value & RCDATA children)
+  // =========================================================================
+
+  let empty_lead = @delta.atom(rt, "")
+  let rx_ta_nl = @delta.atom(rt, "\n\nhello")
+  let v_d6 = @core.div()
+    ..id("def06-wrap")
+    ..child_el(@core.textarea()..id("def06-ta-val")..value("\nhello"))
+    ..child_el(@core.textarea()..id("def06-ta-rxval")..rx_value(rx_ta_nl))
+    ..child_el(@core.textarea()..id("def06-ta-only-nl")..attr("value", "\n"))
+    ..child_el(@core.textarea()..id("def06-ta-plain")..value("plain"))
+    ..child_el(@core.textarea()..id("def06-ta-kid")..text("\nworld"))
+    ..child_el(
+      @core.textarea()
+      ..id("def06-ta-empty-prefix")
+      ..text("")
+      ..rx_text(empty_lead)
+      ..text("\nsecond"),
+    )
+    ..child_el(
+      @core.html_el("title")..id("def06-title-nl")..text("\nTitleLine"),
+    )
+    ..child_el(
+      @core.html_el("style")..id("def06-style-nl")..text("\n.k{margin:0}"),
+    )
+    ..child_el(
+      @core.html_el("script")
+      ..id("def06-script-nl")
+      ..attr("type", "application/json")
+      ..text("\n{\"ok\":1}"),
+    )
+    .to_view()
+
+  let ssr_d6 = @ssr.render_to_string(rt, v_d6) catch {
+    _ => abort("unexpected SsrError in DEF-06")
+  }
+  app.set_inner_html(ssr_d6.html)
+
+  let orig_ta_val = @dom.get_element_by_id("def06-ta-val").unwrap()
+  let orig_ta_rxval = @dom.get_element_by_id("def06-ta-rxval").unwrap()
+  let orig_ta_only_nl = @dom.get_element_by_id("def06-ta-only-nl").unwrap()
+  let orig_ta_plain = @dom.get_element_by_id("def06-ta-plain").unwrap()
+  let orig_ta_kid = @dom.get_element_by_id("def06-ta-kid").unwrap()
+  let orig_ta_kid_txt = orig_ta_kid.as_node().first_child().unwrap()
+  let orig_ta_ep = @dom.get_element_by_id("def06-ta-empty-prefix").unwrap()
+  let orig_ta_ep_txt = orig_ta_ep.as_node().first_child().unwrap()
+  let orig_title_nl = @dom.get_element_by_id("def06-title-nl").unwrap()
+  let orig_title_nl_txt = orig_title_nl.as_node().first_child().unwrap()
+  let orig_style_nl = @dom.get_element_by_id("def06-style-nl").unwrap()
+  let orig_style_nl_txt = orig_style_nl.as_node().first_child().unwrap()
+  let orig_script_nl = @dom.get_element_by_id("def06-script-nl").unwrap()
+  let orig_script_nl_txt = orig_script_nl.as_node().first_child().unwrap()
+
+  r.check_eq_str(
+    "def06 ADV-3 pre-hydration textarea value(\"\\nhello\")",
+    orig_ta_val.get_input_value(),
+    "\nhello",
+  )
+  r.check_eq_str(
+    "def06 ADV-3 pre-hydration textarea rx_value(\"\\n\\nhello\")",
+    orig_ta_rxval.get_input_value(),
+    "\n\nhello",
+  )
+  r.check_eq_str(
+    "def06 ADV-3 pre-hydration textarea attr(value, \"\\n\")",
+    orig_ta_only_nl.get_input_value(),
+    "\n",
+  )
+  r.check_eq_str(
+    "def06 ADV-3 pre-hydration textarea plain (no extra newline)",
+    orig_ta_plain.get_input_value(),
+    "plain",
+  )
+  r.check_eq_str(
+    "def06 ADV-3 pre-hydration textarea child text(\"\\nworld\")",
+    orig_ta_kid.get_input_value(),
+    "\nworld",
+  )
+  r.check_eq_str(
+    "def06 ADV-3b pre-hydration textarea empty-prefixed child \"\\nsecond\"",
+    orig_ta_ep.get_input_value(),
+    "\nsecond",
+  )
+  r.check_eq_str(
+    "def06 ADV-3b pre-hydration title/style/script leading \\n not doubled",
+    orig_title_nl.as_node().text_content() +
+    "|" +
+    orig_style_nl.as_node().text_content() +
+    "|" +
+    orig_script_nl.as_node().text_content(),
+    "\nTitleLine|\n.k{margin:0}|\n{\"ok\":1}",
+  )
+
+  let m_d6 : Array[@hydration.HydrationMismatch] = []
+  let r_d6 = @hydration.hydrate_root(
+    rt,
+    app,
+    v_d6,
+    options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_d6.push(m) }),
+  )
+  r.check_eq_str(
+    "def06 ADV-3/3b textarea/title/style/script leading newline: 0 mismatches",
+    format_mismatches(m_d6),
+    "",
+  )
+  r.check(
+    "def06 ADV-3/3b: text node identities preserved (same_node === true)",
+    orig_ta_kid_txt.same_node(orig_ta_kid.as_node().first_child().unwrap()) &&
+    orig_ta_ep_txt.same_node(orig_ta_ep.as_node().last_child().unwrap()) &&
+    orig_title_nl_txt.same_node(orig_title_nl.as_node().first_child().unwrap()) &&
+    orig_style_nl_txt.same_node(orig_style_nl.as_node().first_child().unwrap()) &&
+    orig_script_nl_txt.same_node(
+      orig_script_nl.as_node().first_child().unwrap(),
+    ),
+  )
+
+  rx_ta_nl.set("\nupdated")
+  empty_lead.set("FIRST")
+  r.check_eq_str(
+    "def06: rx_value updated",
+    orig_ta_rxval.get_input_value(),
+    "\nupdated",
+  )
+  r.check_eq_str(
+    "def06: empty_lead updated before \\nsecond",
+    orig_ta_ep.get_input_value(),
+    "FIRST\nsecond",
+  )
+
+  r_d6.destroy()
+  empty_lead.dispose()
+  rx_ta_nl.dispose()
+  r.check_clean("def06: clean", rt)
+
+  @core.set_dev_diagnostics_enabled(false)
+  @core.disable_retained_diagnostics()
+}

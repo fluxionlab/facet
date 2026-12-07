@@ -720,6 +720,7 @@ pub(open) trait HydrateAdapter {
   fn claim_text(Self, String) -> @dom.DomText
   fn claim_comment(Self, String) -> @dom.DomNode
   fn reconcile_rx_list_tail(Self, String) -> @dom.DomNode
+  fn strip_rx_list_item_start(Self) -> Unit = _
   fn is_at_comment(Self, String) -> Bool
   fn current_insertion_point(Self) -> (@dom.DomNode, @dom.DomNode?)
   fn report_list_length_mismatch(Self, Int32, Int32) -> Unit

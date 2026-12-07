@@ -1370,18 +1370,20 @@ test "SSR M-02 matrix: RxList compact vs non-element rows, indexed, nested RxLis
     indexed_html, "<ul><li><!--facet:t-->0:x<!--facet:/t--></li><li><!--facet:t-->1:y<!--facet:/t--></li><!--rx list--></ul><!--root-->",
   )
   assert_true(!indexed_html.contains("<!--rx list item-->"))
+  assert_true(!indexed_html.contains("<!--facet:r-->"))
   assert_eq(
-    non_el_rows_html, "<div><!--fragment start--><!--facet:t-->f1<!--facet:/t--><span><!--facet:t-->f2<!--facet:/t--></span><!--rx list item--><!--facet:t-->txt<!--facet:/t--><!--rx list item--><!--empty--><!--rx list item--><!--facet:t-->rc<!--facet:/t--><!--rx list item--><span><!--facet:t-->rd<!--facet:/t--></span><!--computed node--><!--rx list item--><!--rx list--></div><!--root-->",
+    non_el_rows_html, "<div><!--facet:r--><!--fragment start--><!--facet:t-->f1<!--facet:/t--><span><!--facet:t-->f2<!--facet:/t--></span><!--rx list item--><!--facet:r--><!--facet:t-->txt<!--facet:/t--><!--rx list item--><!--facet:r--><!--empty--><!--rx list item--><!--facet:r--><!--facet:t-->rc<!--facet:/t--><!--rx list item--><!--facet:r--><span><!--facet:t-->rd<!--facet:/t--></span><!--computed node--><!--rx list item--><!--rx list--></div><!--root-->",
   )
   assert_eq(
     nested_el_list_html, "<ul><li><span><!--facet:t-->a1<!--facet:/t--></span><span><!--facet:t-->a2<!--facet:/t--></span><!--rx list--></li><li><span><!--facet:t-->b1<!--facet:/t--></span><!--rx list--></li><!--rx list--></ul><!--root-->",
   )
   assert_true(!nested_el_list_html.contains("<!--rx list item-->"))
+  assert_true(!nested_el_list_html.contains("<!--facet:r-->"))
   assert_eq(
-    nested_direct_list_html, "<div><span><!--facet:t-->a1<!--facet:/t--></span><span><!--facet:t-->a2<!--facet:/t--></span><!--rx list item--><span><!--facet:t-->b1<!--facet:/t--></span><!--rx list item--><!--rx list--></div><!--root-->",
+    nested_direct_list_html, "<div><!--facet:r--><span><!--facet:t-->a1<!--facet:/t--></span><span><!--facet:t-->a2<!--facet:/t--></span><!--rx list item--><!--facet:r--><span><!--facet:t-->b1<!--facet:/t--></span><!--rx list item--><!--rx list--></div><!--root-->",
   )
   assert_eq(
-    host_slot_list_html, "<span><!--facet:t-->v1<!--facet:/t--></span><!--facet:t-->v2<!--facet:/t--><!--rx list item--><!--root-->",
+    host_slot_list_html, "<span><!--facet:t-->v1<!--facet:/t--></span><!--facet:r--><!--facet:t-->v2<!--facet:/t--><!--rx list item--><!--root-->",
   )
 
   scope.dispose()
@@ -1575,7 +1577,7 @@ test "SSR M-02 matrix: LazyComponent / LazyComponentWith zero loader trigger in 
   assert_eq(lazy_with.is_resolved(), false)
   assert_eq(lazy_with.error(), None)
   assert_eq(
-    combined_html, "<div><!--empty--><!--computed node--><!--unhandledChild--><!--facet:t-->wait...<!--facet:/t--><!--unhandledChild--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--computed node--><!--facet:0--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--rx list--><!--empty--></div><!--root-->",
+    combined_html, "<div><!--empty--><!--computed node--><!--unhandledChild--><!--facet:t-->wait...<!--facet:/t--><!--unhandledChild--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--computed node--><!--facet:0--><!--facet:r--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--facet:r--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--rx list--><!--empty--></div><!--root-->",
   )
   assert_eq(
     portal_lazy_html, "<em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--root-->",
@@ -1656,6 +1658,108 @@ test "SSR M-02 matrix: LazyComponent / LazyComponentWith zero loader trigger in 
 
   assert_eq(deep_err_tags.length(), 4)
   assert_eq(loader_with.val, 0)
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "SSR DEF-04 and DEF-06: nested RxList LL(1) facet:r markers & <textarea> leading LF" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let mut nested_3lvl_html = ""
+  let mut ta_val_nl_html = ""
+  let mut ta_val_2nl_html = ""
+  let mut ta_val_only_nl_html = ""
+  let mut ta_val_plain_html = ""
+  let mut ta_kid_nl_html = ""
+  let mut ta_empty_prefix_nl_html = ""
+  let mut ta_raw_inner_nl_html = ""
+  let mut title_nl_html = ""
+  let mut style_nl_html = ""
+  let mut script_nl_html = ""
+
+  scope.with_scope(() => {
+    // DEF-04: 3-level nested RxList with empty leaf list + CompactElementHost sibling
+    let l3 = @delta.rx_list(rt, ([] : Array[String]))
+    let l2 = @delta.rx_list(rt, [0, 1])
+    let l1 = @delta.rx_list(rt, [0])
+    let nested_view = @core.div()
+      ..rx_list(l1, fn(_) {
+        @core.rx_list(l2, fn(k) {
+          if k == 0 {
+            @core.rx_list(l3, fn(s) { @core.span()..text(s).to_view() })
+          } else {
+            @core.strong()..text("ok").to_view()
+          }
+        })
+      })
+      .to_view()
+    nested_3lvl_html = @ssr.render_to_string(rt, nested_view).html
+
+    // DEF-06: <textarea> leading '\n' across controlled value, RCDATA children & dangerouslySetInnerHTML
+    ta_val_nl_html = @ssr.render_to_string_el(
+        rt,
+        @core.textarea()..value("\nhello"),
+      ).html
+    ta_val_2nl_html = @ssr.render_to_string_el(
+        rt,
+        @core.textarea()..value("\n\nhello"),
+      ).html
+    ta_val_only_nl_html = @ssr.render_to_string_el(
+        rt,
+        @core.textarea()..attr("value", "\n"),
+      ).html
+    ta_val_plain_html = @ssr.render_to_string_el(
+        rt,
+        @core.textarea()..value("hello"),
+      ).html
+    ta_kid_nl_html = @ssr.render_to_string_el(
+        rt,
+        @core.textarea()..text("\nworld"),
+      ).html
+    let empty_a = @delta.atom(rt, "")
+    ta_empty_prefix_nl_html = @ssr.render_to_string_el(
+        rt,
+        @core.textarea()..text("")..rx_text(empty_a)..text("\nsecond"),
+      ).html
+    ta_raw_inner_nl_html = @ssr.render_to_string_el(
+        rt,
+        @core.textarea()..attr("dangerouslySetInnerHTML", "\nraw"),
+      ).html
+    title_nl_html = @ssr.render_to_string_el(
+        rt,
+        @core.html_el("title")..text("\nTitle"),
+      ).html
+    style_nl_html = @ssr.render_to_string_el(
+        rt,
+        @core.html_el("style")..text("\n.a{color:red}"),
+      ).html
+    script_nl_html = @ssr.render_to_string_el(
+        rt,
+        @core.html_el("script")..text("\nvar x=1;"),
+      ).html
+  })
+
+  // DEF-04: every non-element row begins with <!--facet:r--> while CompactElementHost <strong> has 0 row comments
+  assert_eq(
+    nested_3lvl_html, "<div><!--facet:r--><!--facet:r--><!--rx list item--><strong><!--facet:t-->ok<!--facet:/t--></strong><!--rx list item--><!--rx list--></div><!--root-->",
+  )
+
+  // DEF-06: <textarea> prepends exactly one extra '\n' iff body begins with '\n'
+  assert_eq(ta_val_nl_html, "<textarea>\n\nhello</textarea><!--root-->")
+  assert_eq(ta_val_2nl_html, "<textarea>\n\n\nhello</textarea><!--root-->")
+  assert_eq(ta_val_only_nl_html, "<textarea>\n\n</textarea><!--root-->")
+  assert_eq(ta_val_plain_html, "<textarea>hello</textarea><!--root-->")
+  assert_eq(ta_kid_nl_html, "<textarea>\n\nworld</textarea><!--root-->")
+  assert_eq(
+    ta_empty_prefix_nl_html, "<textarea>\n\nsecond</textarea><!--root-->",
+  )
+  assert_eq(ta_raw_inner_nl_html, "<textarea>\n\nraw</textarea><!--root-->")
+  // Non-textarea RCDATA/RAWTEXT must NOT double leading '\n'
+  assert_eq(title_nl_html, "<title>\nTitle</title><!--root-->")
+  assert_eq(style_nl_html, "<style>\n.a{color:red}</style><!--root-->")
+  assert_eq(script_nl_html, "<script>\nvar x=1;</script><!--root-->")
+
   scope.dispose()
   assert_true(rt.diagnostics().is_clean())
 }

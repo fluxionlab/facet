@@ -1194,6 +1194,7 @@ fn[T] mount_rx_list_row_hydrate(
         mount_compact_element_host_hydrate(ctx, adapter, el_bp) as &Host
       })
     _ => {
+      adapter.strip_rx_list_item_start()
       let (h, _row_ph) = ctx.rt.without_owner(fn() {
         mount_view_hydrate(ctx, adapter, view, "rx list item")
       })

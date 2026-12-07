@@ -261,6 +261,16 @@ fn emit_normal_text_unit(
 }
 
 ///|
+fn write_textarea_body_ssr(out : StringBuilder, body : String) -> Unit {
+  // HTML5 §13.3: HTML parser strips a single leading U+000A (LF) inside
+  // <textarea>, so emit an extra '\n' whenever the serialized body begins with '\n'.
+  if body.length() > 0 && body.code_unit_at(0) == 10 {
+    out.write_char('\n')
+  }
+  out.write_string(body)
+}
+
+///|
 fn emit_comment(out : StringBuilder, label : String) -> Unit {
   out.write_string("<!--")
   out.write_string(label)
@@ -989,13 +999,17 @@ fn serialize_element(
             @core.ElementTextMode::Rawtext {
             assert_no_raw_text_terminator(raw_html, tag_lower)
           }
-          out.write_string(raw_html)
+          if !bp.is_svg && tag_lower == "textarea" {
+            write_textarea_body_ssr(out, raw_html)
+          } else {
+            out.write_string(raw_html)
+          }
         }
         None => ()
       }
     TextareaValueControlled =>
       match textarea_value {
-        Some(tv) => out.write_string(escape_html_text(tv))
+        Some(tv) => write_textarea_body_ssr(out, escape_html_text(tv))
         None => ()
       }
     NormalChildren =>
@@ -1031,7 +1045,13 @@ fn serialize_element(
                 out.write_string(raw_payload)
               }
               @core.ElementTextMode::Rcdata =>
-                serialize_rcdata_children_ssr(ctx, out, bp.children)
+                if tag_lower == "textarea" {
+                  let rc_buf = StringBuilder()
+                  serialize_rcdata_children_ssr(ctx, rc_buf, bp.children)
+                  write_textarea_body_ssr(out, rc_buf.to_string())
+                } else {
+                  serialize_rcdata_children_ssr(ctx, out, bp.children)
+                }
               @core.ElementTextMode::Normal =>
                 serialize_children(
                   ctx,
@@ -1333,7 +1353,12 @@ fn serialize_rx_list_ssr(
     match row {
       @core.ViewNode::Element(el_bp) =>
         serialize_element(ctx, out, el_bp, select_ctx)
-      _ => serialize_host_slot(ctx, out, row, "rx list item", select_ctx)
+      _ => {
+        // LL(1) prefix marker separating every non-element RxList row from any
+        // enclosing RxList closing anchor (stripped during hydrate_root).
+        emit_comment(out, "facet:r")
+        serialize_host_slot(ctx, out, row, "rx list item", select_ctx)
+      }
     }
   }
   emit_comment(out, anchor_label)

@@ -2906,5 +2906,6 @@ fn main {
   test_m02_reusable_cross_parent_and_lazy_async(r)
   test_m02_reentrant_self_destroy_all_hosts(r)
   test_m02_adversarial_edge_cases(r)
+  test_m02_def04_def05_def06_regressions(r)
   r.report("ssr_hydration_browser_test")
 }

@@ -945,13 +945,14 @@ fn apply_element_attrs(
         if bp.is_static_attr_shadowed(i) {
           continue
         }
+        if is_controlled_option &&
+          canonical_attr_key(attr_binding_name(attrs[i]), is_svg) == "selected" {
+          continue
+        }
         match attrs[i] {
           StaticStr(name, v) => ad.verify_static_attr(el, name, Some(v), is_svg)
           StaticOptStr(name, v) => ad.verify_static_attr(el, name, v, is_svg)
-          StaticBool(name, v) =>
-            if !(is_controlled_option && name == "selected") {
-              ad.verify_static_bool_attr(el, name, v, is_svg)
-            }
+          StaticBool(name, v) => ad.verify_static_bool_attr(el, name, v, is_svg)
           _ => ()
         }
       }

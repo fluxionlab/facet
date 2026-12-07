@@ -228,7 +228,22 @@ fn drop_mismatched_unit(frame : CursorFrame) -> Unit {
       if is_structural_boundary_comment(node) {
         return
       }
-      if is_comment_with_data(node, "facet:t") {
+      if is_comment_with_data(node, "facet:r") {
+        let mut cursor = node.next_sibling()
+        node.remove()
+        let mut depth : Int32 = 1
+        while cursor is Some(cur) && depth > 0 {
+          let next = cur.next_sibling()
+          if is_comment_with_data(cur, "facet:r") {
+            depth = depth + 1
+          } else if is_comment_with_data(cur, "rx list item") {
+            depth = depth - 1
+          }
+          cur.remove()
+          cursor = next
+        }
+        frame.next_node = cursor
+      } else if is_comment_with_data(node, "facet:t") {
         let mut cursor = node.next_sibling()
         node.remove()
         match cursor {
@@ -937,6 +952,26 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn report_list_length_mi
 }
 
 ///|
+impl @core.HydrateAdapter for CursorHydrateAdapter with fn strip_rx_list_item_start(
+  self,
+) {
+  self.skip_root_ssr_styles()
+  let frame = self.top()
+  match frame.text_mode {
+    Normal =>
+      match frame.next_node {
+        Some(node) if is_comment_with_data(node, "facet:r") => {
+          let after = node.next_sibling()
+          node.remove()
+          frame.next_node = after
+        }
+        _ => ()
+      }
+    Rcdata | Rawtext => ()
+  }
+}
+
+///|
 impl @core.HydrateAdapter for CursorHydrateAdapter with fn reconcile_rx_list_tail(
   self,
   anchor_label,
@@ -948,12 +983,20 @@ impl @core.HydrateAdapter for CursorHydrateAdapter with fn reconcile_rx_list_tai
     Normal => ()
   }
   let mut removed_extra = false
+  let mut row_depth : Int32 = 0
   while frame.next_node is Some(node) {
-    if is_comment_with_data(node, anchor_label) {
-      break
+    if row_depth == 0 {
+      if is_comment_with_data(node, anchor_label) {
+        break
+      }
+      if is_structural_boundary_comment(node) {
+        break
+      }
     }
-    if is_structural_boundary_comment(node) {
-      break
+    if is_comment_with_data(node, "facet:r") {
+      row_depth = row_depth + 1
+    } else if row_depth > 0 && is_comment_with_data(node, "rx list item") {
+      row_depth = row_depth - 1
     }
     let next = node.next_sibling()
     node.remove()

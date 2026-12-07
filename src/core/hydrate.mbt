@@ -72,6 +72,9 @@ pub(open) trait HydrateAdapter {
   /// Reconciles the tail of an `RxList` up to `<!--anchor_label-->`: removes extra
   /// SSR rows (reporting `ListLengthMismatch`) and claims/inserts the anchor.
   fn reconcile_rx_list_tail(Self, anchor_label : String) -> @dom.DomNode
+  /// Strips the SSR-only `<!--facet:r-->` opening marker emitted before each
+  /// non-element `RxList` row (no-op in RCDATA/RAWTEXT or if absent).
+  fn strip_rx_list_item_start(Self) -> Unit = _
   /// Returns `true` if the current cursor is already sitting at `<!--expected-->`.
   fn is_at_comment(Self, expected : String) -> Bool
   /// Returns `(parent, ref_node)` at the current cursor for local CSR insertion.
@@ -91,6 +94,11 @@ pub(open) trait HydrateAdapter {
     first_node : @dom.DomNode,
     root_placeholder : @dom.DomNode,
   ) -> Unit
+}
+
+///|
+impl HydrateAdapter with fn strip_rx_list_item_start(_self) {
+  ()
 }
 
 ///|
