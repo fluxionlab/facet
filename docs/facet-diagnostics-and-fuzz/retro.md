@@ -429,3 +429,58 @@
 - **本轮用量**：无。
 - **活动墙钟**：~4 min。
 - **下一步**：交第 7 圈验收者在 `origin/main` 干净克隆上执行 `M-03` 与全任务最终独立验收。
+
+## c7-dispatch-acceptor · 主 agent（派发第 7 圈最终独立验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-03.1` 检查点提交 `a4ca227` / `43f8133`、PR #3 已合入 `origin/main`（`9c7a165fb27aac26c963b5445abd5d5e6fe3c658`）、`M-03` 已标为 `待审` 且验收记录「工作者提案」齐全；派发第 7 圈验收者（模型 Gemini 4 Neon / High）在 `origin/main` 干净克隆上执行 `M-03` 与全任务最终独立验收。
+- **本轮用量**：无。
+- **下一步**：等待第 7 圈验收者返回最终验收结论。
+
+
+## c7 · 验收者（M-03.1 / M-03 与全任务最终独立验收）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`已完成`（`M-03` 全部 3 项完成条件与全任务 `C-01` + `C-02` + `C-03`、`R-01`..`R-09`、全部里程碑与全部风险均已在 `origin/main` 独立远程干净克隆复验通过；`M-03` 标为 `已完成`，`milestones` 更新为 `3/3`；退休风险 `R-05`，`risks` 更新为 `5/5`；`progress` 记入 `0` 得 `m03-checks-open(down): 5, 3, 0 || 5, 4, 2, 1, 0 || 3, 0`；`cycle` 推进至 `7/8`；`status` 更新为 `已完成`）。
+- **对上一轮预期的核对**：
+  1. `c6` 验收者预期 1（新工作者完成包边界审计、`git fetch origin && git merge origin/main` 禁用 rebase 并运行全套 `C-01` + `C-02` + `C-03` 门禁全部退出码 `0`、`fuzz_browser_test: passed>=1374 failed=0` 且耗时 `< 5000ms`）：**命中**（经拓扑核验 `a4ca227` 为双父合并提交 `0b7c31d + dd8b246` 非 rebase；在独立远程干净克隆 `/tmp/facet-accept-c7` `origin/main = 9c7a165fb27aac26c963b5445abd5d5e6fe3c658` 上全量复跑：12 包 `moon fmt --check` 退出码 `0`、15 包 `moon info` 已跟踪 `.mbti` 零漂移、三后端 `native`/`js`/`wasm-gc` `./src/dom ./src/core ./src/ssr ./src/fuzz ./src/style` 各 `66/66` 通过且跨三后端 `.mbti` 零漂移、其余 10 包 `--target js` 零警告且 `moon test` `29/29` 通过、`bash scripts/ci.sh` 6 套件 `4094/4094` 全绿 `failed=0`，独立 2 轮 Chromium 计时 `fuzz_browser_test` 32 种子 `163.00–171.10 ms`、全套件页面总耗时 `220.70–227.30 ms`、宿主墙钟 `265.28–272.36 ms`、`pageErrors=[]`）。
+  2. `c6` 验收者预期 2（完成推送、`gh pr create --fill` 与 `gh pr merge --merge`，PR 合入 `origin/main`，`M-03` 标为 `待审`，本任务 PR diff 零越界目录）：**命中**（`git ls-remote origin refs/heads/main` 与 `gh pr view 3` 证实 PR #3 `https://github.com/fluxionlab/facet/pull/3` 已于 `2026-12-07T04:05:30Z` 以 `--merge` 合入 `origin/main` `9c7a165fb27aac26c963b5445abd5d5e6fe3c658`；`git diff --name-only 9c7a165^1..9c7a165` 与 `gh pr diff 3 --name-only` 共 33 文件零越界目录；`git diff --name-only origin/main..HEAD -- src/` 为空；`src/core` 与 `src/ssr` 零 `extern "js"` 声明、`StaticHost`/`StaticArrayHost` 零 `Root` 字段、上游只读仓库零已跟踪修改；`M-03` 已标 `待审`）。
+  3. 预计投入（新工作者 `1` 步 `~5–8 min` + 验收者 `1` 圈 `~4–5 min`）：**命中**（工作者实际 `~4 min`，验收者实际 `~3 min`）。
+- **本轮写下的预期与预计投入**：任务已达终态 `已完成`，无后续开发/验收预期；预计主 agent 终态总结、文档记录提交合入 `main` 与队列接力耗时 `~2 min`。
+- **偏离说明**：无（另记录 1 项与本任务无关的基线观察：全仓显式 `moon fmt --check ./src/browser_smoke` 会命中 Q-00 既有未格式化签名 `src/browser_smoke/main.mbt`，不在本任务改动面与 `scripts/ci.sh` 范围内，不影响验收）。
+- **证据位置**：远程干净克隆 `/tmp/facet-accept-c7`（`origin/main` `9c7a165fb27aac26c963b5445abd5d5e6fe3c658`，已清理）独立复验输出（12 包 `moon fmt --check`、15 包 `moon info` 零 `.mbti` 漂移、三后端 `66/66`、JS `29/29`、`bash scripts/ci.sh` 6 套件 `4094/4094`、独立 2 轮 `fuzz_browser_test` 计时 `220.70–227.30 ms`）、PR #3 `https://github.com/fluxionlab/facet/pull/3`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~3 min。
+- **下一步**：交回主 agent 补充 `retro.md` 终态总结、向用户报告、将终态文档记录合入 `main` 并按队列接力条款启动下一队列会话。
+
+## 终态总结（主 agent）
+
+- **终止状态与原因**：`已完成`。全部 3 份核心目标验收契约（`C-01`、`C-02`、`C-03`）、全部 9 条编号要求（`R-01`..`R-09`）、全部 3 个里程碑（`M-01`..`M-03`）与全部 5 项风险（`R-01`..`R-05`）均已于第 7 圈在 `origin/main`（PR #3 合入提交 `9c7a165fb27aac26c963b5445abd5d5e6fe3c658`）的独立远程干净克隆上完成最终独立验收；全仓 6 套件 Headless Chromium `4094/4094`（其中 `fuzz_browser_test: 1374/1374`，32 种子 `2080` 步页面内耗时 `163–171 ms`、全套件 `221–227 ms`）、三后端 `./src/dom ./src/core ./src/ssr ./src/fuzz ./src/style` 各 `66/66`、显式 JS 单测 `29/29` 全绿，双层存活诊断严格归零，包边界零越界。
+- **立项轮数、圈数与各里程碑最终状态**：
+  - 立项轮数：`design-round: 1/3`（`d0` 检出 `B-01..B-03`、`d1` 全部闭合并 `通过`）；
+  - 圈数：`7` 圈（初估 `C = 8`，实际 `7/8` 完成，未触发任何运行期复评或再入）；
+  - 里程碑最终状态：`M-01` `已完成`（`c2`）、`M-02` `已完成`（`c6`）、`M-03` `已完成`（`c7`）；`milestones: 3/3`、`risks: 5/5`（`R-01` 于 `d0` 退休、`R-02`/`R-03` 于 `c2` 退休、`R-04` 于 `c6` 退休、`R-05` 于 `c7` 退休）。
+- **预期核对命中情况**：全流程独立角色（立项评审 2 轮 + 验收者 7 圈）共核对 `28` 条可二元判定预期（含投入预期），**命中 `24` 条**、**部分命中（投入略超）`2` 条**、**未命中 `2` 条**（全部门禁类预期 100% 命中；2 条未命中均来自独立对抗性探针在 `c3`/`c5` 捕获高价值深水区实现缺陷 `DEF-01..03` 与 `DEF-04`）。
+- **评审账本统计**：阻塞问题 `3` 项（`B-01`、`B-02`、`B-03`，均已于 `d1` `closed`）、注意事项 `4` 项（`N-01`..`N-04`）、驳回 `0` 项、转换为风险 `0` 项；运行期独立复评 `0` 次。
+- **再入次数与原因**：`0` 次（`reentries: 0`）。
+- **实现缺陷、验证缺口与结构性修改**：
+  - 实现缺陷共 `4` 项（`DEF-01`..`DEF-04`，全部已先红后绿闭合，逃逸类别均为 **B 类：用例不足**；另 `M-02.1` 与 `M-02.2` 工作者自身在先红后绿阶段主动捕获并修复 90 项初始核心缺口与 2 处深水区 Bug：`<input type="range">` 移除 `min`/`max`/`step` 约束回放与 `RxListHost` 初始挂载重入变更缓冲）；验证缺口 `0` 项；
+  - 机制·模块分布与闭合修复：
+    1. `生命周期未闭合 · src/core/rx_list.mbt`（`DEF-01`、`DEF-02`）：`RxListHost::destroy_rows_and_dom` 在 `[first_node..last_node]` 不可达/倒置时（无论 `dev_diagnostics` 开关）统一回落逐行销毁零孤立 DOM 节点；`RxListHost` 全部 5 处行渲染错误回退分支在 `dispatch_error` 后立即检查 `host.is_dead()`/`!ctx.gen.alive`，绝不向已销毁列表分配回退 `EmptyHost`；
+    2. `生命周期未闭合 · src/core/host.mbt`（`DEF-03`）：引入 `StaticResourceCollector::cleanup_on_abort()` 并在 `StaticHost`/`CompactElementHost`/`StaticArrayHost`/`ComponentHost`/`FunctionHost`/`PortalHost`/`ReusableHost`（CSR 与 Hydrate）全部挂载入口统一闭合未捕获 `abort` 导致的已分配 Host/绑定/监听器/Scope/前序兄弟泄漏；
+    3. `异步竞态 · src/core/rx_list.mbt`（`DEF-04`）：将 CSR `mount_rx_list_typed` 与 Hydrate `mount_rx_list_typed_hydrate` 的串行缓冲标志 `buffering = true` 保持至整个 `queued_patches` 循环排空，消除二级及以上初始挂载链式同步重入错序与崩溃；
+    4. 本任务无跨圈同「机制·模块」复现，未触发结构性重做；核心 `StaticHost`/`StaticArrayHost` 保持零新增 `Root` 字段且 `src/core/`、`src/ssr/` 保持零 `extern "js"`。
+- **进度量完整序列**：`m01-checks-open(down): 5, 3, 0 || m02-checks-open(down): 5, 4, 2, 1, 0 || m03-checks-open(down): 3, 0`。
+- **主干既有缺陷及登记**：无本任务新增主干缺陷；`c3` 验收记录 1 项上游只读 `@delta` 边界观察（`FunctionHost` 闭包内直接调用 `rt.on_cleanup` 抛错在 `@delta` 纯三后端 `dispose_scope` 内部执行，非 `facet` 缺陷），`c7` 验收记录 1 项既有基线观察（`src/browser_smoke/main.mbt` 存在 Q-00 既有未格式化签名，不属本任务改动面与 `scripts/ci.sh` 范围，留待 `Q-06` 统一格式化）。
+- **对编号要求的全部取舍、理由与证据位置**：`R-01`..`R-09` 核心目标、残余容忍（全项 `0`）与包边界纪律零放宽；仅按 Task 降级分支对原版 TS `fatalBugs` 中弱类型/AOP/`Form` 静默不可构造项（如小数 `splice` 索引 `0.5`）以 MoonBit 强类型整型负/越界索引等价覆盖（登记于 `D-07` 与 `src/fuzz_browser_test/fatal_bugs.mbt`），并在 `D-06`/`D-07`（经 `d1` 独立评审确认）准确区分已捕获/非 `flush` 路径同 `Runtime` 恢复与未捕获 `abort` 逃逸 `@delta::flush` 路径的清理归零 + 独立新 `Runtime` 恢复。
+- **各角色用量合计与实测单位成本（供下一任务估算引用）**：
+  - Token/费用报告：执行环境不报告，均为「无」；付费验证硬预算已用量：`0 美元`（上限 `0 美元`）；
+  - 主 agent（立项 `d0` + 再设计 `d1` + 终态收尾）：合计 `~12 min`（立项/再设计 2 轮均值 `~5.0 min/轮`）；
+  - 独立评审（首次立项 2 轮，运行期复评 `0` 次）：合计 `~10 min`（均值 `~5.0 min/轮`，复评次数与圈数之比 `0/7 = 0.00`）；
+  - 工作者（7 轮：5 次首做步 + 2 次续做修复）：合计 `~71 min`，总均值 `~10.1 min/轮`（首做步均值 `~11.2 min/步`，续做修复均值 `~7.5 min/轮`）；
+  - 验收者（7 圈，每圈含独立干净克隆全量门禁与高强度对抗性 Headless Chromium 探针）：合计 `~32 min`（均值 `~4.6 min/圈`）。
+- **人工介入次数**：`0`。
+- **对协议的改进建议（附证据）**：
+  1. 在 MoonBit `--target js` 涉及异常捕获与清理语义的任务立项时，将「`defer` 在 JS 目标下不捕获 `abort` 且上游无 `try/finally` 栈帧的边界约束」作为常规立项检查项，能在一开始就避免恢复契约返工（证据：`d0` 独立评审 `B-01` 通过检查编译产物提前消除了 `M-02` 潜在返工）。
+  2. 涉及回调异常或重入队列的修复步，建议工作者自查清单显式加入「无 `on_error` 挂载期 `abort` 泄漏」与「二级链式重入」两类标准对抗变体，进一步前移缺陷发现窗口（证据：`DEF-03` 与 `DEF-04` 均于独立验收对抗探针中检出，分别用 1 圈低成本闭合）。
+  3. 延续 `Q-01`/`Q-02` 建议，在 `Q-06` 统一将 `scripts/ci.sh` 升级为遍历 `src/*/moon.pkg` 执行格式化、`.mbti` 与三后端检查，同时顺带格式化既有 `src/browser_smoke/main.mbt`（证据：`c7` 验收发现 `src/browser_smoke/main.mbt` 为唯一未被 `./src` 覆盖的 Q-00 既有格式遗留）。
