@@ -218,3 +218,60 @@
 - **本轮用量**：无。
 - **活动墙钟**：~6 min。
 - **下一步**：交由主 agent 派发 `cycle 3` 独立验收者对 `M-03` 与任务终态进行独立复验。
+
+## c3-dispatch-acceptor · 主 agent（派发第 3 圈最终独立验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-03.1` 工作者留下了代码检查点提交 `d9a8058`、证据与提案提交 `934b435` 及 `facet-facade-and-benchmark-acceptance.md` 末尾「工作者提案」段（`M-03` 已标 `待审`）；按极简 brief 派发第 3 圈独立验收者（角色：验收者，模型：Gemini 4 Neon / High，圈编号：`cycle 3`）。
+- **本轮用量**：无。
+- **活动墙钟**：<1 min。
+- **下一步**：等待第 3 圈验收者返回最终验收结论。
+
+## c3 · 验收者（M-03 独立复验与终态全量核验）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`已完成`（`M-03` 已标为 `已完成`，`milestones: 3/3`；风险 `R-05` 已标为 `已退休`，`risks: 5/5`；`progress` 已记录 `m03-checks-open(down): 5, 0 || 5, 0 || 5, 0`；`cycle` 推进至 `3/5`；`status` 已更新为 `已完成`，`next-step` 已置终态说明）。
+- **对上一轮预期的核对**：
+  1. `cycle 2` 验收者预期 1（`bash scripts/ci.sh` 与 `node scripts/browser-test.mjs --release` 均退出码 `0`，全部 7 个 Headless Chromium 套件 `failed = 0`，控制台打印 `integration_browser_test` 基准全部 7 阶段的真实 ms 耗时摘要）：**命中**（干净克隆 `d9a8058` 实测 debug 与 `--release` 双模式均 7 套件 `4,267/4,267` 通过、`failed = 0`，`integration_browser_test` `173/173` 通过并打印完整 7 阶段 ms 摘要：debug `create_1000=14.00ms, update_every_10th=0.80ms, swap_rows=1.30ms, append_1000=6.20ms, select_row_o1=0.00ms, clear_2000=3.10ms, destroy_root=0.00ms`；release `create_1000=13.90ms, update_every_10th=0.10ms, swap_rows=0.90ms, append_1000=6.30ms, select_row_o1=0.00ms, clear_2000=3.20ms, destroy_root=0.10ms`；证据：`docs/facet-facade-and-benchmark/evidence/cycle-3/acceptor-verification.txt`）。
+  2. `cycle 2` 验收者预期 2（`src/integration_browser_test/` 保持严格单导入，`moon fmt --check ./src/integration_browser_test`、全仓 `moon check --deny-warn --target js`、`moon test --target js --release ./src`、`moon test --target js` 与 `audit-facade-mbti.mjs` 均退出码 `0`）：**命中**（干净克隆 `d9a8058` 实测 `moon.pkg` 严格仅含 `{fluxionlab/delta, fluxionlab/facet}`、零子包内部引用、`moon fmt --check ./src` & `./src/integration_browser_test` 0 偏差、全仓 `moon check --deny-warn --target js` 60 tasks 0 警告、`moon test --target js -v ./src` 与 `--release ./src` 均 `12/12` 通过、全仓 `moon test --target js` `576/576` 通过、`audit-facade-mbti.mjs` `193/193` 通过且 `--qualify` PASS；证据：`docs/facet-facade-and-benchmark/evidence/cycle-3/acceptor-verification.txt`）。
+  3. `cycle 2` 验收者预期 3（基准 7 阶段刚性断言在干净克隆与对抗负向检查下全部成立，`M-03` 验收为 `已完成`、风险 `R-05` 退休并达成任务终态 `已完成`）：**命中**（干净克隆 `d9a8058` 正检 `173/173` 通过，且 5 项独立对抗负向探针——Fragment 非单元素行 12 失败、全局 `selected.get()` $O(N)$ 退化 3 失败、`splice` 销毁重建替代 `swap` 4 失败、漏释放 1 个行原子 2 失败、Stage 2 更新重建行 3 失败——全部精准拦截；同步完成终态全量核验，涵盖 `M-01`..`M-03`、`C-01`..`C-03`、`R-01`..`R-07`、`src/ssr`+`src/style` 零 `extern "js"` 与三后端 `29/29`、`.mbti` 零漂移及外部只读仓库 `delta`/`axii` 零改动，0 实现缺陷，0 验证缺口；证据：`docs/facet-facade-and-benchmark/evidence/cycle-3/acceptor-verification.txt`）。
+  4. 预计投入核对：工作者预计 `~8–12 min`、实际 `~6 min` 且全部主要预期命中（**命中**）；验收者预计 `~3–4 min`、实际 `~3 min`（**命中**）。
+- **本轮写下的预期与预计投入**：无（任务已达成终态 `已完成`）。
+- **偏离说明**：无（工作者无偏离）。
+- **证据位置**：`docs/facet-facade-and-benchmark/evidence/cycle-3/acceptor-verification.txt`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-acceptance.md`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~3 min。
+- **下一步**：由主 agent 按「运行记录」补充任务总结、向用户报告并执行队列接力条款。
+
+## 终止总结（主 agent）
+
+- **终止状态与原因**：`status: 已完成`。全部 3 个里程碑（`M-01`..`M-03`）、全部 5 条风险（`R-01`..`R-05`）、全部 3 份验收契约（`C-01`..`C-03`）与全部 7 条编号要求（`R-01`..`R-07`）均已在最后代码提交 `d9a8058cc1e8f73e400fd41fe3a2e9031982b043` 的干净克隆上完成最终独立全量验收：
+  - 根包 `fluxionlab/facet` 导出 193 个洁净用户级符号（`audit-facade-mbti.mjs` 0 泄漏、0 未知、0 缺失），`README.mbt.md` 6 类可执行 `mbt check` 示例与单导入测试在 debug/`--release` 下均 `12/12` 通过；
+  - `src/integration_browser_test/`（严格单导入 `{fluxionlab/delta, fluxionlab/facet}`）在真实 Headless Chromium debug 与 `--release` 双模式下均 `173/173` 通过（7 个浏览器套件合计 `4,267/4,267`、`failed = 0`），完整覆盖 7 模块同构联调（0 重建、组件执行 1 次、四层归零）与 1,000/2,000 行 `js-framework-benchmark` 7 阶段压力门禁（release 实测：`create_1000=13.90ms, update_every_10th=0.10ms, swap_rows=0.90ms, append_1000=6.30ms, select_row_o1=0.00ms, clear_2000=3.20ms, destroy_root=0.10ms`；`CompactElementHost` 1000/2000/0、$O(1)$ 严格 2 行切换、四层归零）。
+- **立项轮数、圈数与各里程碑最终状态**：
+  - 立项轮数：`2` 轮独立评审（`d0` 需要修订 → `d1` 通过，`design-round: 1/3`）；
+  - 实现与验收圈数：`3` 圈（`cycle: 3/5`，低于原估算 `C = 5`）；
+  - 各里程碑最终状态：`M-01` `已完成`（`cycle 1`）、`M-02` `已完成`（`cycle 2`）、`M-03` `已完成`（`cycle 3`），`milestones: 3/3`，`risks: 5/5`。
+- **预期核对的命中情况**：
+  - `d0` 独立评审：预期 1 命中，投入预期未命中（预计 `~3–5 min`，实测 `~6 min`）；
+  - `d1` 再设计与 `d1` 独立评审：全部预期与投入命中；
+  - `cycle 1`（`M-01`）：3/3 主要预期 + 投入预期全部命中；
+  - `cycle 2`（`M-02`）：3/3 主要预期 + 投入预期全部命中；
+  - `cycle 3`（`M-03` + 终态核验）：3/3 主要预期 + 投入预期全部命中；
+  - 汇总：主要成果预期命中率 `100%`（12/12），投入预期命中率 `88.9%`（8/9）。
+- **评审账本统计**：阻塞问题 `2` 项（`B-01`、`B-02`，均在 `d1` 修复并经独立评审核验 `closed`）；注意事项 `2` 项（`N-01`、`N-02`）；范围外 `0` 项；驳回 `0` 项；转换为风险 `0` 项；运行期独立复评 `0` 次。
+- **再入次数与原因**：`0` 次（`reentries: 0`）。
+- **实现缺陷、验证缺口、逃逸分布与结构性修改**：实现缺陷 `0` 项；验证缺口 `0` 项；逃逸类别分布：无逃逸；`d0` 独立评审提前捕获的 `B-01`（`RxListHost` 尾锚点 `<!--rx list-->` 真实不变量）与 `B-02`（`scripts/browser-test.mjs` `--deny-warn` 与全仓静态检查覆盖新建浏览器包）在设计阶段即完成结构性闭合，促使 3 个实现里程碑全部一次性零缺陷通过。
+- **进度量完整序列**：`m01-checks-open(down): 5, 0 || m02-checks-open(down): 5, 0 || m03-checks-open(down): 5, 0`。
+- **主干既有缺陷及登记**：任务基线存在 1 项与本任务范围无关的 Q-00 历史格式遗留（`src/browser_smoke/main.mbt` 在显式单包 `moon fmt --check ./src/browser_smoke` 下存在旧格式差异，不影响 `scripts/ci.sh`），已记于设计文档第 1 节与 `evidence/d0/baseline.txt`；只读外部仓库 `/Users/camus/Work/fluxionlab/delta` 与 `/Users/camus/Work/axii/axii` 全程零改动，对 `fluxionlab/delta` 无新增框架缺口。
+- **对编号要求的全部取舍、理由与证据位置**：核心目标 1–3 与 `R-01`..`R-07` 全部结果、质量标准与 `0` 残余容忍零放宽；按概念 4 对 `R-05` 的 `<tbody>` 注释节点实测口径依据源码架构（`src/core/host.mbt:1536-1541`、`src/core_browser_test/main.mbt:4428-4446`）明晰为「`active_hosts_of(CompactElementHost) == 1000/2000/0` + 行级 `<!--rx list item-->` 注释数 `== 0` + `<tbody>` 仅含唯一 `<!--rx list-->` 列表尾锚点（总注释数 `== 1`）」，已记录于设计文档第 2 节、`D-05`、`C-03` 及账本 `B-01`。
+- **各角色用量合计与实测单位成本**：
+  - Token/费用报告：执行环境不报告，均为「无」；付费验证硬预算已用量：`0 美元`（上限 `0 美元`）；
+  - 主 agent（`d0` `~9 min` + `d1` `~2 min` + 派发与终态收口 `~2 min`）：合计 `~13.0 min`（设计阶段 2 轮均值 `~5.5 min/轮`）；
+  - 独立评审（`d0` `~6 min` + `d1` `~2 min`，运行期复评 `0` 次）：合计 `~8.0 min`，均值 `~4.0 min/轮`；复评次数与圈数之比 `0/3 = 0.00`；
+  - 工作者（`M-01.1` `~6 min`、`M-02.1` `~7 min`、`M-03.1` `~6 min`）：合计 `~19.0 min`，均值 `~6.3 min/步`；
+  - 验收者（`c1` `~3 min`、`c2` `~3 min`、`c3` `~3 min`，每圈均含干净克隆复验与对抗负向探针）：合计 `~9.0 min`，均值 `~3.0 min/圈`。
+- **人工介入次数**：`0`。
+- **对协议的改进建议（附证据）**：
+  1. 在 MoonBit 多子包仓库的任务立项清单中，建议默认校验 `moon check --deny-warn --target js`（全仓）与 `moon build --deny-warn` 对下游可执行测试包的覆盖范围，而非假定 `./src` 会传递覆盖依赖根包的下游测试包（证据：`d0` `B-02` 实测 `moon check --deny-warn --target js ./src` 仅执行 11 tasks，而全仓执行 60+ tasks，提前闭合该缺口使 `M-02`/`M-03` 零警告漏检）。
+  2. 为根包门面任务配备结构化符号表审计脚本（`reference/audit-facade-mbti.mjs`，含正向/负向/未知分支资格化）并配合仅导入根包的外部消费者测试包（`src/integration_browser_test/moon.pkg`），能够以极低固定成本（`~25 ms`）把门面泄漏与单导入缺口转化为编译期/自动门禁硬拦截（证据：`cycle 1`..`cycle 3` 全程 0 缺陷通过）。

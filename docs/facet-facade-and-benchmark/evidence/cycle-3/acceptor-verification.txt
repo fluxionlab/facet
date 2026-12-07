@@ -1,0 +1,96 @@
+# Cycle 3 Independent Acceptor Verification (Clean Clone of d9a8058)
+
+- Clean clone commit: d9a8058cc1e8f73e400fd41fe3a2e9031982b043
+- Clone path (ephemeral, deleted after verification): /tmp/facet-accept-c3
+- Baseline commit: d901d2119c9cdebca6155072a1cc155d381cd3a9
+- Scope: M-03 (C-03, R-05, R-06, R-07) + Final Full Task Verification (M-01..M-03, C-01..C-03, R-01..R-07)
+
+## 1. Positive Verification (Clean Clone of d9a8058)
+
+1. `src/README.mbt.md` symlink:
+   `src/README.mbt.md -> ../README.mbt.md` (verified intact in clean clone)
+2. `node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs`:
+   EXIT=0; `passed: true, exported: 193, approved: 193, forbidden: 0, unknown: 0, missing_required: 0, subpkg_universe: 282`
+3. `node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs --qualify`:
+   EXIT=0; `qualification: PASS`
+4. `moon fmt --check ./src` & `moon fmt --check ./src/integration_browser_test`:
+   EXIT=0 (0 diffs on both)
+5. `moon info ./src && git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti'`:
+   EXIT=0 (0 drift)
+6. `moon check --deny-warn --target js ./src` (19 tasks) & `moon check --deny-warn --target js` (60 tasks):
+   EXIT=0 (0 warnings)
+7. `moon test --target js -v ./src`:
+   EXIT=0 (12/12 passed: 6 `facet_test.mbt` + 6 `README.mbt.md` `mbt check` blocks)
+8. `moon test --target js --release ./src`:
+   EXIT=0 (12/12 passed)
+9. `moon test --target js` (full workspace):
+   EXIT=0 (576/576 passed)
+10. `bash scripts/ci.sh`:
+    EXIT=0 (All 6 gates passed)
+    - `src/ssr` + `src/style` native: 29/29 passed, 0 warnings
+    - `src/ssr` + `src/style` wasm-gc: 29/29 passed, 0 warnings
+    - Headless Chromium [debug]: suites=7 passed=4267 failed=0
+      - browser_smoke: passed=1 failed=0
+      - core_browser_test: passed=1322 failed=0
+      - dom_state_browser_test: passed=430 failed=0
+      - fuzz_browser_test: passed=1374 failed=0
+      - integration_browser_test: passed=173 failed=0
+        - metric: full_isomorphic_ssr=3.10ms
+        - metric: full_isomorphic_hydrate=10.50ms
+        - metric: bench_1_create_1000=14.00ms
+        - metric: bench_2_update_every_10th=0.80ms
+        - metric: bench_3_swap_rows=1.30ms
+        - metric: bench_4_append_1000=6.20ms
+        - metric: bench_5_select_row_o1=0.00ms
+        - metric: bench_6_clear_2000=3.10ms
+        - metric: bench_7_destroy_root=0.00ms
+      - ssr_hydration_browser_test: passed=721 failed=0
+      - style_browser_test: passed=246 failed=0
+11. `node scripts/browser-test.mjs --release`:
+    EXIT=0
+    - Headless Chromium [release]: suites=7 passed=4267 failed=0
+      - integration_browser_test: passed=173 failed=0
+        - metric: full_isomorphic_ssr=2.70ms
+        - metric: full_isomorphic_hydrate=8.60ms
+        - metric: bench_1_create_1000=13.90ms
+        - metric: bench_2_update_every_10th=0.10ms
+        - metric: bench_3_swap_rows=0.90ms
+        - metric: bench_4_append_1000=6.30ms
+        - metric: bench_5_select_row_o1=0.00ms
+        - metric: bench_6_clear_2000=3.20ms
+        - metric: bench_7_destroy_root=0.10ms
+12. Static invariants & scope checks:
+    - `src/integration_browser_test/moon.pkg` strictly equals `{"fluxionlab/delta", "fluxionlab/facet"}` (`pkgtype(kind: "executable")`).
+    - Zero `extern "js"` in `src/ssr/` and `src/style/`.
+    - Zero `@(dom|core|ssr|hydration|style|style_dom|dom_state)\.` references in `src/facet_test.mbt`, `README.mbt.md`, and `src/integration_browser_test/*.mbt`.
+    - `git diff --name-only d901d21..d9a8058` strictly within R-07 allowed scope (`README.mbt.md`, `src/README.mbt.md`, `src/moon.pkg`, `src/facade.mbt`, `src/facet_test.mbt`, `src/pkg.generated.mbti`, `scripts/browser-test.mjs`, `src/integration_browser_test/*`, `docs/facet-facade-and-benchmark/*`); zero non-goal features.
+    - External read-only repos zero tracked changes:
+      - `/Users/camus/Work/fluxionlab/delta` (`d18c9f542f23ad1206c4f97c27c1222c68f6405d`): `git diff --stat` empty, working tree clean.
+      - `/Users/camus/Work/axii/axii` (`661603f2b61aca4165c92a4ee31cd23ac2dabd03`): `git diff --stat` empty (only pre-existing untracked files).
+
+## 2. Independent Adversarial Negative Probes (in /tmp/facet-accept-c3)
+
+1. Probe 1 — Wrap benchmark row in `@facet.fragment([@facet.tr()...])`:
+   INTERCEPTED: passed=161, failed=12
+   Key failures: `stage1_compact_hosts_1000 (actual=0, expected=1000)`, `stage1_compact_field_1000 (actual=0, expected=1000)`, `stage1_tbody_child_count_1001 (actual=3001, expected=1001)`, `stage1_item_comments_0 (actual=1000, expected=0)`, `stage1_total_comments_1 (actual=2001, expected=1)`, `stage4_compact_hosts_2000 (actual=0, expected=2000)`.
+2. Probe 2 — Subscribe to global `selected.get()` inside row `rx_class_fn` (O(N) regression):
+   INTERCEPTED: passed=170, failed=3
+   Failures: `stage5_initial_select_1_eval (actual=2001, expected=1)`, `stage5_switch_strictly_2_evals (actual=2002, expected=2)`, `stage5_click_switch_strictly_2_evals (actual=2002, expected=2)`.
+3. Probe 3 — Replace `rows.swap(0, 999)` with destroy+recreate `rows.splice`:
+   INTERCEPTED: passed=169, failed=4
+   Failures: `stage3_first_is_old_last`, `stage3_last_is_old_first`, `stage3_zero_compact_created (actual=1002, expected=1000)`, `stage3_zero_compact_destroyed (actual=2, expected=0)`.
+4. Probe 4 — Leak 1 row `label` atom (skip disposing `all_created_rows[0]`):
+   INTERCEPTED: passed=171, failed=2
+   Failures: `stage6_delta_atoms_back_to_shell_baseline (actual=2, expected=1)`, `stage7_after_bench_destroy not clean (... delta_atoms=1 ...)`.
+5. Probe 5 — Recreate 1 row via `rows.splice(0, 1, inserted=[row])` during Stage 2 update:
+   INTERCEPTED: passed=170, failed=3
+   Failures: `stage2_all_1000_tr_identity_preserved (actual=999, expected=1000)`, `stage2_zero_compact_created (actual=1001, expected=1000)`, `stage2_zero_compact_destroyed (actual=1, expected=0)`.
+6. Probe 6 — Restore clean tree and re-run `integration_browser_test`:
+   PASSED: passed=173, failed=0, pageErrors=[].
+
+## 3. Conclusion
+
+- M-03: 已完成 (`m03-checks-open(down)` = 0)
+- R-05: 已退休 (`risks: 5/5`)
+- Final Full Verification: ALL PASSED (0 implementation defects, 0 verification gaps)
+- Task Status: 已完成
