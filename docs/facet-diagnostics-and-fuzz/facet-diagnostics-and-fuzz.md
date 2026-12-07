@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 3/8
+cycle: 4/8
 current-milestone: M-02
 milestones: 1/3
 risks: 3/5
-progress: m02-checks-open(down): 5, 3, 0 || 5, 4
+progress: m02-checks-open(down): 5, 3, 0 || 5, 4, 2
 reentries: 0
-next-step: M-02.1（修复 DEF-01..03）：闭合 dev_diagnostics=false 倒置多节点行销毁残余（DEF-01）、RxListHost on_error 销毁 Root 时回退 EmptyHost 泄漏（DEF-02）与挂载期未捕获 abort 全同类资源泄漏（DEF-03），补齐回归断言并复验三后端 ./src/dom ./src/core ./src/ssr、./src/hydration、显式 fuzz 子包与 bash scripts/ci.sh 全绿
+next-step: M-02.2：对照 axii/__tests__/fatalBugs*.spec.tsx（排除 AOP 与 Form）补齐深水区边界回归测试（ReusableHost 在 Fragment/RxList 拆卸存活、带前导兄弟 RxList sort_self/set(0)、select/optgroup/checkbox/range/空值表单边界、同步重入变更与自销毁），若暴露核心缺口先红后绿最小修复，全门禁（含三后端 ./src/dom ./src/core ./src/ssr 与 bash scripts/ci.sh）通过后标 M-02 为待审
 ```
 
 # Facet 诊断硬化与双轨差分 Fuzz 验证套件 — 设计文档
@@ -182,7 +182,7 @@ next-step: M-02.1（修复 DEF-01..03）：闭合 dev_diagnostics=false 倒置�
 | 里程碑 | 状态 | 前置 | 覆盖要求 | 退休风险 | 进度量 | 估算圈数及依据 |
 |---|---|---|---|---|---|---|
 | **M-01** | 已完成 | 无 | `R-01..R-05`, `R-08`(部分) | `R-02`, `R-03` | `m01-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留深水区 Bug/对抗收敛；实测 `2` 圈完成） |
-| **M-02** | 开放 | `M-01` | `R-05..R-08` | `R-04` | `m02-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留异常恢复/三后端对抗收敛） |
+| **M-02** | 待审 | `M-01` | `R-05..R-08` | `R-04` | `m02-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留异常恢复/三后端对抗收敛） |
 | **M-03** | 开放 | `M-02` | `R-08`, `R-09` | `R-05` | `m03-checks-open(down)`（初值 `3`） | `2` 圈（1 步合并 `origin/main` + PR 合入 + 1 圈预留冲突/收尾） |
 
 ### M-01：竖切核心 — `src/fuzz/` 双轨差分引擎与 `src/fuzz_browser_test/` 32 种子复合 Fuzz
