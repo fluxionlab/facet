@@ -1,0 +1,44 @@
+# Cycle 2 Independent Acceptor Verification (`M-02`)
+# Clean clone commit: adfd2cec5f67d063984a3cc54f68ae70a82d4494
+# Clone path: /tmp/facet-c2-verify (removed after verification)
+
+## 1. Static Single-Import & Scope Checks (R-02, R-06, R-07)
+- `src/integration_browser_test/moon.pkg` imports: `["fluxionlab/delta", "fluxionlab/facet"]`, `pkgtype(kind: "executable")` -> PASS (strictly 2 imports, 0 internal `fluxionlab/facet/*` imports).
+- `grep -rn 'extern "js"' src/ssr src/style` -> PASS (0 matches).
+- `git diff --name-only d901d21..adfd2ce`: only `README.mbt.md`, `src/README.mbt.md`, `src/moon.pkg`, `src/facade.mbt`, `src/facet_test.mbt`, `src/pkg.generated.mbti`, `scripts/browser-test.mjs`, `src/integration_browser_test/*`, and `docs/facet-facade-and-benchmark/*` -> PASS (R-07 compliant).
+- External read-only repositories:
+  - `/Users/camus/Work/fluxionlab/delta`: `git status --short` empty (0 modifications).
+  - `/Users/camus/Work/axii/axii`: 0 tracked modifications (`git status --short` only pre-existing untracked docs/prompt files).
+
+## 2. Clean-Clone C-02 & Non-Regression Gate Execution (Exit Code 0 for All)
+1. `moon fmt --check ./src/integration_browser_test` -> exit 0 (4 tasks, 0 diffs).
+2. `moon check --deny-warn --target js` -> exit 0 (80 tasks, 0 warnings).
+3. `bash scripts/ci.sh` -> exit 0:
+   - `[1/6]` `moon fmt --check ./src` -> exit 0 (5 tasks)
+   - `[2/6]` `moon info ./src` + `.mbti` diff check -> exit 0 (0 drift)
+   - `[3/6]` `moon check --deny-warn --target js ./src` -> exit 0 (18 tasks, 0 warnings)
+   - `[4/6]` `src/ssr` + `src/style` `--target native` & `--target wasm-gc` check + test -> 29/29 & 29/29 passed
+   - `[5/6]` `moon test --target js ./src` -> 12/12 passed
+   - `[6/6]` `node scripts/browser-test.mjs` (debug, `--deny-warn` build):
+     - `browser_smoke`: passed=1 failed=0
+     - `core_browser_test`: passed=1322 failed=0
+     - `dom_state_browser_test`: passed=430 failed=0
+     - `fuzz_browser_test`: passed=1374 failed=0
+     - `integration_browser_test`: passed=106 failed=0
+       - `metric: full_isomorphic_ssr=2.80ms`
+       - `metric: full_isomorphic_hydrate=8.70ms`
+     - `ssr_hydration_browser_test`: passed=721 failed=0
+     - `style_browser_test`: passed=246 failed=0
+     - Summary: `suites=7 passed=4200 failed=0`
+4. `node scripts/browser-test.mjs --release` -> exit 0 (`suites=7 passed=4200 failed=0`, `integration_browser_test` passed=106 failed=0, `full_isomorphic_ssr=2.90ms`, `full_isomorphic_hydrate=8.70ms`).
+5. `moon test --target js -v ./src` -> exit 0 (12/12: 6 `facet_test.mbt` + 6 `README.mbt.md` `mbt check` blocks).
+6. `moon test --target js --release ./src` -> exit 0 (12/12).
+7. `moon test --target js` (full workspace) -> exit 0 (576/576).
+8. `node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs` -> exit 0 (`exported: 193, approved: 193, forbidden: 0, unknown: 0, missing_required: 0, subpkg_universe: 282`).
+
+## 3. Adversarial Negative Probes (All Rejected with Non-Zero Exit)
+- `[A1]` `node scripts/browser-test.mjs --unknown-flag` -> exit non-zero (unknown CLI flag rejected).
+- `[A2]` Mutate `@media (min-width: 600px)` -> `(min-width: 2000px)` -> `integration_browser_test` failed 2 assertions (`computed_card_media_radius actual=0px expected=14px`, `computed_card_media_bg actual=rgba(0, 0, 0, 0) expected=rgb(240, 248, 255)`). Confirms `@media` computed style is genuinely evaluated in Chromium.
+- `[A3]` Replace `is_sel.get()` with `selected.get()` -> rejected at build time by `--deny-warn` (unused `is_sel` binding), confirming `--deny-warn` in `scripts/browser-test.mjs` actively blocks warnings.
+- `[A4]` Replace `hydrate_root_with_styles` with `hydrate_root` -> `integration_browser_test` failed 4 assertions (`style_zero_duplicate_dynamic actual=2 expected=0`, `style_diag_zero_dynamic_nodes actual=2 expected=0`, `style_diag_two_ssr_nodes actual=0 expected=2`, `after_full_isomorphic_destroy not clean: dom_ssr_styles=2`). Confirms zero-duplicate SSR style claiming and teardown cleanup are genuinely enforced.
+- `[A5]` Keep `measured-box` width unchanged at `140px` -> `integration_browser_test` failed 2 assertions (`size_resized_w actual=140 expected=260`, `size_readout_resized actual=140x95 expected=260x95`). Confirms real browser `ResizeObserver` update is genuinely tested.

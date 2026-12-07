@@ -165,3 +165,40 @@
 - **本轮用量**：无。
 - **活动墙钟**：~7 min。
 - **下一步**：交由主 agent 派发 `cycle 2` 独立验收者对 `M-02` 进行独立复验。
+
+## c2-dispatch-acceptor · 主 agent（派发第 2 圈独立验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-02.1` 工作者留下了代码检查点提交 `adfd2ce`、证据与提案提交 `0db4f1a` 及 `facet-facade-and-benchmark-acceptance.md` 末尾「工作者提案」段（`M-02` 已标 `待审`）；按极简 brief 派发第 2 圈独立验收者（角色：验收者，模型：Gemini 4 Neon / High，圈编号：`cycle 2`）。
+- **本轮用量**：无。
+- **活动墙钟**：<1 min。
+- **下一步**：等待第 2 圈验收者返回验收结论。
+
+## c2 · 验收者（M-02 独立复验）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`接受`（`M-02` 已标为 `已完成`，`milestones: 2/3`；风险 `R-04` 已标为 `已退休`，`risks: 4/5`；`progress` 已记录 `m02-checks-open(down): 5, 0` 并按 `M-03` 实测初值换量为 `m03-checks-open(down): 5`；`cycle` 推进至 `2/5`；`current-milestone` 切换至 `M-03`，`next-step` 指向 `M-03.1`）。
+- **对上一轮预期的核对**：
+  1. `cycle 1` 验收者预期 1（`src/integration_browser_test/moon.pkg` 仅含 `fluxionlab/facet` 与 `fluxionlab/delta`，`moon fmt --check ./src/integration_browser_test` 与全仓 `moon check --deny-warn --target js` 均退出码 `0`）：**命中**（干净克隆 `adfd2ce` 实测 `imports == ["fluxionlab/delta", "fluxionlab/facet"]`、`moon fmt --check ./src/integration_browser_test` 4 tasks 0 偏差、全仓 `moon check --deny-warn --target js` 80 tasks 0 警告；证据：`docs/facet-facade-and-benchmark/evidence/cycle-2/acceptor-verification.txt`）。
+  2. `cycle 1` 验收者预期 2（`bash scripts/ci.sh` 与 `node scripts/browser-test.mjs --release` 均退出码 `0`，全部 7 个真实 Headless Chromium 套件 `failed = 0`，`integration_browser_test` 报告 `passed > 0` 并打印 `metrics`）：**命中**（干净克隆 `adfd2ce` 实测 debug 与 `--release` 双模式均 7 套件 `4,200/4,200` 全绿，`integration_browser_test` `106/106` 通过并打印 `full_isomorphic_ssr` / `full_isomorphic_hydrate` 耗时摘要；证据：`docs/facet-facade-and-benchmark/evidence/cycle-2/acceptor-verification.txt`）。
+  3. `cycle 1` 验收者预期 3（`FullIsomorphicApp` 覆盖 `R-04` 全部 7 大模块、节点引用 100% 同一、`on_mismatch == 0`、组件体执行 `1` 次、四层诊断归零，且 `M-02` 达到可验收为 `已完成` 并退休风险 `R-04`）：**命中**（干净克隆 `adfd2ce` 逐行核对与 5 项对抗性负向探针——未知 CLI 参数、`@media (min-width: 2000px)` 失配、未用绑定 `--deny-warn`、`hydrate_root` 漏认领 SSR 样式、跳过 `ResizeObserver` 尺寸变更——全部精准失败拦截，0 实现缺陷，0 验证缺口；证据：`docs/facet-facade-and-benchmark/evidence/cycle-2/acceptor-verification.txt`）。
+  4. 预计投入核对：工作者预计 `~8–12 min`、实际 `~7 min` 且主要预期全命中（**命中**）；验收者预计 `~3–4 min`、实际 `~3 min`（**命中**）。
+- **换量说明**：`M-02` 验收完成（`m02-checks-open(down)` 由 `5` 降至 `0`），进入 `M-03`，按「进度量」切换为 `m03-checks-open(down)` 并以实测初值 `5` 起算（当前 `src/integration_browser_test/` 中 `js-framework-benchmark` 7 阶段尚未实现，基准指标输出与负向自查均为 `0`）。
+- **本轮写下的预期与预计投入**：
+  1. `bash scripts/ci.sh` 与 `node scripts/browser-test.mjs --release` 均返回退出码 `0`（全部 7 个 Headless Chromium 套件 `failed = 0`，控制台打印 `integration_browser_test` 基准全部 7 阶段的真实 ms 耗时摘要）。
+  2. `src/integration_browser_test/` 保持严格单导入（`moon.pkg` 仅含 `fluxionlab/delta` 与 `fluxionlab/facet`），`moon fmt --check ./src/integration_browser_test`、全仓 `moon check --deny-warn --target js`、`moon test --target js --release ./src`、`moon test --target js` 与 `audit-facade-mbti.mjs` 均退出码 `0`。
+  3. 基准 7 阶段刚性断言（`CompactElementHost` 1000/2000/0、0 个 `<!--rx list item-->`、`<tbody>` 总注释数 == 1、每 10 行更新零重建、`swap(0, 999)` 零重建、$O(1)$ 严格 2 行高亮切换、`clear()` 与 `root.destroy()` 四层归零）在干净克隆与对抗负向检查下全部成立，`M-03` 验收为 `已完成`、风险 `R-05` 退休并达成任务终态 `已完成`。
+  - 预计投入：工作者 `~8–12 min`（1 步），验收者 `~3–4 min`（1 圈，含干净克隆终态全量核验）。
+- **偏离说明**：无（工作者无偏离）。
+- **证据位置**：`docs/facet-facade-and-benchmark/evidence/cycle-2/acceptor-verification.txt`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-acceptance.md`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~3 min。
+- **下一步**：由主 agent 派发 `cycle 3` 新工作者执行 `M-03.1`。
+
+## c3-dispatch-worker · 主 agent（派发 M-03.1 工作者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：第 2 圈验收结论为 `接受`（`M-02` 已标 `已完成`，`milestones: 2/3`，`risks: 4/5`，`cycle: 2/5`）；已核对状态头（`current-milestone: M-03`、`next-step: M-03.1`）与验收记录「下一步要达成的结果」完全一致；按极简 brief 派发新工作者执行 `M-03.1`（角色：工作者，模型：Gemini 4 Neon / High，步编号：`M-03.1`）。
+- **本轮用量**：无。
+- **活动墙钟**：<1 min。
+- **下一步**：等待 `M-03.1` 工作者完成检查点提交与「工作者提案」，随后派发第 3 圈最终独立验收者。

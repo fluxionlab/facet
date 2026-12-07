@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 1/5
-current-milestone: M-02
-milestones: 1/3
-risks: 3/5
-progress: m02-checks-open(down): 5, 0 || 5
+cycle: 2/5
+current-milestone: M-03
+milestones: 2/3
+risks: 4/5
+progress: m03-checks-open(down): 5, 0 || 5, 0 || 5
 reentries: 0
-next-step: M-02.1：按 D-06 扩展 scripts/browser-test.mjs（--deny-warn、metrics 摘要打印与 --release 开关），新建仅导入 fluxionlab/facet 与 fluxionlab/delta 的 src/integration_browser_test/ 实现 FullIsomorphicApp 7 模块同构联调，通过 C-02 全部验收命令与负向自查并提交检查点
+next-step: M-03.1：按 D-05 在 src/integration_browser_test/ 实现 js-framework-benchmark 7 阶段 1,000/2,000 行性能与四层零残留压力门禁并向 window.__FACET_BROWSER_SUMMARY__.metrics 输出各阶段 ms 摘要，通过 C-03 全部 debug/--release 与 CI 门禁及负向自查后提交检查点
 ```
 
 # 设计文档：`facet-facade-and-benchmark`（统一根包对外门面、可执行 README 文档与全模块集成及 1,000 行基准验证）
@@ -112,7 +112,7 @@ next-step: M-02.1：按 D-06 扩展 scripts/browser-test.mjs（--deny-warn、met
 | `R-01` | 7 个子包顶层导出符号是否存在命名冲突，以及 MoonBit `pub using` 是否支持 `pub(all) enum` 构造器与 `suberror` 捕获 | `D-01` | **已退休**（`d0` 立项期义务） | 已执行跨 7 子包 282 符号冲突扫描（`0` 冲突）并验证 `delta` 中 `pub using` 对 `CoreError::*` 与 `SelectionSource::*` 均可单导入使用（`evidence/d0/readme-and-reexport-proof.txt`）。 |
 | `R-02` | `@delta.create_single_selection` 是否在 `rows.swap` 时透传 `Reorder` 补丁、在选中切换时仅更新 2 个指标原子且 `clear()` 后无原子泄漏 | `D-05` | **已退休**（`d0` 立项期义务） | 已核验 `delta/src/selection/selection.mbt` 第 464–589 行：`use_direct_single` 走 $O(1)$ 直驱更新、`Reorder` 透传 `writer.reorder_with_info(info)`、`Clear` 调用 `spec.dispose_all_slots()`。 |
 | `R-03` | 根包门面在单导入场景（仅 `@facet` + `@delta`）下是否存在遗漏的公开类型/方法，以及 `README.mbt.md` 全部 6 个 `mbt check` 块在 debug 与 `--release` 下是否均零警告通过 | `D-01`、`D-02` | **已退休**（`cycle 1` / `M-01` 消除） | 经 `cycle 1` 在 `186d0e6` 干净克隆上独立复验：`audit-facade-mbti.mjs` 通过（193/193 导出、0 泄漏、0 未知、0 缺失）、`README.mbt.md` 6 块与 `src/facet_test.mbt` 6 测试在 debug/`--release` 双模式 12/12 零警告通过，且独立外部单导入消费包（仅 import `fluxionlab/delta` + `fluxionlab/facet`）`--deny-warn` 检查与 12/12 测试全绿（`evidence/cycle-1/acceptor-verification.txt`）。 |
-| `R-04` | 7 大模块在单一同构应用内同时运行（含 `RxDOMSize` 在 SSR 临时 scope 内创建与销毁、`<style data-facet-ssr>` 在主树+Portal 的无闪烁认领）是否存在跨包生命周期或游标交互边界缺陷 | `D-04` | 未退休（`M-02` 消除） | 在 `M-02` 真实 Headless Chromium 中端到端运行 `FullIsomorphicApp`；若发现跨子包根因缺陷，先建最小失败复现再做最小根因修复（若确属 `@delta` 原语缺失，停止绕过并提请独立评审）。 |
+| `R-04` | 7 大模块在单一同构应用内同时运行（含 `RxDOMSize` 在 SSR 临时 scope 内创建与销毁、`<style data-facet-ssr>` 在主树+Portal 的无闪烁认领）是否存在跨包生命周期或游标交互边界缺陷 | `D-04` | **已退休**（`cycle 2` / `M-02` 消除） | 经 `cycle 2` 在 `adfd2ce` 干净克隆上独立复验：`src/integration_browser_test/`（严格仅导入 `fluxionlab/delta` + `fluxionlab/facet`）在真实 Headless Chromium debug 与 `--release` 双模式下跑通 `FullIsomorphicApp`（7 模块同构联调）与 `direct_hydrate_root_entry` 共 `106/106` 断言（0 mismatch、19+3 关键节点引用 100% 同一、组件体严格执行 1 次、`getComputedStyle`+CSSOM 验证常规/嵌套/`@media`/`:hover` 且 0 重复动态 `<style>`、真实 `ResizeObserver` 更新、$O(1)$ 2 行选中切换、四层诊断与 DOM 样式节点严格归零），且 5 项对抗负向探针全部精准拦截（`evidence/cycle-2/acceptor-verification.txt`）。 |
 | `R-05` | 1,000/2,000 行真实 Chromium 基准在 `CompactElementHost` 计数、$O(1)$ 2 行高亮切换、`swap` 零重建、四层零泄漏及 15s 页面超时余量上是否全部稳定达标 | `D-05`、`D-06` | 未退休（`M-03` 消除） | 在 `M-03` 真实 Headless Chromium（debug 与 `--release` 双模式）实测全部 7 阶段断言与耗时；若发现任何泄漏或多余重算，定位到 `RxListHost`/row cleanup 根因修复。 |
 
 ## 5. 验收契约
@@ -175,7 +175,7 @@ next-step: M-02.1：按 D-06 扩展 scripts/browser-test.mjs（--deny-warn、met
 | 里程碑 | 状态 | 覆盖要求 | 前置 | 退休风险 | 进度量 | 预计圈数 |
 |---|---|---|---|---|---|---|
 | `M-01` | `已完成` | 核心目标 1、`R-01`、`R-02`、`R-03`、`R-06`、`R-07` | 无 | `R-03` | `m01-checks-open(down)`（初值 `5`） | 1–2 圈 |
-| `M-02` | `待审` | 核心目标 2、`R-02`、`R-04`、`R-06`、`R-07` | `M-01` | `R-04` | `m02-checks-open(down)`（初值 `5`） | 1–2 圈 |
+| `M-02` | `已完成` | 核心目标 2、`R-02`、`R-04`、`R-06`、`R-07` | `M-01` | `R-04` | `m02-checks-open(down)`（初值 `5`） | 1–2 圈 |
 | `M-03` | `开放` | 核心目标 3、`R-05`、`R-06`、`R-07` | `M-02` | `R-05` | `m03-checks-open(down)`（初值 `5`） | 1 圈 |
 
 ### M-01（竖切主干）：根包统一对外门面 `src/` 与可执行 `README.mbt.md`
