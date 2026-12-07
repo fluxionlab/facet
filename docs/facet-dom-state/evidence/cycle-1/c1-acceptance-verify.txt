@@ -1,0 +1,23 @@
+=== Cycle 1 Independent Acceptance Verification (Clean Clone) ===
+Source repo: /Users/camus/Work/fluxionlab/facet-dom-state
+Verified commit: 06072dc (code checkpoint f312a9f5aaaa68261854e64cf3aaf28241db8ef1)
+Clean clone dir: /tmp/facet-dom-state-verify-1 (removed after verification)
+
+[0] bash scripts/ensure-deps.sh -> exit 0
+[1] moon fmt --check ./src ./src/dom_state ./src/dom_state_browser_test -> exit 0 (14 tasks, up to date)
+[2] moon info --target js ./src ./src/dom_state ./src/dom_state_browser_test && git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti' -> exit 0 (18 tasks, zero .mbti drift)
+[3] moon check --deny-warn --target js ./src/dom_state ./src/dom_state_browser_test -> exit 0 (17 tasks, 0 warnings)
+[4] moon test --target js ./src/dom_state -> exit 0 (Total tests: 7, passed: 7, failed: 0)
+[5] moon test --target js --release ./src/dom_state -> exit 0 (Total tests: 7, passed: 7, failed: 0)
+[6] bash scripts/ci.sh -> exit 0
+    - isomorphic native/wasm-gc tests: 18/18 passed (each)
+    - root js tests: 1/1 passed
+    - Headless Chromium suites (4 suites, 2253 passed, 0 failed):
+      * browser_smoke: passed=1 failed=0
+      * core_browser_test: passed=1322 failed=0
+      * dom_state_browser_test: passed=209 failed=0
+      * ssr_hydration_browser_test: passed=721 failed=0
+[7] Strong isolation path gate (ef73bd8bd91ab757f9316477c686aed642779763..HEAD) -> exit 0 (ISOLATION_OK: 21, 0 out-of-scope files)
+[8] C-02 Release Headless Chromium check -> exit 0
+    {"release_summary":{"suite":"dom_state_browser_test","passed":209,"failed":0,"failures":[]},"pageErrors":[]}
+[9] Read-only external repos (/Users/camus/Work/fluxionlab/delta, /Users/camus/Work/axii/axii) -> 0 modified tracked files

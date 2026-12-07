@@ -91,3 +91,46 @@
 - **本轮用量**：无（执行环境不报告 token/费用；付费验证已用量 `0 美元`）。
 - **活动墙钟**：~12 min。
 - **下一步**：交 `cycle 1` 验收者独立复验 `M-01` 检查点。
+
+## c1-dispatch-acceptor · 主 agent（派发第 1 圈验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-01.1` 检查点提交（`f312a9f` 代码 + `06072dc` 文档证据，均已推送至 `origin facet-dom-state`，工作树干净）与「工作者提案」齐全，`M-01` 已标为 `待审`；派发新验收者（模型 Gemini 4 Neon / High）执行第 `1` 圈独立复验。
+- **本轮用量**：无。
+- **下一步**：等待第 1 圈验收者完成干净克隆独立复验并输出结论。
+
+## c1 · 验收者（`cycle 1` 独立复验 `M-01`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`接受`（`M-01` 标为 `已完成`，`milestones` 更新为 `1/3`；风险 `R-04` 标为 `已退休`，`risks` 更新为 `4/5`；`m01-checks-open(down)` 降至 `0` 并按进入 `M-02` 换量为 `m02-checks-open(down): 5`；`cycle` 推进至 `1/5`，`next-step` 设为 `M-02.1`）。
+- **对上一轮预期的核对**：
+  - 验收记录预期 1（`src/dom_state/` 与 `src/dom_state_browser_test/` 齐备零漂移 `.mbti`，Node 单测 debug/release 与 `bash scripts/ci.sh` 全绿）：**命中**（干净克隆 `/tmp/facet-dom-state-verify-1` 实测 `moon fmt --check`、`moon info` 零漂移、`moon check --deny-warn`、Node 单测 debug `7/7` / release `7/7`、`bash scripts/ci.sh` 4 套件 `2,253/2,253` 其中 `dom_state_browser_test` `209/209` 及额外 `C-02` Release Chromium `209/209`、`pageErrors=[]` 全部退出码 `0`；证据：`evidence/cycle-1/c1-acceptance-verify.txt`）。
+  - 验收记录预期 2（`DomStateDiagnostics` 正/负向资格化、`FunctionHost` `true->false->true->root.destroy()` 往返、跨元素直切 `ref` 零脏写、多观察者共享 `RxDOMSize`、`Events` 延迟微任务取消竞态与双层归零）：**命中**（逐文件源码对抗审查 + 干净克隆实跑确认 `dom_state_wbtest.mbt` 全 9 项分项计数器独立负向资格化、`T01` 浏览器实时负向资格化、`T06`/`T14` 覆盖 4 类微任务竞态并退休 `R-04`、`T10` 多实例共享 `ResizeObserver`、`T11` 跨元素直切与同元素幂等、`T12` `FunctionHost` 往返验证 `rt.without_owner` 隔离、`T13` 分支与 `RxListHost` 行内自动销毁，全部双层诊断归零；证据：`evidence/cycle-1/c1-acceptance-verify.txt`）。
+  - 验收记录预期 3（强隔离路径门禁越界 `0`）：**命中**（`ISOLATION_OK: 21`，全部变更 100% 落在 `{src/dom_state/**, src/dom_state_browser_test/**, docs/facet-dom-state/**}`，只读外部仓库 `delta`/`axii` 零改动；证据：`evidence/cycle-1/c1-acceptance-verify.txt`）。
+  - 工作者投入与偏离核对：工作者无偏离（提前自检 `C-02` Release Chromium 不替代 `M-02` 门禁，满足目的），实际墙钟 `~12 min` 优于预计 `~15–20 min` 且全部主预期命中。
+- **本轮预期与预计投入**：预期 `M-02.1` 工作者交付 `RxDOMScroll`/`RxDOMFocus`/`RxDOMHover`/`RxDOMIntersection`（含 `active_intersection_observers` 实时正负向资格化、全 6 类直切 `ref` 零脏写与 SSR+`hydrate_root` 联合零泄漏），通过 `M-02` 全部门禁含 `--release` 单测与 `C-02` Release Chromium 命令，并保持越界文件数为 `0`；预计工作者 `~15–20 min`、`cycle 2` 验收者 `~6–8 min`（付费验证 `0 美元`）。
+- **换量理由**：`M-01` 已在干净克隆上独立验收完成（`m01-checks-open(down): 5, 0`），按设计第 6 节切换至 `M-02` 并以实测未完成项初值 `5` 执行 `progress redefine "m02-checks-open(down)" 5`。
+- **偏离说明**：无（已在干净克隆 `/tmp/facet-dom-state-verify-1` 完成独立复验并在验证后删除临时目录）。
+- **证据位置**：`docs/facet-dom-state/evidence/cycle-1/c1-acceptance-verify.txt`、`docs/facet-dom-state/facet-dom-state.md`、`docs/facet-dom-state/facet-dom-state-acceptance.md`。
+- **本轮用量**：无（执行环境不报告 token/费用；付费验证已用量 `0 美元`）。
+- **活动墙钟**：~4 min。
+- **下一步**：主 agent 派发新工作者执行 `M-02.1`。
+
+## c2-dispatch-worker · 主 agent（派发工作者 `M-02.1`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`cycle 1` 验收结论为 `接受`（`M-01` 已完成、`R-04` 已退休、`milestones: 1/3`、`risks: 4/5`、`progress: m02-checks-open(down): 5, 0 || 5`）；已核对状态头与验收记录一致，派发新工作者（模型 Gemini 4 Neon / High）执行 `M-02.1`。
+- **本轮用量**：无。
+- **下一步**：等待工作者完成 `M-02.1`、提交并推送检查点至 `origin facet-dom-state` 及填写「工作者提案」。
+
+## c2 · 工作者（`M-02.1`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已完成 `M-02.1` 全部实现与自查（代码检查点 `518c77e8a61a01fa5937277acfdafac8b282ad40`），补齐 `RxDOMScroll`、`RxDOMFocus`、`RxDOMHover`、`RxDOMIntersection`（含单源事件触发复用与 `active_intersection_observers` 追踪）及全 6 类 Node/Chromium/SSR+Hydration 测试；`M-02` 全部 8 道门禁命令退出码均为 `0`（Node 单测 debug/release `9/9`，`bash scripts/ci.sh` 4 套件 `2,474/2,474`，`dom_state_browser_test` debug/release 均 `430/430`、`0` 失败、`pageErrors=[]`，强隔离越界 `0`），已将 `M-02` 标为 `待审` 并填写「工作者提案」。
+- **对上一轮预期的核对**：上一轮 `cycle 1` 验收者预期本步交付其余 4 类状态、全 6 类直切 `ref` 零脏写、`active_intersection_observers` 资格化与 SSR+`hydrate_root` 联合零泄漏并通过 `M-02` 全量与 Release 门禁，投入 `~15–20 min`；实际结果待 `cycle 2` 验收者独立复验判定（自测全部达成，活动墙钟 `~10 min`）。
+- **本轮预期与预计投入**：预期 `cycle 2` 验收者在干净克隆上复跑 `M-02` 全部 8 道门禁与对抗审查，确认 `m02-checks-open(down)` 归零并将 `M-02` 标为 `已完成`，随后推进至 `M-03.1`；预计验收投入 `~6–8 min`。
+- **偏离说明**：无（严格遵循 `D-01`..`D-07` 与并行隔离边界；提取包内共享 `attach_event_triggers` 保持 `RxDOMRect` 与 `RxDOMIntersection` 事件触发单一事实源）。
+- **证据位置**：`docs/facet-dom-state/evidence/cycle-2/m02-gates.txt`、`docs/facet-dom-state/facet-dom-state-acceptance.md`（「工作者提案」）、代码提交 `518c77e8a61a01fa5937277acfdafac8b282ad40`。
+- **本轮用量**：无（执行环境不报告 token/费用；付费验证已用量 `0 美元`）。
+- **活动墙钟**：~10 min。
+- **下一步**：交 `cycle 2` 验收者独立复验 `M-02` 检查点。
