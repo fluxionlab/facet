@@ -1,0 +1,209 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "fluxionlab/facet/fuzz"
+
+import {
+  "fluxionlab/facet/dom",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_INNER : Int32 = 6
+
+pub const MAX_OUTER : Int32 = 12
+
+pub const PORTAL_SLOT_COUNT : Int32 = 2
+
+pub fn check_three_way_diff(UInt32, Int32, String, String, String, String) -> DiffFailure?
+
+pub fn format_diff_failure(DiffFailure) -> String
+
+pub fn generate_scenario(UInt32, Int32) -> FuzzScenario
+
+pub fn portal_slot_key(Int32) -> String
+
+pub fn serialize_dom_snapshot(@dom.DomNode, Array[(String, @dom.DomNode)]) -> String
+
+pub fn serialize_dom_tree(@dom.DomNode) -> String
+
+// Errors
+
+// Types and methods
+pub struct DetPrng {
+  // private fields
+}
+pub fn DetPrng::make_permutation_moves(Self, Int32) -> Array[(Int32, Int32)]
+pub fn DetPrng::new(UInt32) -> Self
+pub fn DetPrng::next_bool(Self) -> Bool
+pub fn DetPrng::next_int(Self, Int32) -> Int32
+pub fn DetPrng::next_range(Self, Int32, Int32) -> Int32
+pub fn DetPrng::next_u32(Self) -> UInt32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DiffFailure {
+  seed : UInt32
+  step : Int32
+  op_desc : String
+  expected : String
+  csr_actual : String
+  hydrate_actual : String
+}
+
+pub struct FuzzGenerator {
+  // private fields
+}
+pub fn FuzzGenerator::generate_initial(Self, UInt32) -> InitialTreeSpec
+pub fn FuzzGenerator::new(UInt32) -> Self
+pub fn FuzzGenerator::next_op(Self, OracleState) -> FuzzOp
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FuzzOp {
+  OuterList(ListOp[OuterRowSpec])
+  InnerList(row_idx~ : Int32, op~ : ListOp[InnerItemSpec])
+  FlipOuterLabel(row_idx~ : Int32, new_label~ : String)
+  FlipInnerTag(row_idx~ : Int32, inner_idx~ : Int32, new_tag~ : String)
+  SwitchRowMode(row_idx~ : Int32, new_mode~ : RowMode)
+  MoveReusable(owner_row_id~ : Int32)
+  UpdateReusableLabel(new_label~ : String)
+  MovePortal(slot~ : Int32, owner_row_id~ : Int32)
+  UpdatePortalText(slot~ : Int32, new_text~ : String)
+  BatchMulti(Array[FuzzOp])
+}
+pub fn FuzzOp::describe(Self) -> String
+
+pub(all) struct FuzzScenario {
+  initial : InitialTreeSpec
+  ops : Array[FuzzOp]
+  coverage : OpCoverageStats
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InitialTreeSpec {
+  seed : UInt32
+  rows : Array[OuterRowSpec]
+  reusable_owner : Int32
+  reusable_label : String
+  portal_owners : Array[Int32]
+  portal_texts : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InnerItemModel {
+  id : Int32
+  kind : InnerKind
+  mut tag : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InnerItemSpec {
+  id : Int32
+  kind : InnerKind
+  tag : String
+}
+pub fn InnerItemSpec::to_model(Self) -> InnerItemModel
+
+#derive(Eq, @debug.Debug)
+pub(all) enum InnerKind {
+  Compact
+  Dynamic
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ListOp[T] {
+  Push(T)
+  Pop
+  Shift
+  Unshift(T)
+  Splice(start~ : Int32, delete_count~ : Int32, inserted~ : Array[T])
+  SetAt(index~ : Int32, item~ : T)
+  Reorder(Array[(Int32, Int32)])
+  Swap(start~ : Int32, new_start~ : Int32, limit~ : Int32)
+  Reposition(start~ : Int32, new_start~ : Int32, limit~ : Int32)
+  SortSelf(ascending~ : Bool)
+  Clear
+  ReplaceData(Array[T])
+}
+pub fn[T] ListOp::describe(Self[T], String) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OpCoverageStats {
+  mut list_push : Int32
+  mut list_pop : Int32
+  mut list_shift : Int32
+  mut list_unshift : Int32
+  mut list_splice : Int32
+  mut list_splice_neg_or_oob : Int32
+  mut list_set : Int32
+  mut list_reorder : Int32
+  mut list_swap : Int32
+  mut list_reposition : Int32
+  mut list_sort_self : Int32
+  mut list_clear : Int32
+  mut list_replace_data : Int32
+  mut outer_list_ops : Int32
+  mut inner_list_ops : Int32
+  mut flip_outer_label : Int32
+  mut flip_inner_tag : Int32
+  mut mode_empty : Int32
+  mut mode_text : Int32
+  mut mode_element : Int32
+  mut mode_fragment : Int32
+  mut mode_nested_list : Int32
+  mut move_reusable : Int32
+  mut update_reusable_label : Int32
+  mut move_portal : Int32
+  mut update_portal_text : Int32
+  mut batch_multi : Int32
+}
+pub fn OpCoverageStats::all_composite_ops_covered(Self) -> Bool
+pub fn OpCoverageStats::all_five_modes_covered(Self) -> Bool
+pub fn OpCoverageStats::all_twelve_list_ops_covered(Self) -> Bool
+pub fn OpCoverageStats::merge(Self, Self) -> Unit
+pub fn OpCoverageStats::new() -> Self
+pub fn OpCoverageStats::record_op(Self, FuzzOp, Int32, Int32) -> Unit
+
+pub struct OracleState {
+  seed : UInt32
+  rows : Array[OuterRowModel]
+  mut reusable_owner : Int32
+  mut reusable_label : String
+  portal_owners : Array[Int32]
+  portal_texts : Array[String]
+}
+pub fn OracleState::apply(Self, FuzzOp) -> Unit
+pub fn OracleState::expected_snapshot(Self) -> String
+pub fn OracleState::from_spec(InitialTreeSpec) -> Self
+pub fn OracleState::has_row_id(Self, Int32) -> Bool
+pub fn OracleState::is_reusable_mounted(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OuterRowModel {
+  id : Int32
+  mut label : String
+  mut mode : RowMode
+  inner : Array[InnerItemModel]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OuterRowSpec {
+  id : Int32
+  label : String
+  mode : RowMode
+  inner : Array[InnerItemSpec]
+}
+pub fn OuterRowSpec::to_model(Self) -> OuterRowModel
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RowMode {
+  ModeEmpty
+  ModeText
+  ModeElement
+  ModeFragment
+  ModeNestedList
+}
+pub fn RowMode::from_code(Int32) -> Self
+pub fn RowMode::name(Self) -> String
+pub fn RowMode::to_code(Self) -> Int32
+
+// Type aliases
+
+// Traits
