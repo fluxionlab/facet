@@ -1368,14 +1368,15 @@ fn[T] mount_rx_list_typed(
     destroyed: false,
     diag_epoch,
   }
-  let mut mounting = true
+  let mut buffering = true
   let mut queued_patches : Array[@delta.ListPatch[T]]? = None
-  // Subscribe BEFORE mounting initial rows so any synchronous mutation inside
-  // an initial row's render or `use_effect` is buffered and replayed once
-  // initial rows are committed to `host.rows` and DOM (zero allocation when none).
+  // Subscribe BEFORE mounting initial rows and keep `buffering = true` across
+  // the entire initial drain loop so single-level and multi-level chained
+  // reentrant mutations (triggered outside `@delta.Runtime::flush()`) are
+  // serialized in strict FIFO order (DEF-04), with zero allocation when none.
   let sub = ctx.rt.without_owner(fn() {
     list.on_change(fn(patches) {
-      if mounting {
+      if buffering {
         match queued_patches {
           Some(q) =>
             for p in patches {
@@ -1400,7 +1401,7 @@ fn[T] mount_rx_list_typed(
   if len > 0 {
     match mount_rx_list_rows_guarded(host, ctx, initial, 0, indexed, render) {
       RowBatchResult::Dead => {
-        mounting = false
+        buffering = false
         queued_patches = None
         match host.subscription {
           Some(s) => {
@@ -1418,7 +1419,7 @@ fn[T] mount_rx_list_typed(
       RowBatchResult::FailedFallback(frag_node, fb_rows, unhandled_opt) =>
         match unhandled_opt {
           Some(msg) => {
-            mounting = false
+            buffering = false
             queued_patches = None
             for r in fb_rows {
               r.destroy(false)
@@ -1433,8 +1434,8 @@ fn[T] mount_rx_list_typed(
         }
     }
   }
-  mounting = false
   if host.is_dead() {
+    buffering = false
     queued_patches = None
     match host.subscription {
       Some(s) => {
@@ -1455,6 +1456,8 @@ fn[T] mount_rx_list_typed(
             handle_rx_list_patches(host, indexed, render, pending)
           }) {
           Some(msg) => {
+            buffering = false
+            queued_patches = None
             ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
             abort(msg)
           }
@@ -1462,6 +1465,18 @@ fn[T] mount_rx_list_typed(
         }
       }
     }
+  }
+  buffering = false
+  if host.is_dead() {
+    queued_patches = None
+    match host.subscription {
+      Some(s) => {
+        host.subscription = None
+        s.dispose()
+      }
+      None => ()
+    }
+    return host
   }
   if !host.is_dead() && !host.rows.is_empty() && placeholder.is_connected() {
     match @dom.run_catching_abort(fn() { ctx.gen.flush_attach_queue() }) {
@@ -1642,12 +1657,12 @@ fn[T] mount_rx_list_typed_hydrate(
     hydrate: None,
     in_controlled_select: ctx.in_controlled_select,
   }
-  let mut mounting = true
+  let mut buffering = true
   let mut queued_patches : Array[@delta.ListPatch[T]]? = None
   let mut host_opt : RxListHost? = None
   let sub = ctx.rt.without_owner(fn() {
     list.on_change(fn(patches) {
-      if mounting {
+      if buffering {
         match queued_patches {
           Some(q) =>
             for p in patches {
@@ -1702,7 +1717,7 @@ fn[T] mount_rx_list_typed_hydrate(
             break
           }
           if !handled {
-            mounting = false
+            buffering = false
             queued_patches = None
             sub.dispose()
             for r in rows {
@@ -1728,7 +1743,7 @@ fn[T] mount_rx_list_typed_hydrate(
             break
           }
           if !handled {
-            mounting = false
+            buffering = false
             queued_patches = None
             sub.dispose()
             for r in rows {
@@ -1765,8 +1780,8 @@ fn[T] mount_rx_list_typed_hydrate(
     diag_epoch,
   }
   host_opt = Some(host)
-  mounting = false
   if host.is_dead() {
+    buffering = false
     queued_patches = None
     host.subscription = None
     sub.dispose()
@@ -1787,12 +1802,25 @@ fn[T] mount_rx_list_typed_hydrate(
             handle_rx_list_patches(host, indexed, render, pending)
           }) {
           Some(msg) => {
+            buffering = false
+            queued_patches = None
             ignore(@dom.run_catching_abort(fn() { Host::destroy(host, false) }))
             abort(msg)
           }
           None => ()
         }
       }
+    }
+  }
+  buffering = false
+  if host.is_dead() {
+    queued_patches = None
+    match host.subscription {
+      Some(s) => {
+        host.subscription = None
+        s.dispose()
+      }
+      None => ()
     }
   }
   (host, placeholder)

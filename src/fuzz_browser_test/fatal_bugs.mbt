@@ -2323,6 +2323,619 @@ fn run_fatal_bugs_regression_suite(r : Runner, app : @dom.DomElement) -> Unit {
   run_guarded_subtest(r, "test_reentrant_rx_list_events_and_detached_attach", fn() {
     test_reentrant_rx_list_events_and_detached_attach(r, app)
   })
+  run_guarded_subtest(r, "test_def04_initial_mount_chained_reentrant_rx_list", fn() {
+    test_def04_initial_mount_chained_reentrant_rx_list(r, app)
+  })
   @core.set_dev_diagnostics_enabled(false)
   @core.disable_retained_diagnostics()
+  @core.set_dev_diagnostics_enabled(false)
+  @core.disable_retained_diagnostics()
+}
+
+// ---------------------------------------------------------------------------
+// DEF-04 Regression: Multi-level Chained Synchronous Reentrant RxList Mount
+// (CSR & Hydrate: single chain, interleaved multi-patch, mixed clear/replace/
+// splice, chained self-destroy & uncaught abort — strict FIFO & zero leaks)
+// ---------------------------------------------------------------------------
+
+///|
+fn test_def04_initial_mount_chained_reentrant_rx_list(
+  r : Runner,
+  app : @dom.DomElement,
+) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  @core.set_dev_diagnostics_enabled(true)
+
+  // 1. CSR single chain: a -> push("b") -> push("c")
+  {
+    let rt = @delta.Runtime::new()
+    let scope = rt.create_scope()
+    let box = make_diag_box(app)
+    let root = @core.create_root(rt, box)
+    let errors : Array[String] = []
+    ignore(root.on_error(fn(msg) { errors.push(msg) }))
+    let mut list_opt : @delta.RxList[String]? = None
+    let mut fired_a = false
+    let mut fired_b = false
+
+    scope.with_scope(fn() {
+      let list = @delta.rx_list(rt, ["a"])
+      list_opt = Some(list)
+      root.render(
+        @core.div()
+        ..id("def04-csr-chain")
+        ..rx_list(list, fn(item) {
+          @core.component(name="D4Csr-" + item, fn(c) {
+            if item == "a" {
+              c.use_effect(fn() {
+                if !fired_a {
+                  fired_a = true
+                  list.push("b")
+                }
+                None
+              })
+            } else if item == "b" {
+              c.use_effect(fn() {
+                if !fired_b {
+                  fired_b = true
+                  list.push("c")
+                }
+                None
+              })
+            }
+            @core.span()..text(item).to_view()
+          })
+        })
+        .to_view(),
+      )
+    })
+
+    let wrap = box.query_selector("#def04-csr-chain").unwrap()
+    r.check_eq_str(
+      "DEF-04 CSR single chain(a->b->c): DOM matches",
+      collect_selector_texts(wrap, "span"),
+      "a,b,c",
+    )
+    list_opt.unwrap().push("d")
+    r.check_eq_str(
+      "DEF-04 CSR single chain: follow-up push aligned",
+      collect_selector_texts(wrap, "span"),
+      "a,b,c,d",
+    )
+    r.check_eq_str(
+      "DEF-04 CSR single chain: zero errors",
+      errors.join(" | "),
+      "",
+    )
+    root.destroy()
+    scope.dispose()
+    r.check_eq_int(
+      "DEF-04 CSR single chain: container empty",
+      box.as_node().child_count(),
+      0,
+    )
+    box.as_node().remove()
+    r.check_clean("DEF-04 CSR single chain: dual-layer clean", rt)
+  }
+
+  // 2. Hydrate single chain: a -> push("b") -> push("c")
+  {
+    let rt = @delta.Runtime::new()
+    let scope = rt.create_scope()
+    let box = make_diag_box(app)
+    let mismatches : Array[@hydration.HydrationMismatch] = []
+    let errors : Array[String] = []
+    let mut list_opt : @delta.RxList[String]? = None
+    let mut view_opt : @core.ViewNode? = None
+    let mut fired_a = false
+    let mut fired_b = false
+
+    scope.with_scope(fn() {
+      let list = @delta.rx_list(rt, ["a"])
+      list_opt = Some(list)
+      view_opt = Some(
+        @core.div()
+        ..id("def04-hyd-chain")
+        ..rx_list(list, fn(item) {
+          @core.component(name="D4Hyd-" + item, fn(c) {
+            if item == "a" {
+              c.use_effect(fn() {
+                if !fired_a {
+                  fired_a = true
+                  list.push("b")
+                }
+                None
+              })
+            } else if item == "b" {
+              c.use_effect(fn() {
+                if !fired_b {
+                  fired_b = true
+                  list.push("c")
+                }
+                None
+              })
+            }
+            @core.span()..id("d4hc-" + item)..text(item).to_view()
+          })
+        })
+        .to_view(),
+      )
+    })
+
+    let view = view_opt.unwrap()
+    let ssr_res = try! @ssr.render_to_string(rt, view)
+    box.set_inner_html(ssr_res.html)
+    let ssr_a = box.query_selector("#d4hc-a").unwrap()
+
+    let root = @hydration.hydrate_root(
+      rt,
+      box,
+      view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) {
+        mismatches.push(m)
+      }),
+    )
+    ignore(root.on_error(fn(msg) { errors.push(msg) }))
+    let wrap = box.query_selector("#def04-hyd-chain").unwrap()
+    r.check_eq_int(
+      "DEF-04 Hydrate single chain: zero mismatches",
+      mismatches.length(),
+      0,
+    )
+    r.check(
+      "DEF-04 Hydrate single chain: SSR 'a' preserved",
+      ssr_a.same_element(box.query_selector("#d4hc-a").unwrap()),
+    )
+    r.check_eq_str(
+      "DEF-04 Hydrate single chain(a->b->c): DOM matches",
+      collect_selector_texts(wrap, "span"),
+      "a,b,c",
+    )
+    list_opt.unwrap().push("d")
+    r.check_eq_str(
+      "DEF-04 Hydrate single chain: follow-up push aligned",
+      collect_selector_texts(wrap, "span"),
+      "a,b,c,d",
+    )
+    r.check_eq_str(
+      "DEF-04 Hydrate single chain: zero errors",
+      errors.join(" | "),
+      "",
+    )
+    root.destroy()
+    scope.dispose()
+    r.check_eq_int(
+      "DEF-04 Hydrate single chain: container empty",
+      box.as_node().child_count(),
+      0,
+    )
+    box.as_node().remove()
+    r.check_clean("DEF-04 Hydrate single chain: dual-layer clean", rt)
+  }
+
+  // 3. CSR multi-patch interleaved: a -> push("b"), push("c"); b -> push("d"), set(2, "C")
+  {
+    let rt = @delta.Runtime::new()
+    let scope = rt.create_scope()
+    let box = make_diag_box(app)
+    let root = @core.create_root(rt, box)
+    let errors : Array[String] = []
+    ignore(root.on_error(fn(msg) { errors.push(msg) }))
+    let mut list_opt : @delta.RxList[String]? = None
+    let mut fired_a = false
+    let mut fired_b = false
+
+    scope.with_scope(fn() {
+      let list = @delta.rx_list(rt, ["a"])
+      list_opt = Some(list)
+      root.render(
+        @core.div()
+        ..id("def04-csr-multi")
+        ..rx_list(list, fn(item) {
+          @core.component(name="D4CsrM-" + item, fn(c) {
+            if item == "a" {
+              c.use_effect(fn() {
+                if !fired_a {
+                  fired_a = true
+                  list.push("b")
+                  list.push("c")
+                }
+                None
+              })
+            } else if item == "b" {
+              c.use_effect(fn() {
+                if !fired_b {
+                  fired_b = true
+                  list.push("d")
+                  list.set(2, "C")
+                }
+                None
+              })
+            }
+            @core.span()..text(item).to_view()
+          })
+        })
+        .to_view(),
+      )
+    })
+
+    let wrap = box.query_selector("#def04-csr-multi").unwrap()
+    r.check_eq_str(
+      "DEF-04 CSR multi-patch interleaved: exact FIFO DOM a,b,C,d",
+      collect_selector_texts(wrap, "span"),
+      "a,b,C,d",
+    )
+    list_opt.unwrap().push("e")
+    r.check_eq_str(
+      "DEF-04 CSR multi-patch interleaved: follow-up push aligned",
+      collect_selector_texts(wrap, "span"),
+      "a,b,C,d,e",
+    )
+    r.check_eq_str(
+      "DEF-04 CSR multi-patch interleaved: zero errors",
+      errors.join(" | "),
+      "",
+    )
+    root.destroy()
+    scope.dispose()
+    r.check_eq_int(
+      "DEF-04 CSR multi-patch interleaved: container empty",
+      box.as_node().child_count(),
+      0,
+    )
+    box.as_node().remove()
+    r.check_clean("DEF-04 CSR multi-patch interleaved: dual-layer clean", rt)
+  }
+
+  // 4. Hydrate multi-patch interleaved: a -> push("b"), push("c"); b -> push("d"), set(2, "C")
+  {
+    let rt = @delta.Runtime::new()
+    let scope = rt.create_scope()
+    let box = make_diag_box(app)
+    let mismatches : Array[@hydration.HydrationMismatch] = []
+    let errors : Array[String] = []
+    let mut list_opt : @delta.RxList[String]? = None
+    let mut view_opt : @core.ViewNode? = None
+    let mut fired_a = false
+    let mut fired_b = false
+
+    scope.with_scope(fn() {
+      let list = @delta.rx_list(rt, ["a"])
+      list_opt = Some(list)
+      view_opt = Some(
+        @core.div()
+        ..id("def04-hyd-multi")
+        ..rx_list(list, fn(item) {
+          @core.component(name="D4HydM-" + item, fn(c) {
+            if item == "a" {
+              c.use_effect(fn() {
+                if !fired_a {
+                  fired_a = true
+                  list.push("b")
+                  list.push("c")
+                }
+                None
+              })
+            } else if item == "b" {
+              c.use_effect(fn() {
+                if !fired_b {
+                  fired_b = true
+                  list.push("d")
+                  list.set(2, "C")
+                }
+                None
+              })
+            }
+            @core.span()..id("d4hm-" + item)..text(item).to_view()
+          })
+        })
+        .to_view(),
+      )
+    })
+
+    let view = view_opt.unwrap()
+    let ssr_res = try! @ssr.render_to_string(rt, view)
+    box.set_inner_html(ssr_res.html)
+    let ssr_a = box.query_selector("#d4hm-a").unwrap()
+
+    let root = @hydration.hydrate_root(
+      rt,
+      box,
+      view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) {
+        mismatches.push(m)
+      }),
+    )
+    ignore(root.on_error(fn(msg) { errors.push(msg) }))
+    let wrap = box.query_selector("#def04-hyd-multi").unwrap()
+    r.check_eq_int(
+      "DEF-04 Hydrate multi-patch interleaved: zero mismatches",
+      mismatches.length(),
+      0,
+    )
+    r.check(
+      "DEF-04 Hydrate multi-patch interleaved: SSR 'a' preserved",
+      ssr_a.same_element(box.query_selector("#d4hm-a").unwrap()),
+    )
+    r.check_eq_str(
+      "DEF-04 Hydrate multi-patch interleaved: exact FIFO DOM a,b,C,d",
+      collect_selector_texts(wrap, "span"),
+      "a,b,C,d",
+    )
+    list_opt.unwrap().push("e")
+    r.check_eq_str(
+      "DEF-04 Hydrate multi-patch interleaved: follow-up push aligned",
+      collect_selector_texts(wrap, "span"),
+      "a,b,C,d,e",
+    )
+    r.check_eq_str(
+      "DEF-04 Hydrate multi-patch interleaved: zero errors",
+      errors.join(" | "),
+      "",
+    )
+    root.destroy()
+    scope.dispose()
+    r.check_eq_int(
+      "DEF-04 Hydrate multi-patch interleaved: container empty",
+      box.as_node().child_count(),
+      0,
+    )
+    box.as_node().remove()
+    r.check_clean(
+      "DEF-04 Hydrate multi-patch interleaved: dual-layer clean", rt,
+    )
+  }
+
+  // 5. CSR & Hydrate mixed clear / splice / replace_data multi-level chain
+  for is_hyd in [false, true] {
+    let tag = if is_hyd { "Hydrate" } else { "CSR" }
+    let rt = @delta.Runtime::new()
+    let scope = rt.create_scope()
+    let box = make_diag_box(app)
+    let errors : Array[String] = []
+    let mut list_opt : @delta.RxList[String]? = None
+    let mut view_opt : @core.ViewNode? = None
+    let mut fired_a = false
+    let mut fired_b = false
+    let mut fired_m1 = false
+
+    scope.with_scope(fn() {
+      let list = @delta.rx_list(rt, ["a"])
+      list_opt = Some(list)
+      view_opt = Some(
+        @core.div()
+        ..id("def04-mix-" + tag)
+        ..rx_list(list, fn(item) {
+          @core.component(name="D4Mix-" + item, fn(c) {
+            if item == "a" {
+              c.use_effect(fn() {
+                if !fired_a {
+                  fired_a = true
+                  list.push("b")
+                  list.push("c")
+                }
+                None
+              })
+            } else if item == "b" {
+              c.use_effect(fn() {
+                if !fired_b {
+                  fired_b = true
+                  ignore(list.splice(0, 1))
+                  list.clear()
+                  list.replace_data(["m1", "m2"])
+                }
+                None
+              })
+            } else if item == "m1" {
+              c.use_effect(fn() {
+                if !fired_m1 {
+                  fired_m1 = true
+                  list.push("m3")
+                }
+                None
+              })
+            }
+            @core.span()..text(item).to_view()
+          })
+        })
+        .to_view(),
+      )
+    })
+
+    let view = view_opt.unwrap()
+    let root = if is_hyd {
+      let ssr_res = try! @ssr.render_to_string(rt, view)
+      box.set_inner_html(ssr_res.html)
+      @hydration.hydrate_root(rt, box, view)
+    } else {
+      let r0 = @core.create_root(rt, box)
+      ignore(r0.on_error(fn(msg) { errors.push(msg) }))
+      r0.render(view)
+      r0
+    }
+    if is_hyd {
+      ignore(root.on_error(fn(msg) { errors.push(msg) }))
+    }
+    let wrap = box.query_selector("#def04-mix-" + tag).unwrap()
+    r.check_eq_str(
+      "DEF-04 " + tag + " mixed splice+clear+replace_data chain: DOM m1,m2,m3",
+      collect_selector_texts(wrap, "span"),
+      "m1,m2,m3",
+    )
+    list_opt.unwrap().push("m4")
+    r.check_eq_str(
+      "DEF-04 " + tag + " mixed chain: follow-up push aligned",
+      collect_selector_texts(wrap, "span"),
+      "m1,m2,m3,m4",
+    )
+    r.check_eq_str(
+      "DEF-04 " + tag + " mixed chain: zero errors",
+      errors.join(" | "),
+      "",
+    )
+    root.destroy()
+    scope.dispose()
+    r.check_eq_int(
+      "DEF-04 " + tag + " mixed chain: container empty",
+      box.as_node().child_count(),
+      0,
+    )
+    box.as_node().remove()
+    r.check_clean("DEF-04 " + tag + " mixed chain: dual-layer clean", rt)
+  }
+
+  // 6. CSR & Hydrate chained reentrant self-destroy & uncaught abort release all buffered patches/subs
+  for is_hyd in [false, true] {
+    let tag = if is_hyd { "Hydrate" } else { "CSR" }
+    // 6a. Self-destroy during level-2 chain (CSR: root.render, Hydrate: hydrate_into_root)
+    {
+      let rt = @delta.Runtime::new()
+      let scope = rt.create_scope()
+      let box = make_diag_box(app)
+      let r0 = @core.create_root(rt, box)
+      let mut list_opt : @delta.RxList[String]? = None
+      let mut view_opt : @core.ViewNode? = None
+      let mut fired_a = false
+      let mut fired_b = false
+      let mut post_kill_renders : Int32 = 0
+
+      scope.with_scope(fn() {
+        let list = @delta.rx_list(rt, ["a"])
+        list_opt = Some(list)
+        view_opt = Some(
+          @core.div()
+          ..rx_list(list, fn(item) {
+            if item == "d" || item == "after" {
+              post_kill_renders = post_kill_renders + 1
+            }
+            @core.component(name="D4Kill-" + item, fn(c) {
+              if item == "a" {
+                c.use_effect(fn() {
+                  if !fired_a {
+                    fired_a = true
+                    list.push("b")
+                    list.push("c")
+                  }
+                  None
+                })
+              } else if item == "b" {
+                c.use_effect(fn() {
+                  if !fired_b {
+                    fired_b = true
+                    list.push("d")
+                    r0.destroy()
+                  }
+                  None
+                })
+              }
+              @core.span()..text(item).to_view()
+            })
+          })
+          .to_view(),
+        )
+      })
+
+      let view = view_opt.unwrap()
+      if is_hyd {
+        let ssr_res = try! @ssr.render_to_string(rt, view)
+        box.set_inner_html(ssr_res.html)
+        @hydration.hydrate_into_root(r0, view)
+      } else {
+        r0.render(view)
+      }
+      list_opt.unwrap().push("after")
+      r.check_eq_int(
+        "DEF-04 " +
+        tag +
+        " chained self-destroy: buffered 'd' & 'after' never rendered",
+        post_kill_renders,
+        0,
+      )
+      r.check_eq_int(
+        "DEF-04 " + tag + " chained self-destroy: container empty",
+        box.as_node().child_count(),
+        0,
+      )
+      scope.dispose()
+      box.as_node().remove()
+      r.check_clean(
+        "DEF-04 " + tag + " chained self-destroy: dual-layer clean",
+        rt,
+      )
+    }
+
+    // 6b. Uncaught abort during level-2 chain (no on_error) must leak zero hosts/subs
+    let rt = @delta.Runtime::new()
+    let scope = rt.create_scope()
+    let box = make_diag_box(app)
+    let mut view_opt : @core.ViewNode? = None
+    let mut fired_a = false
+    let mut fired_b = false
+
+    scope.with_scope(fn() {
+      let list = @delta.rx_list(rt, ["a"])
+      view_opt = Some(
+        @core.div()
+        ..rx_list(list, fn(item) {
+          if item == "boom" {
+            abort("def04-level2-boom")
+          }
+          @core.component(name="D4Abort-" + item, fn(c) {
+            if item == "a" {
+              c.use_effect(fn() {
+                if !fired_a {
+                  fired_a = true
+                  list.push("b")
+                  list.push("c")
+                }
+                None
+              })
+            } else if item == "b" {
+              c.use_effect(fn() {
+                if !fired_b {
+                  fired_b = true
+                  list.push("boom")
+                }
+                None
+              })
+            }
+            @core.span()..text(item).to_view()
+          })
+        })
+        .to_view(),
+      )
+    })
+
+    let view = view_opt.unwrap()
+    let mut root_opt : @core.Root? = None
+    let err = @dom.run_catching_abort(fn() {
+      if is_hyd {
+        let ssr_res = try! @ssr.render_to_string(rt, view)
+        box.set_inner_html(ssr_res.html)
+        root_opt = Some(@hydration.hydrate_root(rt, box, view))
+      } else {
+        let r0 = @core.create_root(rt, box)
+        root_opt = Some(r0)
+        r0.render(view)
+      }
+    })
+    r.check(
+      "DEF-04 " + tag + " chained level-2 uncaught abort: propagated",
+      match err {
+        Some(m) => m.contains("def04-level2-boom")
+        None => false
+      },
+    )
+    match root_opt {
+      Some(r0) => r0.destroy()
+      None => ()
+    }
+    scope.dispose()
+    box.as_node().clear_children()
+    box.as_node().remove()
+    r.check_clean(
+      "DEF-04 " + tag + " chained level-2 uncaught abort: dual-layer clean",
+      rt,
+    )
+  }
 }
