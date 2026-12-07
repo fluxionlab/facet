@@ -1,0 +1,9 @@
+import {
+  "fluxionlab/facet/dom",
+  "fluxionlab/facet/core",
+}
+
+import {
+  "fluxionlab/delta",
+  "fluxionlab/facet/ssr",
+} for "test"
