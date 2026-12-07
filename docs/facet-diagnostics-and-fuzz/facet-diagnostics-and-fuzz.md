@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 4/8
+cycle: 5/8
 current-milestone: M-02
 milestones: 1/3
 risks: 3/5
-progress: m02-checks-open(down): 5, 3, 0 || 5, 4, 2
+progress: m02-checks-open(down): 5, 3, 0 || 5, 4, 2, 1
 reentries: 0
-next-step: M-02.2：对照 axii/__tests__/fatalBugs*.spec.tsx（排除 AOP 与 Form）补齐深水区边界回归测试（ReusableHost 在 Fragment/RxList 拆卸存活、带前导兄弟 RxList sort_self/set(0)、select/optgroup/checkbox/range/空值表单边界、同步重入变更与自销毁），若暴露核心缺口先红后绿最小修复，全门禁（含三后端 ./src/dom ./src/core ./src/ssr 与 bash scripts/ci.sh）通过后标 M-02 为待审
+next-step: M-02.2：修复第 5 圈检出的阻塞实现缺陷 DEF-04（src/core/rx_list.mbt 中 mount_rx_list_typed 与 mount_rx_list_typed_hydrate 初始挂载回放 queued_patches 时提前解除串行缓冲导致二级及以上链式重入乱序/丢更新/崩溃），在 src/fuzz_browser_test/fatal_bugs.mbt 补齐 CSR 与 Hydrate 链式初始挂载重入回归，全门禁（含三后端 ./src/dom ./src/core ./src/ssr 与 bash scripts/ci.sh）通过后重新标 M-02 为待审
 ```
 
 # Facet 诊断硬化与双轨差分 Fuzz 验证套件 — 设计文档
