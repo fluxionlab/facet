@@ -1,0 +1,44 @@
+[
+  {
+    "id": 1,
+    "utf16_length": 0,
+    "input": "",
+    "hex53": "bdcb81aee8d83",
+    "base36": "wvjl67o803"
+  },
+  {
+    "id": 2,
+    "utf16_length": 10,
+    "input": "color:red;",
+    "hex53": "1db78f90416612",
+    "base36": "2ad04wl20wi"
+  },
+  {
+    "id": 3,
+    "utf16_length": 41,
+    "input": "color:rgb(1, 2, 3);\n&:hover{opacity:0.5;}",
+    "hex53": "15989d862cada5",
+    "base36": "1nuqvj0qs9x"
+  },
+  {
+    "id": 4,
+    "utf16_length": 49,
+    "input": "@media (min-width: 640px){display:grid;gap:12px;}",
+    "hex53": "fe06fb5731254",
+    "base36": "1803a1fvrys"
+  },
+  {
+    "id": 5,
+    "utf16_length": 15,
+    "input": "content:\"你好🚀\";",
+    "hex53": "ce6922bdd7d3b",
+    "base36": "zr5p8cjo6z"
+  },
+  {
+    "id": 6,
+    "utf16_length": 256,
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "hex53": "a4998ec69b176",
+    "base36": "sifgus5s3a"
+  }
+]
