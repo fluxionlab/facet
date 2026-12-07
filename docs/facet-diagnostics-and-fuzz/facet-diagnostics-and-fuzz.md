@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 5/8
-current-milestone: M-02
-milestones: 1/3
-risks: 3/5
-progress: m02-checks-open(down): 5, 3, 0 || 5, 4, 2, 1
+cycle: 6/8
+current-milestone: M-03
+milestones: 2/3
+risks: 4/5
+progress: m03-checks-open(down): 5, 3, 0 || 5, 4, 2, 1, 0 || 3
 reentries: 0
-next-step: M-02.2：修复第 5 圈检出的阻塞实现缺陷 DEF-04（src/core/rx_list.mbt 中 mount_rx_list_typed 与 mount_rx_list_typed_hydrate 初始挂载回放 queued_patches 时提前解除串行缓冲导致二级及以上链式重入乱序/丢更新/崩溃），在 src/fuzz_browser_test/fatal_bugs.mbt 补齐 CSR 与 Hydrate 链式初始挂载重入回归，全门禁（含三后端 ./src/dom ./src/core ./src/ssr 与 bash scripts/ci.sh）通过后重新标 M-02 为待审
+next-step: M-03.1：执行并行包边界终审（确认零越界与零 .mbti 漂移），合并最新 origin/main（git fetch origin && git merge origin/main，禁 rebase），复跑全套门禁（bash scripts/ci.sh + 显式子包门禁 + 受影响基础包三后端 ./src/dom ./src/core ./src/ssr），推送分支并完成 gh pr create --fill 与 gh pr merge --merge，标 M-03 为待审交验收者在 origin/main 干净克隆执行最终独立验收
 ```
 
 # Facet 诊断硬化与双轨差分 Fuzz 验证套件 — 设计文档
@@ -125,7 +125,7 @@ next-step: M-02.2：修复第 5 圈检出的阻塞实现缺陷 DEF-04（src/core
 | **R-01** | `@delta` 是否缺少 Q-05 所需 12 种 `RxList` 原语或诊断接口，`gh`/Chromium 环境是否就绪（立项期义务） | `D-01`、`D-03`、`D-08` | 立项期核查 `delta/src/list/pkg.generated.mbti`、`delta/src/core/pkg.generated.mbti`、`gh auth status` 与基线 `bash scripts/ci.sh`。全部就绪（见 `evidence/d0/baseline-slice.log`、`audit-snapshot.log`）。 | **已退休**（`d0`） |
 | **R-02** | 5 类复合结构 × 12 种操作 × CSR/Hydrate 双轨差分是否会打出 `src/core/`、`src/ssr/` 或 `src/hydration/` 未知深水区边界 Bug | `D-01`、`D-02`、`D-03` | `M-01` 竖切先跑通 5 种子再扩至 32 种子（60–100 步）；实证 32 种子（`2080` 步、外层 `879` + 内层 `455` 全 12 操作与 5 形态全覆盖）双轨差分 `0` 分歧、`0` 漂移、`0` `dev_errors`、`0` 存活残留，未触发基础包 Bug。 | **已退休**（`c2`） |
 | **R-03** | 32 种子 × 60–100 步双轨差分 + 硬化测试在 Headless Chromium 中是否会逼近 `scripts/browser-test.mjs` 的 `15000ms` 超时 | `D-03`、`D-05` | `M-01.1` 5 种子实测 `42.7–43.3 ms`，`M-01.2` 32 种子（`28×60 + 4×100` 步）干净克隆独立 Chromium 实测 `151.8–152.6 ms`（含负向注入总计 `168.8–169.5 ms`，宿主墙钟 `205.9–206.7 ms`），远低于 `5000ms` 目标与 `15000ms` 硬限。 | **已退休**（`c2`） |
-| **R-04** | `src/core/` 非列表根 DOM 边界破坏（`Root::destroy` + `safe_delete_range`）与 6 类回调异常（`on_error`/`ComponentHost`/`FunctionHost`/`RxListHost`）修复是否在 `native`/`js`/`wasm-gc` 三后端或 `@delta` 栈帧清理引入副作用 | `D-06`、`D-07` | `M-02.1` 先建立失败复现验证缺口，采用 `src/dom/` 同构 `run_catching_abort` 且强制置于 `with_scope`/`untrack`/`with_context_env`/`enter_dep_probe` 最内层（不逃逸 `@delta::flush`），并同步在三后端运行 `./src/dom ./src/core ./src/ssr` 校验零警告与零退化。 | 开放（`M-02` 退休） |
+| **R-04** | `src/core/` 非列表根 DOM 边界破坏（`Root::destroy` + `safe_delete_range`）与 6 类回调异常（`on_error`/`ComponentHost`/`FunctionHost`/`RxListHost`）修复是否在 `native`/`js`/`wasm-gc` 三后端或 `@delta` 栈帧清理引入副作用 | `D-06`、`D-07` | `M-02` 已按先红后绿纪律在 `src/dom/` 新增三后端同构 `run_catching_abort` 并在 `src/core/` 完成最小根因修复（`StaticHost`/`StaticArrayHost` 零新增字段、`core`/`ssr` 零 `extern "js"`、闭合 `DEF-01..04`）；第 6 圈干净克隆独立复验三后端 `./src/dom ./src/core ./src/ssr` 各 `48/48` 且跨三后端 `.mbti` 零漂移，`bash scripts/ci.sh` 4 套件 `3418/3418` 全绿，96 条独立对抗探针全过，无副作用。 | **已退休**（`c6`） |
 | **R-05** | 并行任务 `Q-03`/`Q-04` 先行合入 `main` 后，本分支合入 `origin/main` 与 PR 合并是否出现冲突或越界改动 | `D-01`、`D-08` | `M-03.1` 审计 `git diff --name-only` 严守目录白名单，执行 `git merge origin/main`（禁用 rebase）解决任何共享台账并集，重跑全门禁后 `gh pr create --fill` + `gh pr merge --merge`，由验收者在 `origin/main` 干净克隆核验。 | 开放（`M-03` 退休） |
 
 ## 5. 验收契约
@@ -182,7 +182,7 @@ next-step: M-02.2：修复第 5 圈检出的阻塞实现缺陷 DEF-04（src/core
 | 里程碑 | 状态 | 前置 | 覆盖要求 | 退休风险 | 进度量 | 估算圈数及依据 |
 |---|---|---|---|---|---|---|
 | **M-01** | 已完成 | 无 | `R-01..R-05`, `R-08`(部分) | `R-02`, `R-03` | `m01-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留深水区 Bug/对抗收敛；实测 `2` 圈完成） |
-| **M-02** | 待审 | `M-01` | `R-05..R-08` | `R-04` | `m02-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留异常恢复/三后端对抗收敛） |
+| **M-02** | 已完成 | `M-01` | `R-05..R-08` | `R-04` | `m02-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留异常恢复/三后端对抗收敛；实测 `4` 圈完成，闭合 `DEF-01..04`） |
 | **M-03** | 开放 | `M-02` | `R-08`, `R-09` | `R-05` | `m03-checks-open(down)`（初值 `3`） | `2` 圈（1 步合并 `origin/main` + PR 合入 + 1 圈预留冲突/收尾） |
 
 ### M-01：竖切核心 — `src/fuzz/` 双轨差分引擎与 `src/fuzz_browser_test/` 32 种子复合 Fuzz

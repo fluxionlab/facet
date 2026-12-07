@@ -377,3 +377,38 @@
 - **本轮用量**：无。
 - **活动墙钟**：~5 min。
 - **下一步**：交第 6 圈验收者在干净克隆上复验 `M-02` 待审交付；通过后进入 `M-03.1`。
+
+## c6-dispatch-acceptor · 主 agent（派发第 6 圈验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-02.2` 第 6 圈续做检查点提交 `a7b4245` / `a455939`（已推送 `origin/facet-diagnostics-and-fuzz`）、`M-02` 已重新标为 `待审` 且验收记录「工作者提案」齐全；派发第 6 圈验收者（模型 Gemini 4 Neon / High）在干净克隆上复验 `DEF-04` 闭合与 `M-02` 全量验收。
+- **本轮用量**：无。
+- **下一步**：等待第 6 圈验收者返回 `M-02` 验收结论。
+
+
+## c6 · 验收者（M-02.2 续做 / M-02 全量验收）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`接受`（`DEF-04` 已闭合且 `M-02` 全部 5 项完成条件与契约 `C-01` + `C-02` 独立复验全绿；已将 `M-02` 标为 `已完成`，`milestones` 更新为 `2/3`；退休风险 `R-04`，`risks` 更新为 `4/5`；`progress` 记入 `0` 并换量为 `m03-checks-open(down): 5, 3, 0 || 5, 4, 2, 1, 0 || 3`；`cycle` 推进至 `6/8`；`current-milestone` 切换为 `M-03`，`next-step` 指向 `M-03.1`）。
+- **对上一轮预期的核对**：
+  1. `c5` 验收者预期 1（续用同一工作者一次性闭合 `DEF-04` CSR 与 Hydrate 两处入口并补齐双端链式重入回归、`fuzz_browser_test: passed>1330 failed=0`、总耗时 `< 5000ms`、所有场景双层归零且容器清空）：**命中**（在独立干净克隆 `/tmp/facet-accept-c6` commit `a455939`、确认 `a7b4245..a455939` 下 `src/` 零差异上复跑：`fuzz_browser_test: passed=1374 failed=0`，独立 2 轮 Chromium 页面总耗时 `220.90–221.30 ms`、32 种子 `165.10–165.20 ms`、宿主墙钟 `267.24–269.51 ms`、`pageErrors=[]`；核验 `evidence/cycle-6/red-repro.log` 与 `self-check-negative.log` 真实有效）。
+  2. `c5` 验收者预期 2（全套 `C-01` + `C-02` 门禁退出码 `0`、`M-02` 重新标为 `待审`、零越界目录）：**命中**（独立干净克隆 `moon fmt --check` 退出码 `0`、三后端 `./src/dom ./src/core ./src/ssr` 均 `48/48` 且跨三后端 `.mbti` 零漂移、加测 `./src/fuzz` 三后端各 `7/7`、JS `./src/hydration ./src/fuzz` `8/8`、`bash scripts/ci.sh` 4 套件 `3418/3418` 既有 3 套件零退化、`src/core/` 与 `src/ssr/` 零 `extern "js"`、`StaticHost`/`StaticArrayHost` 零新增 `Root` 字段、`git diff --name-only b8a5fd3a..HEAD` 零越界目录；`M-02` 已标 `待审`）。
+  3. 预计投入（续用工作者 `1` 轮 `~4–6 min` + 验收者 `1` 圈 `~4–5 min`）：**命中**（工作者实际 `~5 min`，验收者实际 `~4 min`）。
+  4. 独立对抗性探针复验（`/tmp/facet-accept-c6` 新增 96 条探针断言全部通过 `1470/1470 failed=0`，已清理）：覆盖 `C6_PROBE_1`（CSR `div`/根级与 Hydrate 初始挂载 `use_effect` + `use_layout_effect` 混合链式重入及未附着替换遵循 BUG 1a）、`C6_PROBE_2`（CSR/Hydrate `rx_list_indexed` 链式 `unshift` + `sort_self` 与 `index_atom` 同步）、`C6_PROBE_3`（CSR/Hydrate 嵌套 `RxList` 初始挂载跨列表互改）、`C6_PROBE_4`（CSR/Hydrate 二级链抛错注册 `on_error` 继续回退与同步 `root.destroy()` + 同 `Runtime` 新 `Root` 恢复）、`C6_PROBE_5`（CSR/Hydrate 带前导/后置兄弟组件的二级链自销毁）与 `C6_PROBE_6`（CSR/Hydrate 多补丁批次中同批前序行 `pop()` / `pop()+push("d")` 删除后续待回放项），全部零错误、容器清空且双层归零。
+- **换量理由**：`M-02` 全部 5 项完成条件已达成且 `m02-checks-open(down)` 归零，按圈计划切换至 `M-03`，以初值 `3` 执行 `progress redefine "m03-checks-open(down)" 3`。
+- **本轮写下的预期与预计投入**：
+  1. 新工作者在 `M-03.1` 完成包边界审计、`git fetch origin && git merge origin/main`（禁用 rebase）并在合入后跑通全套 `C-01` + `C-02` + `C-03` 门禁（`bash scripts/ci.sh` 全部套件零失败、`fuzz_browser_test: passed>=1374 failed=0` 且耗时 `< 5000ms`、显式子包与三后端 `./src/dom ./src/core ./src/ssr` 零警告通过）；
+  2. 完成推送、`gh pr create --fill` 与 `gh pr merge --merge`，PR 合入 `origin/main`，设计文档 `M-03` 标为 `待审`，且本任务 PR diff 零越界目录；
+  3. 预计投入：新工作者 `1` 步（`~5–8 min`）+ 验收者 `1` 圈在 `origin/main` 干净克隆执行最终独立验收（`~4–5 min`）。
+- **偏离说明**：无。
+- **证据位置**：干净克隆 `/tmp/facet-accept-c6`（commit `a455939`，已清理）独立复验输出（`moon fmt --check`、`moon info` 零 `.mbti` 漂移、三后端 `./src/dom ./src/core ./src/ssr` 各 `48/48`、`./src/fuzz` 三后端各 `7/7`、JS `./src/hydration ./src/fuzz` `8/8`、`bash scripts/ci.sh` 4 套件 `3418/3418`、独立 2 轮 Chromium 计时 `220.90–221.30 ms` / 32 种子 `165.10–165.20 ms`、96 条独立对抗探针 `1470/1470` 全过）、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~4 min。
+- **下一步**：交回主 agent 派发新工作者执行 `M-03.1`（边界终审、合入 `origin/main`、全门禁复验与 PR 合入 `main`）。
+
+## c7-dispatch-worker · 主 agent（派发 M-03.1 工作者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：第 6 圈验收结论 `接受`（`DEF-04` 闭合、`M-02` 已完成、`milestones: 2/3`、`R-04` 已退休、`risks: 4/5`、已切换至 `M-03`）；已核对状态头与验收记录「下一步要达成的结果」完全一致，派发新工作者（模型 Gemini 4 Neon / High）执行 `M-03.1`（包边界终审、`git merge origin/main`、全门禁复验、推送分支、`gh pr create --fill` 与 `gh pr merge --merge`，并标 `M-03` 为 `待审`）。
+- **本轮用量**：无。
+- **下一步**：等待 `M-03.1` 工作者完成 PR 合入 `main`、提交检查点与填写「工作者提案」。
