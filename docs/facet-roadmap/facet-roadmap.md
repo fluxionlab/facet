@@ -1,6 +1,6 @@
 # 任务
 
-status: 进行中
+status: 已完成
 
 会话后端：Antigravity（独立顶层会话；编排任务内部子角色使用 Antigravity 原生 `invoke_subagent` 隔离执行）
 会话启动：`prompt/skill/new-antigravity-session.md`
