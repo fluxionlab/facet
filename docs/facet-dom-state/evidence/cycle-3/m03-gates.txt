@@ -1,0 +1,155 @@
+=== M-03 Pre-PR Verification Gates ===
+HEAD: 660cc6f120d2c93aaf777d8e83a468b0fe2d70fe
+origin/main: b8a5fd3afa067cfc47f921098bfd41254d983082
+Date: 2026-12-07T02:40:52Z
+
+--- [Gate 1] moon fmt --check ./src ./src/dom_state ./src/dom_state_browser_test ---
+Finished. moon: no work to do
+EXIT=0
+
+--- [Gate 2] moon info --target js ./src ./src/dom_state ./src/dom_state_browser_test && git diff --exit-code ---
+Finished. moon: ran 17 tasks, now up to date
+EXIT=0
+
+--- [Gate 3] moon check --deny-warn --target js ./src/dom_state ./src/dom_state_browser_test ---
+Finished. moon: ran 16 tasks, now up to date
+EXIT=0
+
+--- [Gate 4] moon test --target js ./src/dom_state ---
+Total tests: 9, passed: 9, failed: 0.
+EXIT=0
+
+--- [Gate 5] moon test --target js --release ./src ./src/dom_state ---
+Total tests: 10, passed: 10, failed: 0.
+EXIT=0
+
+--- [Gate 6] bash scripts/ci.sh ---
+==> [0/6] Ensuring local workspace & Playwright dependencies...
+==> [1/6] Checking formatting (moon fmt --check ./src)...
+Finished. moon: no work to do
+==> [2/6] Updating & verifying package interfaces (.mbti)...
+Finished. moon: ran 10 tasks, now up to date
+==> [3/6] Typechecking JS frontend packages (moon check --deny-warn --target js ./src)...
+Finished. moon: ran 11 tasks, now up to date
+==> [4/6] Checking & testing DOM-free isomorphic packages across native & wasm-gc (when present)...
+Finished. moon: no work to do
+Finished. moon: no work to do
+Total tests: 18, passed: 18, failed: 0.
+Total tests: 18, passed: 18, failed: 0.
+==> [5/6] Running MoonBit JS unit & snapshot test suites (moon test --target js ./src)...
+Total tests: 1, passed: 1, failed: 0.
+==> [6/6] Running real Headless Chromium DOM suites (Playwright)...
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+==> Headless Chromium summary: suites=4 passed=2474 failed=0
+==> All facet CI gates passed.
+EXIT=0
+
+--- [Gate 7] moon build --target js --release ./src/dom_state_browser_test + C-02 Release Chromium ---
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/release/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+{"release_summary":{"suite":"dom_state_browser_test","passed":430,"failed":0,"failures":[]},"pageErrors":[]}
+EXIT=0
+
+--- [Gate 8a] Pre-PR Isolation Audit (origin/main..HEAD) ---
+ISOLATION_OK (origin/main..HEAD): 29
+docs/facet-dom-state/evidence/cycle-1/c1-acceptance-verify.txt
+docs/facet-dom-state/evidence/cycle-1/m01-gates.txt
+docs/facet-dom-state/evidence/cycle-2/c2-acceptance-verify.txt
+docs/facet-dom-state/evidence/cycle-2/m02-gates.txt
+docs/facet-dom-state/evidence/snapshots/design-d1/facet-dom-state-review.md
+docs/facet-dom-state/evidence/snapshots/design-d1/facet-dom-state.md
+docs/facet-dom-state/facet-dom-state-acceptance.md
+docs/facet-dom-state/facet-dom-state-review.md
+docs/facet-dom-state/facet-dom-state-task.md
+docs/facet-dom-state/facet-dom-state.md
+docs/facet-dom-state/retro.md
+src/dom_state/base.mbt
+src/dom_state/diagnostics.mbt
+src/dom_state/dom_state_test.mbt
+src/dom_state/dom_state_wbtest.mbt
+src/dom_state/focus.mbt
+src/dom_state/hover.mbt
+src/dom_state/intersection.mbt
+src/dom_state/js_interop.mbt
+src/dom_state/moon.pkg
+src/dom_state/pkg.generated.mbti
+src/dom_state/rect.mbt
+src/dom_state/scroll.mbt
+src/dom_state/size.mbt
+src/dom_state_browser_test/m02_tests.mbt
+src/dom_state_browser_test/main.mbt
+src/dom_state_browser_test/moon.pkg
+src/dom_state_browser_test/pkg.generated.mbti
+src/dom_state_browser_test/runner.mbt
+EXIT=0
+
+--- [Gate 8b] Pre-PR Isolation Audit (base ef73bd8..HEAD^1) ---
+ISOLATION_OK (base..HEAD^1): 29
+EXIT=0
+
+=== M-03 PR Creation, Merge & Post-Merge Verification ===
+PR Number: #1
+PR URL: https://github.com/fluxionlab/facet/pull/1
+PR Head Commit: 660cc6f120d2c93aaf777d8e83a468b0fe2d70fe
+PR Merge Commit (origin/main): 293b3862afac08927d5ea671d845bc89110a3a3c
+git merge-base --is-ancestor 660cc6f120d2c93aaf777d8e83a468b0fe2d70fe origin/main -> EXIT=0
+Form component check in src/dom_state/: NO_FORM_IN_DOM_STATE
+Read-only repos check: /Users/camus/Work/fluxionlab/delta clean; /Users/camus/Work/axii/axii tracked files untouched
+
+--- gh pr view 1 --json number,url,state,mergeCommit,headRefOid,files ---
+{
+  "number": 1,
+  "url": "https://github.com/fluxionlab/facet/pull/1",
+  "state": "MERGED",
+  "headRefOid": "660cc6f120d2c93aaf777d8e83a468b0fe2d70fe",
+  "mergeCommit": "293b3862afac08927d5ea671d845bc89110a3a3c",
+  "fileCount": 29,
+  "outOfScope": [],
+  "files": [
+    "docs/facet-dom-state/evidence/cycle-1/c1-acceptance-verify.txt",
+    "docs/facet-dom-state/evidence/cycle-1/m01-gates.txt",
+    "docs/facet-dom-state/evidence/cycle-2/c2-acceptance-verify.txt",
+    "docs/facet-dom-state/evidence/cycle-2/m02-gates.txt",
+    "docs/facet-dom-state/evidence/snapshots/design-d1/facet-dom-state-review.md",
+    "docs/facet-dom-state/evidence/snapshots/design-d1/facet-dom-state.md",
+    "docs/facet-dom-state/facet-dom-state-acceptance.md",
+    "docs/facet-dom-state/facet-dom-state-review.md",
+    "docs/facet-dom-state/facet-dom-state-task.md",
+    "docs/facet-dom-state/facet-dom-state.md",
+    "docs/facet-dom-state/retro.md",
+    "src/dom_state/base.mbt",
+    "src/dom_state/diagnostics.mbt",
+    "src/dom_state/dom_state_test.mbt",
+    "src/dom_state/dom_state_wbtest.mbt",
+    "src/dom_state/focus.mbt",
+    "src/dom_state/hover.mbt",
+    "src/dom_state/intersection.mbt",
+    "src/dom_state/js_interop.mbt",
+    "src/dom_state/moon.pkg",
+    "src/dom_state/pkg.generated.mbti",
+    "src/dom_state/rect.mbt",
+    "src/dom_state/scroll.mbt",
+    "src/dom_state/size.mbt",
+    "src/dom_state_browser_test/m02_tests.mbt",
+    "src/dom_state_browser_test/main.mbt",
+    "src/dom_state_browser_test/moon.pkg",
+    "src/dom_state_browser_test/pkg.generated.mbti",
+    "src/dom_state_browser_test/runner.mbt"
+  ]
+}
