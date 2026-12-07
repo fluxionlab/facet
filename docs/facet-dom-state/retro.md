@@ -134,3 +134,34 @@
 - **本轮用量**：无（执行环境不报告 token/费用；付费验证已用量 `0 美元`）。
 - **活动墙钟**：~10 min。
 - **下一步**：交 `cycle 2` 验收者独立复验 `M-02` 检查点。
+
+## c2-dispatch-acceptor · 主 agent（派发第 2 圈验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-02.1` 检查点提交（`518c77e` 代码 + `f06db4f` 文档证据，均已推送至 `origin facet-dom-state`，工作树干净）与「工作者提案」齐全，`M-02` 已标为 `待审`；派发新验收者（模型 Gemini 4 Neon / High）执行第 `2` 圈独立复验。
+- **本轮用量**：无。
+- **下一步**：等待第 2 圈验收者完成干净克隆独立复验并输出结论。
+
+## c2 · 验收者（`cycle 2` 独立复验 `M-02`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`接受`（`M-02` 标为 `已完成`，`milestones` 更新为 `2/3`；`m02-checks-open(down)` 降至 `0` 并按进入 `M-03` 换量为 `m03-checks-open(down): 3`；`cycle` 推进至 `2/5`，`current-milestone` 设为 `M-03`，`next-step` 设为 `M-03.1`）。
+- **对上一轮预期的核对**：
+  - 验收记录预期 1（`src/dom_state/` 公开导出 `RxDOMScroll`、`RxDOMFocus`、`RxDOMHover`、`RxDOMIntersection` 及配套类型、零漂移 `.mbti`，Node 单测 debug/release 退出码 `0`）：**命中**（干净克隆 `/tmp/facet-dom-state-verify-2` 实测 `moon fmt --check`、`moon info` 零漂移、`moon check --deny-warn`、`moon test --target js ./src/dom_state` `9/9`、`moon test --target js --release ./src/dom_state` `9/9` 及 `moon test --target js --release ./src ./src/dom_state` `10/10` 全部退出码 `0`；核查 `src/dom_state/pkg.generated.mbti` 完整导出全部 6 类状态及 `ScrollPosition`/`IntersectionOptions`/`IntersectionState`/`IntersectionTrigger`，模块顶层零浏览器 API 访问；证据：`evidence/cycle-2/c2-acceptance-verify.txt`）。
+  - 验收记录预期 2（`bash scripts/ci.sh` 与 `C-02` Release Chromium 全绿，覆盖全部 6 类真实布局/滚动/焦点/悬停/相交翻转、全 6 类直切 `ref` 零脏写、`active_intersection_observers` 实时正负向资格化及 SSR+`hydrate_root` 联合挂载卸载双层归零）：**命中**（干净克隆实跑 `bash scripts/ci.sh` 4 套件 `2,474/2,474`、`0` 失败，同构 `native`/`wasm-gc` 各 `18/18`，`dom_state_browser_test` debug/release 均 `430/430`、`0` 失败、`pageErrors=[]`；对抗源码审查确认 `scroll.mbt`/`focus.mbt`（含 `relatedTarget` 后代防闪烁）/`hover.mbt`/`intersection.mbt`（含 `rt.without_owner` 信号隔离、空选项归一化与 `takeRecords()+unobserve/observe` `refresh()`）全部复用 `DomStateBase[T]` 与单源 `attach_event_triggers`，`T01`/`T15`..`T22` 覆盖全场景及 SSR+Hydration 0 mismatch + 100% DOM 引用同一性 + 双层归零；证据：`evidence/cycle-2/c2-acceptance-verify.txt`）。
+  - 验收记录预期 3（相对基线 `ef73bd8bd91ab757f9316477c686aed642779763` 改动路径 100% 在归属目录，越界 `0`）：**命中**（`ISOLATION_OK: 28`，全部变更位于 `{src/dom_state/**, src/dom_state_browser_test/**, docs/facet-dom-state/**}`，只读外部仓库 `delta`/`axii` 零改动，无 `Form` 组件；证据：`evidence/cycle-2/c2-acceptance-verify.txt`）。
+  - 工作者投入与偏离核对：工作者无偏离（提取共享 `attach_event_triggers` 保持 `RxDOMRect`/`RxDOMIntersection` 单一事实源，符合项目规则），实际墙钟 `~10 min` 优于预计 `~15–20 min` 且全部主预期命中。
+- **本轮预期与预计投入**：预期 `M-03.1` 工作者完成强隔离审计、合并最新 `origin/main`（不用 rebase）、复跑全量与 Release Chromium 门禁全绿、经 `gh pr create --fill` 与 `gh pr merge --merge` 合入 `main` 并留存证据标 `M-03` 待审，随后 `cycle 3` 验收者在 `origin/main` 干净克隆终验全绿、退休 `R-05` 并完成任务；预计工作者 `~6–10 min`、`cycle 3` 验收者 `~5–7 min`（付费验证 `0 美元`）。
+- **换量理由**：`M-02` 已在干净克隆上独立验收完成（`m02-checks-open(down): 5, 0`），按设计第 6 节切换至 `M-03` 并以实测未完成项初值 `3` 执行 `progress redefine "m03-checks-open(down)" 3`。
+- **偏离说明**：无（已在干净克隆 `/tmp/facet-dom-state-verify-2` 完成独立复验并在验证后删除临时目录）。
+- **证据位置**：`docs/facet-dom-state/evidence/cycle-2/c2-acceptance-verify.txt`、`docs/facet-dom-state/facet-dom-state.md`、`docs/facet-dom-state/facet-dom-state-acceptance.md`。
+- **本轮用量**：无（执行环境不报告 token/费用；付费验证已用量 `0 美元`）。
+- **活动墙钟**：~4 min。
+- **下一步**：主 agent 派发新工作者执行 `M-03.1`。
+
+## c3-dispatch-worker · 主 agent（派发工作者 `M-03.1`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`cycle 2` 验收结论为 `接受`（`M-02` 已完成、`milestones: 2/3`、`current-milestone: M-03`、`progress: m03-checks-open(down): 5, 0 || 5, 0 || 3`）；已核对状态头与验收记录一致，派发新工作者（模型 Gemini 4 Neon / High）执行 `M-03.1`。
+- **本轮用量**：无。
+- **下一步**：等待工作者完成 `M-03.1`（合并 `origin/main`、全量门禁、PR 创建与合入 `main`、推送检查点及填写「工作者提案」）。

@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 1/5
-current-milestone: M-02
-milestones: 1/3
+cycle: 2/5
+current-milestone: M-03
+milestones: 2/3
 risks: 4/5
-progress: m02-checks-open(down): 5, 0 || 5
+progress: m03-checks-open(down): 5, 0 || 5, 0 || 3
 reentries: 0
-next-step: M-02.1：补齐 src/dom_state 其余 4 类状态（RxDOMScroll、RxDOMFocus、RxDOMHover、RxDOMIntersection），扩展 Node 单测与 src/dom_state_browser_test 全 6 类真实布局/事件/相交/跨元素直切 ref/FunctionHost/RxListHost/SSR+hydrate_root 场景及双层诊断归零，跑通 M-02 全部门禁含 --release 单测与 C-02 Release Chromium 验收命令并推送检查点标待审
+next-step: M-03.1：执行强隔离路径审计，合并最新 origin/main（git merge origin/main，不用 rebase），跑通全量 CI 门禁、子包 fmt/info、--release 单测与 C-02 Release Chromium 命令，经 gh pr create --fill 与 gh pr merge --merge 合入 main，提交并推送记录检查点标 M-03 待审
 ```
 
 # 设计文档：facet-dom-state（响应式 DOM 几何与交互状态工具集）
@@ -182,7 +182,7 @@ next-step: M-02.1：补齐 src/dom_state 其余 4 类状态（RxDOMScroll、RxDO
 | 里程碑 | 状态 | 前置 | 可观察结果与覆盖要求 | 退休风险 | 进度量与初值 | 预计圈数与依据 |
 |---|---|---|---|---|---|---|
 | **M-01** | `已完成` | 无 | **竖切主干**：建立 `src/dom_state/`（`DomStateBase[T]` 含 `rt.without_owner(...)` 隔离所有权、JS 健壮解包、`DomStateDiagnostics` 含正/负向资格化测试、`RxDOMRect` 全 5 种策略 + `window`、`RxDOMSize` 惰性共享 `ResizeObserver` 多实例 + `window`）、`src/dom_state/` Node 单测与 `src/dom_state_browser_test/` 真实 Chromium 异步框架，端到端跑通 `RxDOMRect` / `RxDOMSize`、`FunctionHost` `true -> false -> true -> root.destroy()` 往返、直接切 `ref` 零旧残留、微任务竞态及双层诊断归零（覆盖 `R-01`、`R-02`、`R-03`、`R-04`、`R-07`、部分 `R-08`/`R-09`）。 | `R-04` | `m01-checks-open(down): 5`（1.基座/`without_owner`/诊断正负向资格化 Node 单测；2.`RxDOMRect` 5 策略+window 浏览器验收；3.`RxDOMSize` 多实例+window 浏览器验收；4.`FunctionHost` 往返+跨元素直切 `ref`+微任务竞态零泄漏；5.全量门禁+子包 fmt/info+路径隔离） | 2 圈（1 步首做 + 预留 1 圈对抗收敛） |
-| **M-02** | `待审` | M-01 | **完整 6 类闭环与 Release 校验**：在 `src/dom_state/` 补齐 `RxDOMScroll`、`RxDOMFocus`、`RxDOMHover`、`RxDOMIntersection`（含 `root`/`root_margin`/`thresholds` 与 `refresh()`/`without_owner` 信号触发）；扩充 `src/dom_state/` 单测与 `src/dom_state_browser_test/` 覆盖全部 6 类状态、真实滚动/焦点/悬停/相交翻转、全 6 类直切 `ref` 零旧残留、`FunctionHost`/`RxListHost` 与 SSR+`hydrate_root` 联合挂载卸载双层诊断归零，并用 `C-02` Release Chromium 命令验证 `--target js --release` 产物全绿（覆盖 `R-05`、`R-06`、`R-07`、`R-08`、`R-09`）。 | 无 | `m02-checks-open(down): 5`（1.`RxDOMScroll`/`Focus`/`Hover` 浏览器验收；2.`RxDOMIntersection` 进出视口与滚动容器验收；3.全 6 类跨元素直切 `ref` 与 `FunctionHost`/SSR+Hydrate 零泄漏；4.`--release` 单测与 Release Chromium 命令全绿；5.`ci.sh`+子包 fmt/info+路径隔离） | 2 圈（1 步首做 + 预留 1 圈对抗收敛） |
+| **M-02** | `已完成` | M-01 | **完整 6 类闭环与 Release 校验**：在 `src/dom_state/` 补齐 `RxDOMScroll`、`RxDOMFocus`、`RxDOMHover`、`RxDOMIntersection`（含 `root`/`root_margin`/`thresholds` 与 `refresh()`/`without_owner` 信号触发）；扩充 `src/dom_state/` 单测与 `src/dom_state_browser_test/` 覆盖全部 6 类状态、真实滚动/焦点/悬停/相交翻转、全 6 类直切 `ref` 零旧残留、`FunctionHost`/`RxListHost` 与 SSR+`hydrate_root` 联合挂载卸载双层诊断归零，并用 `C-02` Release Chromium 命令验证 `--target js --release` 产物全绿（覆盖 `R-05`、`R-06`、`R-07`、`R-08`、`R-09`）。 | 无 | `m02-checks-open(down): 5`（1.`RxDOMScroll`/`Focus`/`Hover` 浏览器验收；2.`RxDOMIntersection` 进出视口与滚动容器验收；3.全 6 类跨元素直切 `ref` 与 `FunctionHost`/SSR+Hydrate 零泄漏；4.`--release` 单测与 Release Chromium 命令全绿；5.`ci.sh`+子包 fmt/info+路径隔离） | 2 圈（1 步首做 + 预留 1 圈对抗收敛） |
 | **M-03** | `开放` | M-02 | **隔离审计与合入 `main`**：执行强隔离路径审计，合并最新 `origin/main`（`git merge origin/main`），全量通过 `bash scripts/ci.sh`、子包 fmt/info、`--release` 单测与 Release Chromium 命令，经 `gh pr create --fill` 与 `gh pr merge --merge` 合入 `main`，验收者在 `origin/main` 干净克隆上完成终验（覆盖 `R-09` 与核心目标 3）。 | `R-05` | `m03-checks-open(down): 3`（1.强隔离审计+合并 `origin/main` 后全量门禁与 Release Chromium 全绿；2.PR 创建并合入 `origin/main`；3.`origin/main` 干净克隆终验全绿） | 1 圈（合入与干净克隆终验） |
 
 - **初始步划分**：
