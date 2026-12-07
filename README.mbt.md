@@ -1,9 +1,6 @@
 # fluxionlab/facet
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/fluxionlab/facet/main/docs/brand/facet-white.png">
-  <img src="https://raw.githubusercontent.com/fluxionlab/facet/main/docs/brand/facet.png" alt="facet logo" width="112" height="112">
-</picture>
+<img src="https://raw.githubusercontent.com/fluxionlab/facet/refs/heads/main/docs/brand/facet.png" alt="facet logo" width="112" height="112">
 
 Run-once, zero-VDOM web framework in MoonBit 1.0. Surgical DOM updates driven directly by `@delta` patches, with content-addressed styles, isomorphic SSR (`render_to_string`), and claim-based hydration (`hydrate_root` / `hydrate_root_with_styles`).
 

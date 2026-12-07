@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"
-     fill="currentColor" role="img" aria-labelledby="title">
+     fill="#fff" role="img" aria-labelledby="title">
   <title id="title">facet</title>
+  <rect width="160" height="160" fill="#000"/>
   <path d="M13 85 L54 32 Q59 26 70 26 H146 L118 65 Q114 74 102 74 H69 Q60 74 55 85 Z"/>
   <path d="M29 134 L60 94 Q65 86 75 86 H118 L86 126 Q80 134 71 134 Z"/>
 </svg>
