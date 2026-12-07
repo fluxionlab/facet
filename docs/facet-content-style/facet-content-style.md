@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 2/6
-current-milestone: M-02
-milestones: 1/3
-risks: 2/4
-progress: m02-checks-open(down): 5, 0 || 6, 4
+cycle: 3/6
+current-milestone: M-03
+milestones: 2/3
+risks: 4/4
+progress: m03-checks-open(down): 5, 0 || 6, 4, 0 || 3
 reentries: 0
-next-step: M-02.2：新建并实现 src/style_browser_test/ 覆盖全部 R-07 真实 Headless Chromium 端到端场景与三层诊断归零，跑通契约 C-01/C-02 与 bash scripts/ci.sh 全门禁及自查，标 M-02 为 待审，提交检查点并推送 origin facet-content-style
+next-step: M-03.1：将最新 origin/main 合并进 facet-content-style（git merge origin/main，不用 rebase），验证 R-08 零越界与全部 C-01/C-02/bash scripts/ci.sh 门禁全绿，推送后执行 gh pr create --fill 与 gh pr merge --merge 合入 origin/main，核验合入状态并标 M-03 为 待审
 ```
 
 # 设计文档：轻量内容寻址样式引擎与浏览器样式表生命周期管理（`facet-content-style`）
@@ -141,8 +141,8 @@ next-step: M-02.2：新建并实现 src/style_browser_test/ 覆盖全部 R-07 �
 | 编号 | 不确定的量 | 依赖它的决定 | 消除方式与分支 | 状态 |
 |---|---|---|---|---|
 | R-01 | MoonBit `UInt`/`UInt64` 在 `native`/`js`/`wasm-gc` 三后端的 `cyrb53` 哈希结果是否与 JS 参考实现逐字节一致（含 BMP/代理对 UTF-16 字符） | D-03 | 立项期已在 Node 生成 6 组完整未截断黄金参考向量并固化至 `docs/facet-content-style/reference/cyrb53-vectors.json`（及 `evidence/d1/cyrb53-vectors-untruncated.log`），`M-01` 首步在三后端运行 `moon test` 直接比对全部 6 组完整向量；若任一后端有差异则立即以位级掩码修正 `UInt` 算术并在 `M-01` 内闭合 | **已退休**（`cycle 1` 干净克隆 `b3656b1` 三后端 `js`/`native`/`wasm-gc` 11/11 通过且 Node 独立重算 6/6 黄金向量与复合 CJK/emoji 逐字节一致） |
-| R-02 | `<style data-facet-ssr>` 在 `document.head`、根容器及 Portal 容器内被认领后，与动态 `<style>` 混排时的真实浏览器 `getComputedStyle` 级联序与卸载清理是否零残留 | D-05、D-07 | `M-02` 在真实 Headless Chromium（`src/style_browser_test/`）覆盖 `head` 位置、根容器位置、Portal 位置、激活后动态插入高层级样式、多根共享与全卸载场景；若发现浏览器样式计算差异则在 `M-02` 内调整晋升条件 | 开放（`M-02` 退休） |
-| R-03 | `apply_style` / `apply_rx_style*` 在 `ComponentHost`、`FunctionHost` 分支切换、`RxListHost` 100+ 行增删、`ReusableHost` 搬移销毁、`Portal` 与顶层预构建 `ViewNode` 复用（先 SSR 再 Hydrate）及域外误用拒收场景下是否严格释放全部引用计数且零泄漏 | D-06 | `M-02` 在真实 Headless Chromium 中以 6 类宿主、100+ 行 `RxList`、`FunctionHost` 条件切换、预构建 SSR->Hydrate 复用与域外误用负例刚性断言 `StyleRetainedDiagnostics` + `facet` + `@delta` 三层 `is_clean()`；若发现边界泄漏则在 `M-02` 内修补作用域绑定 | 开放（`M-02` 退休） |
+| R-02 | `<style data-facet-ssr>` 在 `document.head`、根容器及 Portal 容器内被认领后，与动态 `<style>` 混排时的真实浏览器 `getComputedStyle` 级联序与卸载清理是否零残留 | D-05、D-07 | `M-02` 在真实 Headless Chromium（`src/style_browser_test/`）覆盖 `head` 位置、根容器位置、Portal 位置、激活后动态插入高层级样式、多根共享与全卸载场景；若发现浏览器样式计算差异则在 `M-02` 内调整晋升条件 | **已退休**（`cycle 3` 干净克隆 `0779e16` 实测 `style_browser_test` 246/246 全绿，覆盖 `head`/根容器/Portal 认领、条件 (a)/(b) 与 Case B 晋升、多根共享与漂移回退，外加独立变异探针 A/B 与延迟 SSR 分支探针 C 257/257 验证通过） |
+| R-03 | `apply_style` / `apply_rx_style*` 在 `ComponentHost`、`FunctionHost` 分支切换、`RxListHost` 100+ 行增删、`ReusableHost` 搬移销毁、`Portal` 与顶层预构建 `ViewNode` 复用（先 SSR 再 Hydrate）及域外误用拒收场景下是否严格释放全部引用计数且零泄漏 | D-06 | `M-02` 在真实 Headless Chromium 中以 6 类宿主、100+ 行 `RxList`、`FunctionHost` 条件切换、预构建 SSR->Hydrate 复用与域外误用负例刚性断言 `StyleRetainedDiagnostics` + `facet` + `@delta` 三层 `is_clean()`；若发现边界泄漏则在 `M-02` 内修补作用域绑定 | **已退休**（`cycle 3` 干净克隆 `0779e16` 实测 6 类宿主、120 行 `RxList`、顶层预构建 SSR→Hydrate→remount 复用、显式 `*_in`、6 项域外拒收负例及 5 层归零断言全部通过） |
 | R-04 | 终态合并最新 `origin/main` 时是否存在与并行 `Q-04`（`facet-dom-state`）/`Q-05`（`facet-diagnostics-and-fuzz`）的冲突或环境/权限阻碍 PR 合并 | 圈计划 `M-03` | 立项期已验证 `gh auth status` 与 `origin/main` 可达（`evidence/d0/baseline-and-cyrb53.log`），并锁死 `R-08` 严格目录隔离（零重叠源码文件）；`M-03` 合并 `origin/main`、全绿后经 `gh pr create --fill` + `gh pr merge --merge` 合入，验收者在 `origin/main` 干净克隆复验 | **已退休**（立项期已验证 `gh`/远端与零重叠包边界；合入本身由 `M-03` 契约验收） |
 
 *(注：立项期已退休 1 项前置通道风险 `R-04` 的环境前提，实际待运行期退休风险为 `R-01`、`R-02`、`R-03`，状态头记 `risks: 1/4`；若独立评审认为 `R-04` 应保留到 `M-03` 合入完成后退休，可在评审时调整。)*
@@ -196,7 +196,7 @@ next-step: M-02.2：新建并实现 src/style_browser_test/ 覆盖全部 R-07 �
 | 里程碑 | 状态 | 前置 | 覆盖要求 | 退休风险 | 进度量 | 估算圈数 |
 |---|---|---|---|---|---|---|
 | M-01 | 已完成 | 无 | R-01、R-02、R-03、R-08 | R-01 | `m01-checks-open(down)`（初值 `5`） | 1–2 圈 |
-| M-02 | 待审 | M-01 | R-04、R-05、R-06、R-07、R-08 | R-02、R-03 | `m02-checks-open(down)`（初值 `6`） | 2–3 圈 |
+| M-02 | 已完成 | M-01 | R-04、R-05、R-06、R-07、R-08 | R-02、R-03 | `m02-checks-open(down)`（初值 `6`） | 2–3 圈 |
 | M-03 | 开放 | M-02 | R-08、R-09（含全部 C-01/C-02/C-03 终验） | R-04（合入终验） | `m03-checks-open(down)`（初值 `3`） | 1 圈 |
 
 ### M-01（竖切片：零 DOM 三后端同构样式引擎 `src/style/` + SSR 集成）

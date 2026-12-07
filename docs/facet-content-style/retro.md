@@ -205,3 +205,38 @@
 - **本轮用量**：无。
 - **活动墙钟**：~10 min。
 - **下一步**：交付主 agent 派发 `cycle 3` 独立验收者复验 `M-02`。
+
+## c3-dispatch-acceptor · 主 agent（派发第 3 圈验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-02.2` 检查点提交（`4005878` / `0779e16`，已推送 `origin/facet-content-style`）与「工作者提案」齐全，`M-02` 已标为 `待审`；派发第 3 圈独立验收者（`Acceptor c3`，模型 Gemini 4 Neon / High）。
+- **本轮用量**：无。
+- **下一步**：等待第 3 圈验收者返回 `M-02` 整体验收结论。
+
+
+## c3-acceptor · 验收者（第 3 圈，`M-02` / `M-02.2`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：**接受**（`M-02` 标为 `已完成`，`R-02` 与 `R-03` 标为 `已退休`，`milestones: 2/3`，`risks: 4/4`，`cycle: 3/6`；`m02-checks-open(down)` 归 `0` 后切入 `M-03` 并以实测初值 `3` 换量为 `m03-checks-open(down)`；推进至 `M-03.1`）。
+- **对上一轮预期的核对**（在干净克隆 `/tmp/facet-style-accept-3`、`0779e16` / 代码检查点 `4005878` 上独立核验，核验后已清理临时克隆）：
+  1. `cycle 3` 预期 1（`src/style_browser_test/` 零警告通过 `moon fmt --check`、`moon check --deny-warn --target js`、`moon info` `.mbti` 零漂移，并由 `node scripts/browser-test.mjs` 与 `bash scripts/ci.sh` 自动执行通过 `suites=4`、`failed=0` 且既有 3 组 2044 断言无退化）：**命中**（干净克隆实测全部通过，`style_browser_test: passed=246 failed=0`，合计 `suites=4 passed=2290 failed=0`；证据：`docs/facet-content-style/evidence/cycle-3/acceptor-c3-verification.txt`）。
+  2. `cycle 3` 预期 2（`src/style_browser_test/` 完整覆盖 `R-07(a)-(d)` 及 `R-02`/`R-03` 风险消除条件）：**命中**（源码逐项复核 4 组 246 项真实 Chromium 断言全覆盖；另在临时干净克隆执行 3 项对抗探针：Probe A 变异 `manager.mbt` 条件 (b) 检出 4 项失败、Probe B 变异 `release_internal` DOM 移除检出 58 项泄漏失败、Probe C 新增部分激活 `<head>` SSR `[t0, t2]` + 动态 `t1` + 延迟分支 `t2` 场景 11/11 通过合计 `257/257`）。
+  3. `cycle 3` 预期 3（契约 `C-01`、`src/style_dom/` JS 单测与 `R-08` 边界审计零失败/零警告/零越界，`M-02` 标为 `待审` 并推送）：**命中**（`! rg -n 'extern "js"' src/style` 零匹配、`src/style/` 三后端 `11/11` 且三份 `style.mbti` 各 `1965` 字节逐字节一致、`src/style_dom/` `11/11`、`R-08` 越界文件数 `0`、`0779e16` 已推送 `origin/facet-content-style`）。
+  4. 工作者投入与偏离核对：实际 `~10 min` 低于预计 `15–20 min` 且全部预期命中；证据文件沿用 `.txt` 满足干净克隆可读目的。
+- **本轮写下的预期与预计投入**：
+  1. `M-03.1` 以 `git merge origin/main`（非 rebase）合入最新 `origin/main` 且相对 `origin/main` 的 `R-08` 越界文件数为 `0`，PR 经 `gh pr create --fill` 与 `gh pr merge --merge` 合入 `origin/main`（`MERGED` 且 `git merge-base --is-ancestor` 通过）。
+  2. 验收者在 `origin/main` 干净克隆 `/tmp/facet-style-accept-4` 执行契约 `C-01`、`C-02` 与 `bash scripts/ci.sh` 全绿（零警告、零失败）。
+  3. 全部 3 个里程碑达到 `已完成`、全部 4 项风险 `已退休`，满足终验 `已完成` 条件。
+  4. 预计投入：工作者 `M-03.1` 约 `8–12 min`；`cycle 4` 独立终验约 `6–8 min`。
+- **偏离与换量说明**：无流程偏离；换量理由：`M-02` 已于本圈完成且 `m02-checks-open(down)` 归 `0`，按里程碑切换规范以实测初值 `3`（当前 `origin/main` 领先分支 13 个提交，合入/PR/干净克隆终验 3 项均未完成）重定义为 `m03-checks-open(down)`。
+- **证据位置**：`docs/facet-content-style/evidence/cycle-3/acceptor-c3-verification.txt`、`docs/facet-content-style/facet-content-style-acceptance.md`、`docs/facet-content-style/facet-content-style.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~4 min。
+- **下一步**：主 agent 派发新工作者执行 `M-03.1`（合并最新 `origin/main`、全门禁验证并创建合入 PR 至 `origin/main`）。
+
+## c4-dispatch-worker · 主 agent（派发 M-03.1 工作者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：第 3 圈验收结论为 `接受`（`M-02` 标为 `已完成`、`R-02`/`R-03` 退休，`milestones: 2/3`，`risks: 4/4`，`cycle: 3/6`，`current-milestone: M-03`）；已核对状态头 `next-step` 与验收记录「下一步要达成的结果」一致，派发新工作者 `Worker M-03.1`（模型 Gemini 4 Neon / High）执行合并最新 `origin/main`、边界与全门禁校验及 PR 合入 `origin/main`。
+- **本轮用量**：无。
+- **下一步**：等待 `M-03.1` 工作者完成 PR 合入、检查点提交与「工作者提案」。
