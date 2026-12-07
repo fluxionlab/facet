@@ -1,0 +1,41 @@
+=== PR #3 diff --name-only ===
+docs/facet-diagnostics-and-fuzz/evidence/cycle-1/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-2/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-3/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-4/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-5/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-6/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/snapshots/design-d0/facet-diagnostics-and-fuzz-review.md
+docs/facet-diagnostics-and-fuzz/evidence/snapshots/design-d0/facet-diagnostics-and-fuzz.md
+docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md
+docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-review.md
+docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-task.md
+docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md
+docs/facet-diagnostics-and-fuzz/retro.md
+src/core/host.mbt
+src/core/portal.mbt
+src/core/reusable.mbt
+src/core/root.mbt
+src/core/rx_list.mbt
+src/dom/dom_js.mbt
+src/dom/dom_stub.mbt
+src/dom/pkg.generated.mbti
+src/dom/types.mbt
+src/fuzz/fuzz_test.mbt
+src/fuzz/model.mbt
+src/fuzz/moon.pkg
+src/fuzz/pkg.generated.mbti
+src/fuzz/prng.mbt
+src/fuzz/serialize.mbt
+src/fuzz_browser_test/diagnostics_hardening.mbt
+src/fuzz_browser_test/fatal_bugs.mbt
+src/fuzz_browser_test/main.mbt
+src/fuzz_browser_test/moon.pkg
+src/fuzz_browser_test/pkg.generated.mbti
+PASS: PR #3 has 0 forbidden files
+=== Merging PR #3 ===
+=== Fetching origin and verifying ancestry ===
+From https://github.com/fluxionlab/facet
+   dd8b246..9c7a165  main       -> origin/main
+{"baseRefName":"main","headRefName":"facet-diagnostics-and-fuzz","headRefOid":"a4ca227e33dc8885f05bafb23f97e3ffd829abb9","mergeCommit":{"oid":"9c7a165fb27aac26c963b5445abd5d5e6fe3c658"},"mergedAt":"2026-12-07T04:05:30Z","number":3,"state":"MERGED","title":"facet diagnostics and fuzz","url":"https://github.com/fluxionlab/facet/pull/3"}
+PASS: a4ca227e is ancestor of origin/main (9c7a165fb27aac26c963b5445abd5d5e6fe3c658)

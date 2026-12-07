@@ -1,0 +1,47 @@
+=== 1. PACKAGE BOUNDARY AUDIT ===
+HEAD: a4ca227e33dc8885f05bafb23f97e3ffd829abb9
+origin/main: dd8b246df68d4b806f03b4739db5deb559be20c8
+--- git diff --name-only origin/main..HEAD ---
+docs/facet-diagnostics-and-fuzz/evidence/cycle-1/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-2/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-3/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-4/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-5/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/cycle-6/chromium-timing.json
+docs/facet-diagnostics-and-fuzz/evidence/snapshots/design-d0/facet-diagnostics-and-fuzz-review.md
+docs/facet-diagnostics-and-fuzz/evidence/snapshots/design-d0/facet-diagnostics-and-fuzz.md
+docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md
+docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-review.md
+docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-task.md
+docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md
+docs/facet-diagnostics-and-fuzz/retro.md
+src/core/host.mbt
+src/core/portal.mbt
+src/core/reusable.mbt
+src/core/root.mbt
+src/core/rx_list.mbt
+src/dom/dom_js.mbt
+src/dom/dom_stub.mbt
+src/dom/pkg.generated.mbti
+src/dom/types.mbt
+src/fuzz/fuzz_test.mbt
+src/fuzz/model.mbt
+src/fuzz/moon.pkg
+src/fuzz/pkg.generated.mbti
+src/fuzz/prng.mbt
+src/fuzz/serialize.mbt
+src/fuzz_browser_test/diagnostics_hardening.mbt
+src/fuzz_browser_test/fatal_bugs.mbt
+src/fuzz_browser_test/main.mbt
+src/fuzz_browser_test/moon.pkg
+src/fuzz_browser_test/pkg.generated.mbti
+--- forbidden paths check ---
+PASS: 0 forbidden paths in origin/main..HEAD
+--- extern js declaration check in src/core and src/ssr ---
+PASS: 0 extern "js" declarations in src/core and src/ssr
+--- StaticHost / StaticArrayHost Root field check ---
+PASS: StaticHost has 0 Root fields
+PASS: StaticArrayHost has 0 Root fields
+--- read-only external repos check ---
+axii git status count: 7
+delta git status count: 0

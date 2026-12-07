@@ -412,3 +412,20 @@
 - **结论**：第 6 圈验收结论 `接受`（`DEF-04` 闭合、`M-02` 已完成、`milestones: 2/3`、`R-04` 已退休、`risks: 4/5`、已切换至 `M-03`）；已核对状态头与验收记录「下一步要达成的结果」完全一致，派发新工作者（模型 Gemini 4 Neon / High）执行 `M-03.1`（包边界终审、`git merge origin/main`、全门禁复验、推送分支、`gh pr create --fill` 与 `gh pr merge --merge`，并标 `M-03` 为 `待审`）。
 - **本轮用量**：无。
 - **下一步**：等待 `M-03.1` 工作者完成 PR 合入 `main`、提交检查点与填写「工作者提案」。
+
+## c7 · 工作者（M-03.1）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-03.1` 全部交付并已将设计文档中 `M-03` 标为 `待审`。先提交第 6 圈验收/派发文档（`0b7c31d`），再执行 `git fetch origin && git merge --no-edit origin/main`（禁 rebase，零冲突合并 `origin/main` `dd8b246` 得到合并提交 `a4ca227e33dc8885f05bafb23f97e3ffd829abb9`）；完成并行包边界与静态不变量终审（`origin/main..HEAD` 共 33 文件零越界、`src/core` 与 `src/ssr` 零 `extern "js"` 声明、`StaticHost`/`StaticArrayHost` 零 `Root` 字段、上游只读仓库零修改）；在合并后工作树跑通全套 `C-01` + `C-02` + `C-03` 门禁（12 包 `moon fmt --check` 与 `moon info` `.mbti` 零漂移、三后端 `native`/`js`/`wasm-gc` `./src/dom ./src/core ./src/ssr ./src/fuzz ./src/style` 各 `66/66`、显式 JS 检查与单测 `28/28`、`bash scripts/ci.sh` 6 套件 `4094/4094` 全绿、3 轮 `fuzz_browser_test` 页面总耗时 `217.20–220.60 ms`）；推送分支后创建并合并 PR #3（`https://github.com/fluxionlab/facet/pull/3`，`gh pr diff 3 --name-only` 零越界，`gh pr merge 3 --merge` 合入 `origin/main` `9c7a165fb27aac26c963b5445abd5d5e6fe3c658`）。
+- **对上一轮预期的核对**：
+  1. `c6` 验收者预期 1（包边界审计、`git merge origin/main` 禁 rebase、合入后全套 `C-01` + `C-02` + `C-03` 门禁退出码 `0`、`fuzz_browser_test: passed>=1374 failed=0` 且耗时 `< 5000ms`）：**命中**（`evidence/cycle-7/m03-1-boundary-audit.txt`、`m03-1-gates.txt`、`chromium-timing.json`）。
+  2. `c6` 验收者预期 2（推送分支、`gh pr create --fill` 与 `gh pr merge --merge`，PR 合入 `origin/main`，`M-03` 标为 `待审`，PR diff 零越界）：**命中**（PR #3 已 `MERGED` 至 `origin/main` `9c7a165fb27aac26c963b5445abd5d5e6fe3c658`，见 `evidence/cycle-7/m03-1-pr-merge.txt`）。
+  3. 预计投入（新工作者 `1` 步 `~5–8 min`）：**命中**（实际活动墙钟 `~4 min`）。
+- **本轮写下的预期与预计投入**：
+  1. 第 7 圈验收者在 `origin/main`（`9c7a165fb27aac26c963b5445abd5d5e6fe3c658`）独立 `/tmp` 干净克隆上复验 `C-01` + `C-02` + `C-03` 全部门禁与 PR #3 包边界全部通过，判 `已完成`（`M-03` 标 `已完成`、退休 `R-05`、`risks: 5/5`、`status: 已完成`）；
+  2. 预计投入：验收者 `1` 圈（`~4–5 min`）。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-diagnostics-and-fuzz/evidence/cycle-7/m03-1-boundary-audit.txt`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-7/m03-1-gates.txt`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-7/chromium-timing.json`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-7/m03-1-pr-merge.txt`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md`（工作者提案）、merge commit `a4ca227e33dc8885f05bafb23f97e3ffd829abb9`、PR #3 `https://github.com/fluxionlab/facet/pull/3`（`origin/main` `9c7a165fb27aac26c963b5445abd5d5e6fe3c658`）。
+- **本轮用量**：无。
+- **活动墙钟**：~4 min。
+- **下一步**：交第 7 圈验收者在 `origin/main` 干净克隆上执行 `M-03` 与全任务最终独立验收。

@@ -80,4 +80,24 @@
 
 ## 工作者提案
 
-（待 `M-03.1` 工作者填写）
+- **本步做了什么（`M-03.1`）**：
+  1. 提交第 6 圈验收记录与第 7 圈派发文档变更（commit `0b7c31d`），执行 `git fetch origin && git merge --no-edit origin/main`（`ort` 策略，禁 rebase，零冲突合入 `origin/main` `dd8b246`，吸收已先合入的 `Q-03` `facet-content-style` 与 `Q-04` `facet-dom-state` 变更，合并提交 `a4ca227e33dc8885f05bafb23f97e3ffd829abb9`）。
+  2. 执行并行 worktree 包边界与静态不变量终审（`evidence/cycle-7/m03-1-boundary-audit.txt`）：
+     - `git diff --name-only origin/main..HEAD` 共 33 个文件，全部位于 `docs/facet-diagnostics-and-fuzz/`、`src/core/`、`src/dom/`、`src/fuzz/`、`src/fuzz_browser_test/`，`0` 个越界文件（未触碰 `src/style/`、`src/style_dom/`、`src/style_browser_test/`、`src/dom_state/`、`src/dom_state_browser_test/`、根包 `src/moon.pkg`/`src/pkg.generated.mbti` 或 `docs/facet-roadmap/`）；
+     - `src/core/` 与 `src/ssr/` `0` 处 `extern "js"` 声明；`StaticHost` 与 `StaticArrayHost` `0` 个 `Root` 字段；只读上游 `/Users/camus/Work/fluxionlab/delta` 与 `/Users/camus/Work/axii/axii` 零修改。
+  3. 在合并 `origin/main` 后的工作树上执行全套 `C-01` + `C-02` + `C-03` 门禁（`evidence/cycle-7/m03-1-gates.txt`、`evidence/cycle-7/chromium-timing.json`）：
+     - `moon fmt --check` 与 `moon info` + `git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti'` 覆盖全仓 12 个包（`./src`、`./src/dom`、`./src/core`、`./src/ssr`、`./src/hydration`、`./src/fuzz`、`./src/fuzz_browser_test`、`./src/style`、`./src/style_dom`、`./src/style_browser_test`、`./src/dom_state`、`./src/dom_state_browser_test`）全部退出码 `0`、`.mbti` 零漂移；
+     - 三后端（`native`、`js`、`wasm-gc`）`moon check --deny-warn` + `moon test` + `moon info` + `.mbti` 零漂移于 `./src/dom ./src/core ./src/ssr ./src/fuzz ./src/style`：各 `66/66` 通过；
+     - `--target js` `moon check --deny-warn` 于 `./src/hydration ./src/fuzz ./src/fuzz_browser_test ./src/style_dom ./src/style_browser_test ./src/dom_state ./src/dom_state_browser_test` 零警告通过，`moon test --target js` 于 `./src/hydration ./src/fuzz ./src/style_dom ./src/dom_state` `28/28` 通过；
+     - `bash scripts/ci.sh` 全部 6 道门禁退出码 `0`，Headless Chromium **6 套件共 `4094/4094` 全绿 `failed=0`**（`browser_smoke=1`、`core_browser_test=1322`、`dom_state_browser_test=430`、`fuzz_browser_test=1374`、`ssr_hydration_browser_test=721`、`style_browser_test=246`）；
+     - 3 轮独立 `fuzz_browser_test` Chromium 计时：32 种子 `162.20–167.00 ms`（`5.07–5.22 ms/seed`），全套件页面总耗时 `217.20–220.60 ms`，宿主墙钟 `265.84–268.69 ms`，`pageErrors=[]`，远低于 `5000ms` 目标与 `15000ms` 硬限。
+  4. 推送分支 `origin facet-diagnostics-and-fuzz`，创建 PR #3（`https://github.com/fluxionlab/facet/pull/3`），核验 `gh pr diff 3 --name-only` 零越界文件后执行 `gh pr merge 3 --merge` 合入 `main`（合入提交 `9c7a165fb27aac26c963b5445abd5d5e6fe3c658`，`mergedAt: 2026-12-07T04:05:30Z`），并确认 `git merge-base --is-ancestor a4ca227e33dc8885f05bafb23f97e3ffd829abb9 origin/main` 退出码 `0`（`evidence/cycle-7/m03-1-pr-merge.txt`）。
+  5. 已将设计文档中 `M-03` 状态标为 `待审`，提交证据与记录检查点并推送至 `origin facet-diagnostics-and-fuzz`。
+- **实际投入**：活动墙钟 `~4 min`（位于预计 `5–8 min` 范围内）。
+- **对照预期的完成情况**：
+  1. `c6` 验收者预期 1（完成包边界审计、`git fetch origin && git merge origin/main` 禁 rebase、运行全套 `C-01` + `C-02` + `C-03` 门禁全绿、`fuzz_browser_test: passed>=1374 failed=0` 且耗时 `< 5000ms`）：**全部达成**（`bash scripts/ci.sh` 6 套件 `4094/4094`、`fuzz_browser_test=1374` 实测 `217.2–220.6 ms`、三后端 `66/66`、JS `28/28`、`.mbti` 零漂移）。
+  2. `c6` 验收者预期 2（完成推送、`gh pr create --fill` 与 `gh pr merge --merge`，PR 合入 `origin/main`，`M-03` 标为 `待审`，PR diff 零越界目录）：**全部达成**（PR #3 已 `MERGED` 至 `origin/main` `9c7a165fb27aac26c963b5445abd5d5e6fe3c658`，PR diff 33 文件零越界，`M-03` 已标 `待审`）。
+- **进度量本步值及来源**：`m03-checks-open(down)` 建议验收者复验后记为 `0`（3 项完成条件中：包边界审计与 `.mbti` 零漂移已验证、合并 `origin/main` 与全门禁已验证、PR #3 已合入 `origin/main` 等待验收者在 `origin/main` 干净克隆执行最终独立复验）。
+- **下一步提案及理由**：交由第 7 圈独立验收者在 `origin/main`（`9c7a165fb27aac26c963b5445abd5d5e6fe3c658`）的独立 `/tmp` 干净克隆上复验 `C-01` + `C-02` + `C-03` 全部命令、`gh pr view 3` 与包边界审计；若全部通过，将 `M-03` 标为 `已完成`、退休风险 `R-05`（`risks: 5/5`）、推进状态至 `已完成`。
+- **复评或换量提案**：无。
+- **向主 agent 提过的问题及得到的回答**：无。
