@@ -1,0 +1,98 @@
+# 运行记录：`facet-facade-and-benchmark`
+
+<!-- generated-by: orchestrated-task | template-sha256: 3fd969da1032 | generated-at: 2026-12-07 -->
+
+本任务属于队列 `/Users/camus/Work/fluxionlab/facet/docs/facet-roadmap/facet-roadmap.md`。主 agent 在任何终止出口（状态头 status 为 已完成、停止尝试、不可实现 或 协议失败）向用户报告之后，使用 `prompt/skill/new-antigravity-session.md` 中的方法启动一个新的 chat，prompt 为 `Please execute /Users/camus/Work/fluxionlab/facet/docs/facet-roadmap/facet-roadmap.md`，启动参数 `-w /Users/camus/Work/fluxionlab/facet`，只要启动就可以结束，不要自己执行队列文档。主会话中断后恢复的主 agent 到终态时同样执行本条。
+
+> 执行环境说明：本会话运行于 Antigravity；子角色（独立评审、工作者、验收者）通过 `invoke_subagent`（`TypeName: "self"`, `Model: "inherit"`）与 `send_message` 隔离执行，全部继承 `Gemini 4 Neon / High`。执行环境不提供子 agent token/费用计量，本记录中用量统一记为「无」。
+
+## d0 · 主 agent（任务生成与首次立项）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已完成 `docs/facet-facade-and-benchmark/facet-facade-and-benchmark-task.md` 生成与自检、完成 `d0` 基线与最小验证实验（基线 CI/单测/逐包 fmt、282 符号零冲突扫描、Executable Reference `reference/audit-facade-mbti.mjs` 正负向资格化与 5 样本中位耗时、`@delta` `README.mbt.md` doctest 机制与 `create_single_selection` `Reorder`/`Clear` 源码核验），写出七部分设计文档 `docs/facet-facade-and-benchmark/facet-facade-and-benchmark.md` 并通过 `prompt/skill/cycle.mjs` 初始化状态头（`status: 立项中`、`design-round: 0/3`、`cycle: 0/5`、`risks: 2/5`、`next-step: 待评审`）。
+- **对上一轮预期的核对**：首轮立项，无上一轮预期。
+- **本轮写下的预期与预计投入**：
+  1. 独立评审在核验 `d0` 设计七部分、`D-01`..`D-06`、`R-01`..`R-05`（含已退休 2 项立项期义务）、`C-01`..`C-03` 切片运行与资格化输出及 `M-01`..`M-03` 圈计划后，能够明确给出 `通过`（将 `status` 推进至 `实现中`、`next-step` 设为 `M-01.1`）或给出可定位攻击对象与返工后果的具体 `open` 阻塞项。
+  2. 预计独立评审耗时 `~3–5 min`。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-task.md`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark.md`、`docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs`、`docs/facet-facade-and-benchmark/evidence/d0/baseline.txt`、`docs/facet-facade-and-benchmark/evidence/d0/mbti-audit-qualify.json`、`docs/facet-facade-and-benchmark/evidence/d0/mbti-audit-baseline.json`、`docs/facet-facade-and-benchmark/evidence/d0/unit-costs.json`、`docs/facet-facade-and-benchmark/evidence/d0/readme-and-reexport-proof.txt`。
+- **本轮用量**：无。
+- **活动墙钟**：~9 min。
+- **下一步**：派发 `d0` 独立评审（进入方式：首次立项的评审）。
+
+## d0-dispatch-reviewer · 主 agent（派发首次立项独立评审）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：状态头已落盘（`status: 立项中`、`design-round: 0/3`、`next-step: 待评审`），按极简 brief 派发独立评审子 agent（角色：独立评审，模型：Gemini 4 Neon / High，进入方式：首次立项的评审）。
+- **本轮用量**：无。
+- **活动墙钟**：<1 min。
+- **下一步**：等待独立评审结束并按其结论执行。
+
+## d0 · 独立评审（首次立项的评审）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`需要修订`（`design-round` 已由 `0/3` 推进至 `1/3`，`status` 保持 `立项中`）。登记 2 项阻塞问题（`B-01`：`D-05`/`C-03`/`R-05`/`M-03` 将 `<tbody>` 总注释数误写为 `0`，与 `src/core/host.mbt:1536-1541` 必然追加唯一 `<!--rx list-->` 列表尾锚点的事实直接矛盾；`B-02`：`C-02`/`C-03` 及 `M-02`/`M-03` 遗漏对新建 `src/integration_browser_test/` 的 `--deny-warn` 与 `fmt --check` 门禁）与 2 项非阻塞注意事项（`N-01`、`N-02`）。
+- **对上一轮预期的核对**：
+  1. 主 agent `d0` 预期 1（独立评审核验 `d0` 设计七部分后给出明确 `通过` 或可定位攻击对象与返工后果的 `open` 阻塞项）：**命中**（证据：`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-review.md` 登记 `B-01`、`B-02` 及源码/实测证据）。
+  2. 主 agent `d0` 预期 2（预计独立评审耗时 `~3–5 min`）：**未命中**（实际活动墙钟 `~6 min`，因亲自逐包核对 7 个 `.mbti`、跑通全仓 `ci.sh` 与 `moon check --deny-warn` 及深查 `RxListHost` 锚点源码）。
+- **本轮写下的预期与预计投入**：
+  1. 主 agent `d1` 再设计先存 `snapshot design-d1`，一次性按源码证据修正 `B-01`（第 2 节 `R-05`、`D-05`、`C-03`、`M-03` 明确 `active_hosts_of(CompactElementHost) == 1000/2000/0` + `<!--rx list item-->` 行注释数 `== 0` + `<tbody>` 唯一 `<!--rx list-->` 尾锚点总注释数 `== 1`）与 `B-02`（`C-02`/`C-03`/`M-02`/`M-03` 纳入全仓或 `src/integration_browser_test/` 的 `moon check --deny-warn --target js` 与 `moon fmt --check ./src/integration_browser_test`，并在真实切片上验证命令），`d1` 独立评审即可通过。
+  2. 预计 `d1` 主 agent 再设计耗时 `~3–5 min`。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-review.md`、`src/core/host.mbt:1536-1541`、`src/core_browser_test/main.mbt:4428-4446`、`scripts/ci.sh`、`scripts/browser-test.mjs`。
+- **本轮用量**：无。
+- **活动墙钟**：~6 min。
+- **下一步**：主 agent 进入 `d1` 再设计（先 `snapshot design-d1`，闭合 `B-01`、`B-02` 后重新提请独立评审）。
+
+## d1 · 主 agent（首次立项再设计）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已按 `d0` 独立评审结论完成 `snapshot design-d1` 并一次性闭合全部 2 项阻塞问题（`B-01`、`B-02`，账本已通过 `cycle.mjs` 标为 `closed`；未将非阻塞 `N-01`/`N-02` 写入设计）：
+  - `B-01`：在第 2 节 `R-05`、`D-05`（阶段 1/4/6）、`C-03` 与 `M-03` 统一按 `src/core/host.mbt:1536-1541` 与 `src/core_browser_test/main.mbt:4428-4446` 真实架构修正为 `active_hosts_of(CompactElementHost) == 1000/2000/0` + 行级 `<!--rx list item-->` 注释数 `== 0` + `<tbody>` 仅含唯一 `<!--rx list-->` 列表尾锚点（总注释数 `== 1`），核心目标 3 与 0 残余容忍不变。
+  - `B-02`：在 `D-06`、`C-02`、`C-03`、`M-02`、`M-03` 统一纳入 `scripts/browser-test.mjs` 的 `--deny-warn` 构建（在 `M-02.1` 随 `src/integration_browser_test/` 同步落地）、全仓 `moon check --deny-warn --target js`（5 样本中位 `21.07 ms`）与 `moon fmt --check ./src/integration_browser_test`（单浏览器包 `6.72 ms`），实测证据写入 `evidence/d1/b02-slice-check.json`。
+- **对上一轮预期的核对**：
+  1. `d0` 独立评审预期 1（主 agent `d1` 再设计存 `snapshot design-d1`、一次性闭合 `B-01`/`B-02` 并在真实切片上验证命令）：**命中**（证据：`evidence/snapshots/design-d1/`、`evidence/d1/b02-slice-check.json`、`facet-facade-and-benchmark-review.md`）。
+  2. `d0` 独立评审预期 2（预计 `d1` 再设计耗时 `~3–5 min`）：**命中**（实际活动墙钟 `~2 min`）。
+- **本轮写下的预期与预计投入**：
+  1. `d1` 独立评审通过 `diff design-d1` 核验 `B-01`、`B-02` 全部同类位置已闭合且四条件全部成立，给出 `通过` 结论并将状态头更新为 `status: 实现中`、`next-step: M-01.1`。
+  2. 预计 `d1` 独立评审耗时 `~3–4 min`。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-facade-and-benchmark/evidence/snapshots/design-d1/`、`docs/facet-facade-and-benchmark/evidence/d1/b02-slice-check.json`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark.md`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-review.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~2 min。
+- **下一步**：派发 `d1` 独立评审（进入方式：首次立项的评审）。
+
+## d1-dispatch-reviewer · 主 agent（派发 d1 独立评审）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：状态头已落盘（`status: 立项中`、`design-round: 1/3`、`next-step: 待评审`），按极简 brief 派发新一轮独立评审子 agent（角色：独立评审，模型：Gemini 4 Neon / High，进入方式：首次立项的评审）。
+- **本轮用量**：无。
+- **活动墙钟**：<1 min。
+- **下一步**：等待 `d1` 独立评审返回结论。
+
+
+## d1 · 独立评审（首次立项的评审）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`通过`（`status` 已由 `立项中` 更新为 `实现中`，`next-step` 已设为 `M-01.1`，并初始化 `docs/facet-facade-and-benchmark/facet-facade-and-benchmark-acceptance.md` 四个常设段落与下一圈预期）。经 `diff design-d1` 与亲自核验源码及命令，`B-01`（`R-05`/`D-05`/`C-03`/`M-03` 统一按 `src/core/host.mbt:1536-1541` 与 `src/core_browser_test/main.mbt:4428-4446` 修正为 `active_hosts_of(CompactElementHost) == 1000/2000/0` + 行级 `<!--rx list item-->` 注释数 `== 0` + `<tbody>` 唯一 `<!--rx list-->` 尾锚点总注释数 `== 1`）与 `B-02`（`D-06`/`C-02`/`C-03`/`M-02`/`M-03` 补齐 `scripts/browser-test.mjs` `--deny-warn` 构建、全仓 `moon check --deny-warn --target js` 与 `moon fmt --check ./src/integration_browser_test`）两项阻塞问题均闭合成立；无新阻塞问题，评审四条件全部满足。
+- **对上一轮预期的核对**：
+  1. 主 agent `d1` 预期 1（`d1` 独立评审通过 `diff design-d1` 核验 `B-01`、`B-02` 全部同类位置已闭合且四条件全部成立，给出 `通过` 结论并将状态头更新为 `status: 实现中`、`next-step: M-01.1`）：**命中**（证据：`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-review.md`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark.md` 状态头）。
+  2. 主 agent `d1` 预期 2（预计 `d1` 独立评审耗时 `~3–4 min`）：**命中**（实际活动墙钟 `~2 min`）。
+- **本轮写下的预期与预计投入**：
+  1. `cycle 1`（`M-01.1`）完成后，`node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs` 返回退出码 `0`（`forbidden: 0, unknown: 0, missing_required: 0`）。
+  2. `moon test --target js -v ./src` 与 `moon test --target js --release ./src` 均零警告通过，日志显示 `README.mbt.md` 全部 6 个 `mbt check` 块与 `src/facet_test.mbt` 单导入测试真实执行通过。
+  3. `bash scripts/ci.sh` 与全仓 `moon check --deny-warn --target js` 全绿，`M-01` 验收通过并退休风险 `R-03`。
+  - 预计投入：工作者 `~8–11 min`（1 步），验收者 `~3–4 min`（1 圈）。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-review.md`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark-acceptance.md`、`docs/facet-facade-and-benchmark/facet-facade-and-benchmark.md`、`docs/facet-facade-and-benchmark/evidence/d1/b02-slice-check.json`。
+- **本轮用量**：无。
+- **活动墙钟**：~2 min。
+- **下一步**：主 agent 核对状态头与验收记录一致后，派发 `cycle 1` 工作者执行 `M-01.1`。
+
+## c1-dispatch-worker · 主 agent（派发 M-01.1 工作者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`d1` 独立评审已通过，已核对状态头（`status: 实现中`、`current-milestone: M-01`、`next-step: M-01.1`）与验收记录「下一步要达成的结果」完全一致；按极简 brief 派发 `M-01.1` 工作者（角色：工作者，模型：Gemini 4 Neon / High，步编号：`M-01.1`）。
+- **本轮用量**：无。
+- **活动墙钟**：<1 min。
+- **下一步**：等待 `M-01.1` 工作者完成检查点提交与「工作者提案」，随后派发第 1 圈独立验收者。

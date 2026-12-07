@@ -1,0 +1,22 @@
+{
+  "audit_samples_ms": [
+    25.91,
+    24.42,
+    27.48,
+    24.82,
+    24.9
+  ],
+  "audit_median_ms": 24.9,
+  "release_test_samples_ms": [
+    45.68,
+    46.81,
+    47.99,
+    47.63,
+    46.7
+  ],
+  "release_test_median_ms": 46.81,
+  "ci_sh_wall_ms": 2732.21,
+  "browser_test_all_6_suites_ms": 2184.01,
+  "browser_test_per_suite_avg_ms": 364,
+  "delta_readme_doctest_proof": "Total tests: 23, passed: 23, failed: 0."
+}

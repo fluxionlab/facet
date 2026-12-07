@@ -1,0 +1,23 @@
+{
+  "qualification": "PASS",
+  "positive": {
+    "exported": 95,
+    "approved": 95,
+    "forbidden": 0,
+    "unknown": 0,
+    "missing_required": 0,
+    "subpkg_universe": 282
+  },
+  "negForbidden": [
+    "StaticHost"
+  ],
+  "negUnknown": [
+    {
+      "symbol": "secret_helper",
+      "origin": "root/untracked"
+    }
+  ],
+  "negMissing": [
+    "render_to_string"
+  ]
+}

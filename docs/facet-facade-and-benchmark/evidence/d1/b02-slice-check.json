@@ -1,0 +1,12 @@
+{
+  "full_workspace_deny_warn_samples_ms": [
+    20.77,
+    21.43,
+    21.37,
+    20.38,
+    21.07
+  ],
+  "full_workspace_deny_warn_median_ms": 21.07,
+  "fmt_check_single_browser_pkg_ms": 6.72,
+  "moon_build_supports_deny_warn": true
+}

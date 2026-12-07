@@ -1,0 +1,26 @@
+HEAD=d901d2119c9cdebca6155072a1cc155d381cd3a9
+STATUS=?? docs/facet-facade-and-benchmark/
+=== moon fmt --check ./src ===
+Finished. moon: no work to do
+=== moon fmt --check (all subpackages) ===
+FMT_OK src
+FMT_DIFF src/browser_smoke
+FMT_OK src/core
+FMT_OK src/core_browser_test
+FMT_OK src/dom
+FMT_OK src/dom_state
+FMT_OK src/dom_state_browser_test
+FMT_OK src/fuzz
+FMT_OK src/fuzz_browser_test
+FMT_OK src/hydration
+FMT_OK src/ssr
+FMT_OK src/ssr_hydration_browser_test
+FMT_OK src/style
+FMT_OK src/style_browser_test
+FMT_OK src/style_dom
+=== moon test --target js ./src ===
+Total tests: 1, passed: 1, failed: 0.
+=== moon test --target js --release ./src ===
+Total tests: 1, passed: 1, failed: 0.
+=== moon test --target js (full workspace) ===
+Total tests: 565, passed: 565, failed: 0.
