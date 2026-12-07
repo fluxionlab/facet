@@ -1,0 +1,79 @@
+code_checkpoint=f3b5774f7deb41df952358fc01b1e734c7f3b12e
+=== [1] moon info + git diff --exit-code src/style/pkg.generated.mbti ===
+PASS: pkg.generated.mbti zero drift
+=== [2] R-08 boundary audit ===
+docs/facet-content-style/evidence/snapshots/design-d1/facet-content-style-review.md
+docs/facet-content-style/evidence/snapshots/design-d1/facet-content-style.md
+docs/facet-content-style/facet-content-style-acceptance.md
+docs/facet-content-style/facet-content-style-review.md
+docs/facet-content-style/facet-content-style-task.md
+docs/facet-content-style/facet-content-style.md
+docs/facet-content-style/reference/cyrb53-vectors.json
+docs/facet-content-style/retro.md
+src/style/decl.mbt
+src/style/hash.mbt
+src/style/moon.pkg
+src/style/order.mbt
+src/style/pkg.generated.mbti
+src/style/serialize.mbt
+src/style/style_test.mbt
+PASS: R-08 out-of-bounds files = 0
+=== [3] Self-check Node cyrb53 ===
+vectors_verified=6 emoji_class=axs-1uw2kmyhrffF0
+=== [4] C-01 gates ===
+=== [1] rg extern js negative/positive probe ===
+PASS: zero extern "js" in src/style (exit=1)
+PASS: probe confirms rg catches extern "js" on src/dom/dom_js.mbt
+PASS: zero AOP/PathContext in src/style
+=== [2] moon fmt --check ./src/style ===
+Finished. moon: ran 6 tasks, now up to date
+=== [3] 3-target check, test, info ===
+--- target: js ---
+Finished. moon: ran 13 tasks, now up to date
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 13 tasks, now up to date
+--- target: native ---
+Finished. moon: ran 13 tasks, now up to date
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 13 tasks, now up to date
+--- target: wasm-gc ---
+Finished. moon: ran 13 tasks, now up to date
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 13 tasks, now up to date
+=== [4] 3-target .mbti byte-for-byte diff ===
+-rw-r--r--@ 1 camus  staff  1965 Dec  7 10:15 _build/js/debug/check/fluxionlab/facet/style/style.mbti
+-rw-r--r--@ 1 camus  staff  1965 Dec  7 10:15 _build/native/debug/check/fluxionlab/facet/style/style.mbti
+-rw-r--r--@ 1 camus  staff  1965 Dec  7 10:15 _build/wasm-gc/debug/check/fluxionlab/facet/style/style.mbti
+PASS: 3-target .mbti byte-for-byte identical
+=== [5] moon info ./src/style ===
+Finished. moon: no work to do
+=== [5] scripts/ci.sh ===
+==> [0/6] Ensuring local workspace & Playwright dependencies...
+==> [1/6] Checking formatting (moon fmt --check ./src)...
+Finished. moon: no work to do
+==> [2/6] Updating & verifying package interfaces (.mbti)...
+Finished. moon: ran 1 task, now up to date
+==> [3/6] Typechecking JS frontend packages (moon check --deny-warn --target js ./src)...
+Finished. moon: ran 11 tasks, now up to date
+==> [4/6] Checking & testing DOM-free isomorphic packages across native & wasm-gc (when present)...
+Finished. moon: ran 13 tasks, now up to date
+Finished. moon: ran 13 tasks, now up to date
+Total tests: 29, passed: 29, failed: 0.
+Total tests: 29, passed: 29, failed: 0.
+==> [5/6] Running MoonBit JS unit & snapshot test suites (moon test --target js ./src)...
+Total tests: 1, passed: 1, failed: 0.
+==> [6/6] Running real Headless Chromium DOM suites (Playwright)...
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet-content-style/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet-content-style/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet-content-style/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+==> Headless Chromium summary: suites=3 passed=2044 failed=0
+==> All facet CI gates passed.
