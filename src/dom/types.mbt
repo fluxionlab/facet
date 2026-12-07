@@ -836,3 +836,20 @@ pub fn DomRange::set_end_after(self : DomRange, node : DomNode) -> Unit {
 pub fn DomRange::delete_contents(self : DomRange) -> Unit {
   raw_range_delete_contents(self.raw)
 }
+
+///|
+/// Executes `f`, catching any JS runtime abort/exception on `--target js` and
+/// returning `Some(message)` on failure or `None` on normal completion.
+/// On non-JS backends (`native` / `wasm-gc`), invokes `f()` directly and returns `None`.
+pub fn run_catching_abort(f : () -> Unit) -> String? {
+  let mut err_msg : String? = None
+  let failed = raw_run_catching_abort(f, fn(msg) { err_msg = Some(msg) })
+  if failed {
+    match err_msg {
+      Some(m) => Some(m)
+      None => Some("unknown error")
+    }
+  } else {
+    None
+  }
+}

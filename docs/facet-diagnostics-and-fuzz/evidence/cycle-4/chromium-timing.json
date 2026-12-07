@@ -1,0 +1,47 @@
+{
+  "suite": "fuzz_browser_test",
+  "runs": [
+    {
+      "run": 1,
+      "hostWallMs": 231.16,
+      "pageErrors": [],
+      "passed": 1120,
+      "failed": 0,
+      "timing": {
+        "seeds": 32,
+        "totalSteps": 2080,
+        "elapsedMs": 150.59999999403954,
+        "perSeedMs": 4.7062499998137355,
+        "totalElapsedMs": 190.2000000178814
+      }
+    },
+    {
+      "run": 2,
+      "hostWallMs": 233.31,
+      "pageErrors": [],
+      "passed": 1120,
+      "failed": 0,
+      "timing": {
+        "seeds": 32,
+        "totalSteps": 2080,
+        "elapsedMs": 154.80000001192093,
+        "perSeedMs": 4.837500000372529,
+        "totalElapsedMs": 194.5
+      }
+    },
+    {
+      "run": 3,
+      "hostWallMs": 231.16,
+      "pageErrors": [],
+      "passed": 1120,
+      "failed": 0,
+      "timing": {
+        "seeds": 32,
+        "totalSteps": 2080,
+        "elapsedMs": 152.5,
+        "perSeedMs": 4.765625,
+        "totalElapsedMs": 192.30000001192093
+      }
+    }
+  ]
+}

@@ -611,3 +611,9 @@ fn raw_range_set_end_after(_range : RawDomRange, _node : RawDomNode) -> Unit {
 fn raw_range_delete_contents(_range : RawDomRange) -> Unit {
   ()
 }
+
+///|
+fn raw_run_catching_abort(f : () -> Unit, _on_error : (String) -> Unit) -> Bool {
+  f()
+  false
+}

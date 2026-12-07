@@ -303,9 +303,22 @@ fn mount_portal_host(
         Some(r) => r.set(Some(inner_root))
         None => ()
       }
-      ctx.rt.without_owner(fn() {
-        inner_root.render_with_context(bp.content, ctx.context_env)
+      let render_err = ctx.rt.without_owner(fn() {
+        @dom.run_catching_abort(fn() {
+          inner_root.render_with_context(bp.content, ctx.context_env)
+        })
       })
+      match render_err {
+        Some(msg) => {
+          ignore(
+            @dom.run_catching_abort(fn() {
+              Host::destroy(host, direct_empty_node is Some(_))
+            }),
+          )
+          abort(msg)
+        }
+        None => ()
+      }
       if !ctx.gen.alive || host.destroyed {
         if bp.destroy_on_unmount {
           host.inner_root = None
@@ -358,13 +371,22 @@ fn attach_portal_host_hydrate(
         Some(r) => r.set(Some(inner_root))
         None => ()
       }
-      ctx.rt.without_owner(fn() {
-        inner_root.hydrate_with_context(
-          bp.content,
-          portal_adapter,
-          ctx.context_env,
-        )
+      let hyd_err = ctx.rt.without_owner(fn() {
+        @dom.run_catching_abort(fn() {
+          inner_root.hydrate_with_context(
+            bp.content,
+            portal_adapter,
+            ctx.context_env,
+          )
+        })
       })
+      match hyd_err {
+        Some(msg) => {
+          ignore(@dom.run_catching_abort(fn() { Host::destroy(host, true) }))
+          abort(msg)
+        }
+        None => ()
+      }
       if !ctx.gen.alive || host.destroyed {
         if bp.destroy_on_unmount {
           host.inner_root = None
@@ -389,9 +411,18 @@ fn attach_portal_host_hydrate(
         Some(r) => r.set(Some(inner_root))
         None => ()
       }
-      ctx.rt.without_owner(fn() {
-        inner_root.render_with_context(bp.content, ctx.context_env)
+      let fb_err = ctx.rt.without_owner(fn() {
+        @dom.run_catching_abort(fn() {
+          inner_root.render_with_context(bp.content, ctx.context_env)
+        })
       })
+      match fb_err {
+        Some(msg) => {
+          ignore(@dom.run_catching_abort(fn() { Host::destroy(host, true) }))
+          abort(msg)
+        }
+        None => ()
+      }
       if !ctx.gen.alive || host.destroyed {
         if bp.destroy_on_unmount {
           host.inner_root = None
