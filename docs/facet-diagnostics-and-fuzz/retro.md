@@ -111,3 +111,56 @@
 - **本轮用量**：无。
 - **活动墙钟**：~12 min。
 - **下一步**：交验收者执行第 1 圈独立验收；通过后进入 `M-01.2`（扩充至 32 种子 × 60–100 步与浏览器负向注入校验）。
+
+## c1-dispatch-acceptor · 主 agent（派发第 1 圈验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-01.1` 检查点提交 `47816e9` / `a1fe32e`（已推送 `origin/facet-diagnostics-and-fuzz`）与验收记录「工作者提案」齐全；派发第 1 圈验收者（模型 Gemini 4 Neon / High）在干净克隆上独立复验 `M-01.1`。
+- **本轮用量**：无。
+- **下一步**：等待第 1 圈验收者返回验收结论。
+
+## c1 · 验收者（M-01.1）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`接受`（`cycle` 推进至 `1/8`，`progress` 更新为 `m01-checks-open(down): 5, 3`，`M-01` 按计划保持 `开放`，`next-step` 推进至 `M-01.2`）。
+- **对上一轮预期的核对**：
+  1. `d1` 独立评审预期 1（`src/fuzz/` 与 `src/fuzz_browser_test/` 显式子包门禁 + `bash scripts/ci.sh` 在真实 Headless Chromium 下跑通 5 种子 × 60 步 `failed=0`、双层归零、既有 3 套件零退化）：**命中**（在独立干净克隆 `/tmp/facet-accept-c1` 上复跑全部显式门禁零警告通过：`moon test --target js ./src/fuzz` `5/5`，加测 `native`/`wasm-gc` 各 `5/5`；`bash scripts/ci.sh` 4 套件 `2126/2126`，其中 `fuzz_browser_test: passed=82 failed=0`，`browser_smoke=1`、`core_browser_test=1322`、`ssr_hydration_browser_test=721` 零退化）。
+  2. `d1` 独立评审预期 2（`evidence/cycle-1/` 记录 5 种子 × 60 步真实 Chromium 耗时，推算 32 种子 `< 10s`）：**命中**（独立在干净克隆两次运行 Headless Chromium 实测页面内耗时 `43.30 ms` / `42.70 ms`、`8.54–8.66 ms/seed`，宿主墙钟 `74.63–77.11 ms`，与 `evidence/cycle-1/chromium-timing.json` 一致，外推 32 种子 `28×60 + 4×100` 步约 `~300 ms`，远低于 `5000ms` 目标与 `15000ms` 硬限）。
+  3. `d1` 独立评审预期 3（`git diff --name-only b8a5fd3a..HEAD` 零越界目录）：**命中**（仅包含 `src/fuzz/`、`src/fuzz_browser_test/` 与 `docs/facet-diagnostics-and-fuzz/`，零越界改动）。
+  4. 预计投入（工作者 `1` 步 `~12–16 min` + 验收者 `1` 圈 `~5–6 min`）：**命中**（工作者实际 `~12 min`，验收者实际 `~4 min`）。
+  5. 对抗性审查与负向探针：在干净克隆临时向 `seed=3 step=10` Hydrate Portal 容器注入脏节点并篡改 `seed=4` CSR `ReusableHost` `<input>` 值，确认差分校验器与 `check_reusable_identity` 精准捕获并输出 `seed=3 step=10 op=move_reusable(owner=9) diff=hydrate_vs_oracle`、`portal[p0] child_count == 1` 与 `reusable <input> value lost`；另核查 5 种子实测 `splice_reported_oob=3 == splice_real_oob=3`，并记录 1 项非阻塞观察供 `M-01.2` 顺带修紧（`BatchMulti` 内子操作按实时长度统计 `list_splice_neg_or_oob`）。
+- **本轮写下的预期与预计投入**：
+  1. `M-01.2` 工作者将 `src/fuzz_browser_test/` 扩充至 32 个确定性种子（`28×60` 步 + `4×100` 步，交替开关 `dev_diagnostics`）、加入浏览器内负向 `seed/step/op` 差分注入断言并修紧 `BatchMulti` 实时长度覆盖计数，`C-01` 全部 5 条门禁与 `bash scripts/ci.sh` 全绿（`failed=0`，既有 3 套件零退化）；
+  2. `evidence/cycle-2/` 记录 32 种子真实 Chromium 耗时 `< 5000ms`（硬线 `< 10000ms`），每轮双层诊断归零，且 `M-01` 标为 `待审`；
+  3. `git diff --name-only b8a5fd3a..HEAD` 零越界改动（若 32 种子打出基础包 Bug 已附先红后绿回归并通过三后端门禁）；
+  4. 预计投入：工作者 `1` 步（`~8–12 min`）+ 验收者 `1` 圈（`~5–6 min`）。
+- **偏离说明**：无。
+- **证据位置**：干净克隆 `/tmp/facet-accept-c1`（已清理）独立复跑输出（`moon test --target js ./src/fuzz` `5/5`、`native`/`wasm-gc` 各 `5/5`、`bash scripts/ci.sh` `4` 套件 `2126/2126`、独立 Chromium 计时 `43.30 ms` / `42.70 ms`、Portal & ReusableHost 负向探针捕获）、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md`（状态头）。
+- **本轮用量**：无。
+- **活动墙钟**：~4 min。
+- **下一步**：交回主 agent 派发新工作者执行 `M-01.2`。
+
+## c2-dispatch-worker · 主 agent（派发 M-01.2 工作者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：第 1 圈验收结论 `接受`（`m01-checks-open: 5 -> 3`），已核对状态头与验收记录「下一步要达成的结果」完全一致；派发新工作者（模型 Gemini 4 Neon / High）执行 `M-01.2`（扩至 32 种子 × 60–100 步、浏览器内负向 `seed/step/op` 注入断言、`BatchMulti` 覆盖口径收紧与 `M-01` 收口待审）。
+- **本轮用量**：无。
+- **下一步**：等待 `M-01.2` 工作者完成并留下检查点提交与「工作者提案」。
+
+## c2 · 工作者（M-01.2）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-01.2` 并留下代码检查点提交 `d97cf21c2d9dc1a29bf3029b7eac4d555e88695c`（已将设计文档中 `M-01` 标为 `待审`）。修正了 `src/fuzz/` 中 `BatchMulti` 子操作实时长度覆盖统计口径（新增 `OpCoverageStats::record_and_apply` 与 2 组单测，`js`/`native`/`wasm-gc` 三后端均 `7/7` 通过）；将 `src/fuzz_browser_test/` 扩充至 **32 个不同确定性种子**（`28×60 + 4×100` 共 `2080` 步，交替开关 `dev_diagnostics`）并新增 3 类真实浏览器内负向 `seed / step / op` 差分注入用例（主树 CSR 篡改、Portal Hydrate 篡改与双轨异向篡改，均验证零污染、零残留与双层诊断归零）。全部 `C-01` 门禁与 `bash scripts/ci.sh` 全绿（4 套件 `2619/2619`，`fuzz_browser_test: passed=575 failed=0`），3 轮 Chromium 实测 32 种子耗时 `148.8–149.4 ms`（总 `165.8–166.9 ms`），零越界改动。
+- **对上一轮预期的核对**：
+  1. `c1` 验收者预期 1（`src/fuzz/` `BatchMulti` 实时覆盖口径修正 + 单测与 `src/fuzz_browser_test/` 32 种子 + 浏览器负向 `seed/step/op` 注入通过 `C-01` 全部 5 条命令与 `bash scripts/ci.sh` 全绿）：**命中**（`evidence/cycle-2/m01-2-gates.log`）。
+  2. `c1` 验收者预期 2（`evidence/cycle-2/` 记录 32 种子真实 Chromium 耗时 `< 5000ms`、每轮双层诊断归零、标 `M-01` 为 `待审`）：**命中**（3 轮实测 `148.8–149.4 ms` / 总 `165.8–166.9 ms`，见 `evidence/cycle-2/chromium-timing.json`）。
+  3. `c1` 验收者预期 3（`git diff --name-only b8a5fd3a..HEAD` 零越界改动）：**命中**（仅含 `src/fuzz/`、`src/fuzz_browser_test/` 与 `docs/facet-diagnostics-and-fuzz/`）。
+  4. 预计投入（工作者 `1` 步 `~8–12 min`）：**命中**（实际活动墙钟 `~5 min`）。
+- **本轮写下的预期与预计投入**：
+  1. 第 2 圈验收者在干净克隆上复验 `C-01` 全部 5 条门禁与 `bash scripts/ci.sh` 全绿，确认 32 种子零分歧、浏览器内负向 `seed/step/op` 注入通过、实测耗时 `< 5000ms` 及每轮双层诊断归零，判 `接受` 并将 `M-01` 标为 `已完成`、退休 `R-02` 与 `R-03`、切换 `next-step` 至 `M-02.1`；
+  2. 预计投入：验收者 `1` 圈（`~5–6 min`）。
+- **偏离说明**：无（提交前额外执行了临时负向自查：在 100 步种子 `seed=29 step=85` 篡改 Hydrate 行属性 `data-lbl="PROBE_MUTATED"` 验证精确报出 `seed=29 step=85 op=inner[2].set(0) diff=hydrate_vs_oracle` 并变红，还原后全绿，证据见 `evidence/cycle-2/self-check-negative.log`）。
+- **证据位置**：`docs/facet-diagnostics-and-fuzz/evidence/cycle-2/m01-2-gates.log`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-2/chromium-timing.json`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-2/self-check-negative.log`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md`（工作者提案）、commit `d97cf21c2d9dc1a29bf3029b7eac4d555e88695c`。
+- **本轮用量**：无。
+- **活动墙钟**：~5 min。
+- **下一步**：交第 2 圈验收者独立核验 `M-01` 待审交付；通过后进入 `M-02.1`。

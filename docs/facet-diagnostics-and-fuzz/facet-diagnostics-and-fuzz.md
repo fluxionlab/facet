@@ -1,13 +1,13 @@
 ```text
 status: 实现中
 design-round: 1/3
-cycle: 0/8
+cycle: 1/8
 current-milestone: M-01
 milestones: 0/3
 risks: 1/5
-progress: m01-checks-open(down): 5
+progress: m01-checks-open(down): 5, 3
 reentries: 0
-next-step: M-01.1：创建 src/fuzz/（纯确定性 PRNG、5 类复合状态模型、12 种 RxList 操作生成器、Oracle、结构化 DOM 序列化器与 seed/step/op 失败格式）及 moon test 单测，并创建 src/fuzz_browser_test/ 在真实 Headless Chromium 跑通 5 种子 × 60 步 CSR × SSR/Hydrate 双轨差分竖切、实测单种子耗时并核验每轮双层诊断归零
+next-step: M-01.2：将 src/fuzz_browser_test/ 扩充至 32 个不同确定性种子（28×60 步 + 4×100 步，交替开关 dev_diagnostics），加入浏览器内负向 seed/step/op 差分注入断言，修复 BatchMulti 内 splice OOB 覆盖计数口径，验证全部 5 项 M-01 完成条件（双轨零差异、每轮双层诊断归零、Chromium 耗时 < 10s、全显式子包门禁与 bash scripts/ci.sh 全绿）并标 M-01 为待审
 ```
 
 # Facet 诊断硬化与双轨差分 Fuzz 验证套件 — 设计文档
@@ -181,7 +181,7 @@ next-step: M-01.1：创建 src/fuzz/（纯确定性 PRNG、5 类复合状态模�
 
 | 里程碑 | 状态 | 前置 | 覆盖要求 | 退休风险 | 进度量 | 估算圈数及依据 |
 |---|---|---|---|---|---|---|
-| **M-01** | 开放 | 无 | `R-01..R-05`, `R-08`(部分) | `R-02`, `R-03` | `m01-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留深水区 Bug/对抗收敛） |
+| **M-01** | 待审 | 无 | `R-01..R-05`, `R-08`(部分) | `R-02`, `R-03` | `m01-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留深水区 Bug/对抗收敛） |
 | **M-02** | 开放 | `M-01` | `R-05..R-08` | `R-04` | `m02-checks-open(down)`（初值 `5`） | `3` 圈（2 步实现 + 1 圈预留异常恢复/三后端对抗收敛） |
 | **M-03** | 开放 | `M-02` | `R-08`, `R-09` | `R-05` | `m03-checks-open(down)`（初值 `3`） | `2` 圈（1 步合并 `origin/main` + PR 合入 + 1 圈预留冲突/收尾） |
 
