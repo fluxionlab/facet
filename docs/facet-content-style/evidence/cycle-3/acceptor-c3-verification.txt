@@ -1,0 +1,126 @@
+=== Acceptor Cycle 3 Independent Clean-Clone Verification ===
+Timestamp: 2026-12-07T03:03:15Z
+Clone HEAD: 0779e16716dad4f2b05e3f6aeb546ec9329f16aa
+Code Checkpoint: 400587840abad2f34dc410a5941e38cef523c960
+
+=== 1. C-01: Zero extern js in src/style ===
+PASS: zero extern js in src/style (rg exit=1)
+
+=== 2. C-01 / C-02: Explicit moon fmt --check ./src/style ./src/style_dom ./src/style_browser_test ===
+Finished. moon: ran 20 tasks, now up to date
+PASS: moon fmt --check
+
+=== 3. C-01: 3-target check/test/info for ./src/style ===
+--- target=js ---
+Finished. moon: ran 16 tasks, now up to date
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 13 tasks, now up to date
+--- target=native ---
+Finished. moon: ran 15 tasks, now up to date
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 14 tasks, now up to date
+--- target=wasm-gc ---
+Finished. moon: ran 15 tasks, now up to date
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 14 tasks, now up to date
+
+=== 4. C-01: Byte-identical 3-target style.mbti & zero drift ===
+    1965 _build/js/debug/check/fluxionlab/facet/style/style.mbti
+    1965 _build/native/debug/check/fluxionlab/facet/style/style.mbti
+    1965 _build/wasm-gc/debug/check/fluxionlab/facet/style/style.mbti
+    5895 total
+Finished. moon: no work to do
+PASS: 3-target style.mbti byte-identical & zero drift
+
+=== 5. C-02: Explicit ./src/style_dom & ./src/style_browser_test check/test/info ===
+Finished. moon: ran 21 tasks, now up to date
+Total tests: 11, passed: 11, failed: 0.
+Finished. moon: ran 17 tasks, now up to date
+PASS: style_dom & style_browser_test check/test/info
+
+=== 6. Full gate: bash scripts/ci.sh ===
+==> [0/6] Ensuring local workspace & Playwright dependencies...
+==> [1/6] Checking formatting (moon fmt --check ./src)...
+Finished. moon: ran 3 tasks, now up to date
+==> [2/6] Updating & verifying package interfaces (.mbti)...
+Finished. moon: ran 2 tasks, now up to date
+==> [3/6] Typechecking JS frontend packages (moon check --deny-warn --target js ./src)...
+Finished. moon: ran 12 tasks, now up to date
+==> [4/6] Checking & testing DOM-free isomorphic packages across native & wasm-gc (when present)...
+Finished. moon: ran 14 tasks, now up to date
+Finished. moon: ran 14 tasks, now up to date
+Total tests: 29, passed: 29, failed: 0.
+Total tests: 29, passed: 29, failed: 0.
+==> [5/6] Running MoonBit JS unit & snapshot test suites (moon test --target js ./src)...
+Total tests: 1, passed: 1, failed: 0.
+==> [6/6] Running real Headless Chromium DOM suites (Playwright)...
+Finished. moon: ran 13 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /private/tmp/facet-style-accept-3/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: ran 4 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /private/tmp/facet-style-accept-3/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: ran 4 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /private/tmp/facet-style-accept-3/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: ran 4 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /private/tmp/facet-style-accept-3/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=246 failed=0
+==> Headless Chromium summary: suites=4 passed=2290 failed=0
+==> All facet CI gates passed.
+
+=== 7. R-08: Boundary audit (d5fdc1e2999f32b55f7094d905878ba6fcf80ff2..HEAD) ===
+Total changed files: 36
+PASS: R-08 out-of-bounds file count = 0
+
+=== 8. Clean-clone git status check after all runs ===
+## facet-content-style...origin/facet-content-style
+
+=== 9. Independent Adversarial Mutation & Edge-Case Probes (in temp clean clone) ===
+--- Probe A: Mutate Condition (b) in src/style_dom/manager.mbt to verify discriminative power ---
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /private/tmp/facet-style-accept-3/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: ran 4 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /private/tmp/facet-style-accept-3/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=242 failed=4
+    FAIL: ssr-head-7b: Condition (b) promoted & removed monolithic SSR <style> (actual=1, expected=0)
+    FAIL: ssr-head-7b: 3 ordered dynamic <style> nodes in <head> (actual=1, expected=3)
+    FAIL: ssr-head-7b: <head> order is strictly [s_t0, s_t1, s_t2_color] (actual=axs-vyxadehoqhF1, expected=axs-291o2xkfb37F0,axs-vyxadehoqhF1,axs-2dke7p9fyx5F2)
+    FAIL: ssr-head-7b: t12 color is s_t2_color (tier 2 > tier 1) (actual=rgb(0, 140, 40), expected=rgb(180, 40, 20))
+==> Headless Chromium summary: suites=4 passed=2286 failed=4
+PASS: Condition (b) mutation caught by style_browser_test (exit!=0)
+--- Probe B: Mutate release_internal DOM removal to verify zero-residual gate ---
+    FAIL: drift-10c: full zero-residual cleanup (dyn_dom=32, ssr_dom=0, style_entries=0, style_refs=0, style_dyn=0, style_ssr=0, style_claimed=0, style_unscoped=0, facet_hosts=0, facet_bindings=0, facet_listeners=0, delta_atoms=0, delta_effects=0, delta_scopes=0)
+    FAIL: hosts-11a: full zero-residual cleanup (dyn_dom=42, ssr_dom=0, style_entries=0, style_refs=0, style_dyn=0, style_ssr=0, style_claimed=0, style_unscoped=0, facet_hosts=0, facet_bindings=0, facet_listeners=0, delta_atoms=0, delta_effects=0, delta_scopes=0)
+    FAIL: hosts-11b: zero duplicate dynamic styles (actual=42, expected=0)
+    FAIL: hosts-11b: mid dyn_dom == 0 (actual=46, expected=0)
+    FAIL: hosts-11b: full zero-residual cleanup after remount (dyn_dom=49, ssr_dom=0, style_entries=0, style_refs=0, style_dyn=0, style_ssr=0, style_claimed=0, style_unscoped=0, facet_hosts=0, facet_bindings=0, facet_listeners=0, delta_atoms=0, delta_effects=0, delta_scopes=0)
+    FAIL: hosts-11c: default manager full zero-residual cleanup (dyn_dom=49, ssr_dom=0, style_entries=0, style_refs=0, style_dyn=0, style_ssr=0, style_claimed=0, style_unscoped=0, facet_hosts=0, facet_bindings=0, facet_listeners=0, delta_atoms=0, delta_effects=0, delta_scopes=0)
+    FAIL: neg-12a: 0 dynamic <style> DOM nodes leaked (actual=49, expected=0)
+    FAIL: neg-12a: clean after destroy + mgr.clear() (dyn_dom=49, ssr_dom=0, style_entries=0, style_refs=0, style_dyn=0, style_ssr=0, style_claimed=0, style_unscoped=0, facet_hosts=0, facet_bindings=0, facet_listeners=0, delta_atoms=0, delta_effects=0, delta_scopes=0)
+    FAIL: neg-12b: 1 dynamic <style> node in DOM (actual=50, expected=1)
+    FAIL: neg-12b: <style> node still in DOM while h2 active (actual=50, expected=1)
+    FAIL: neg-12b: clean after releasing h2 (dyn_dom=50, ssr_dom=0, style_entries=0, style_refs=0, style_dyn=0, style_ssr=0, style_claimed=0, style_unscoped=0, facet_hosts=0, facet_bindings=0, facet_listeners=0, delta_atoms=0, delta_effects=0, delta_scopes=0)
+    FAIL: neg-12c: total document dynamic <style> == 1 (none leaked to <head>) (actual=51, expected=1)
+    FAIL: neg-12c: custom target container cleaned to 0 (actual=1, expected=0)
+    FAIL: neg-12c: isolated target manager clean (dyn_dom=51, ssr_dom=0, style_entries=0, style_refs=0, style_dyn=0, style_ssr=0, style_claimed=0, style_unscoped=0, facet_hosts=0, facet_bindings=0, facet_listeners=0, delta_atoms=0, delta_effects=0, delta_scopes=0)
+==> Headless Chromium summary: suites=4 passed=2232 failed=58
+PASS: DOM leak mutation caught by style_browser_test (exit!=0)
+--- Probe C: Adversarial Chromium scenario (partially-used <head> SSR [t0, t2] + dynamic t1 + deferred branch t2) ---
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /private/tmp/facet-style-accept-3/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: ran 3 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /private/tmp/facet-style-accept-3/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=257 failed=0
+==> Headless Chromium summary: suites=4 passed=2301 failed=0
+PASS: Adversarial deferred SSR entry probe passed (257/257)

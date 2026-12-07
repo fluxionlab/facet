@@ -1,0 +1,11 @@
+import {
+  "fluxionlab/delta",
+  "fluxionlab/facet/dom",
+  "fluxionlab/facet/core",
+  "fluxionlab/facet/style",
+  "fluxionlab/facet/hydration",
+}
+
+import {
+  "fluxionlab/facet/ssr",
+} for "test"

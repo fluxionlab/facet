@@ -1,0 +1,80 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "fluxionlab/facet/style"
+
+import {
+  "fluxionlab/facet/core",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const CONTENT_STYLE_ID_PREFIX : String = "axs-"
+
+pub fn at_rule(String, Array[StyleDecl]) -> StyleDecl
+
+pub fn compare_entries(@core.StyleSheetEntry, @core.StyleSheetEntry) -> Int32
+
+pub fn compare_style_sheet_order(StyleSheetOrder, StyleSheetOrder) -> Int32
+
+pub fn content_style_id(String, order_tier? : Int32) -> String
+
+pub fn css(Array[StyleDecl], order_tier? : Int32) -> @core.StyleSheetEntry
+
+pub fn css_layers(Array[Array[StyleDecl]]) -> Array[@core.StyleSheetEntry]
+
+pub fn group(Array[StyleDecl]) -> StyleDecl
+
+pub fn hash_style_content(String) -> String
+
+pub fn hash_style_content_u64(String) -> UInt64
+
+pub fn is_acceptable_single_css_rule(String) -> Bool
+
+pub fn keyframes(Array[(String, Array[StyleDecl])]) -> StyleDecl
+
+pub fn media(String, Array[StyleDecl]) -> StyleDecl
+
+pub fn nest(String, Array[StyleDecl]) -> StyleDecl
+
+pub fn prop(String, String) -> StyleDecl
+
+pub fn prop_int(String, Int32, unit? : String) -> StyleDecl
+
+pub fn prop_list(String, Array[String]) -> StyleDecl
+
+pub fn prop_num(String, Double, unit? : String) -> StyleDecl
+
+pub fn prop_opt(String, String?) -> StyleDecl
+
+pub fn prop_unit(String, Double, String) -> StyleDecl
+
+pub fn prop_unit_int(String, Int32, String) -> StyleDecl
+
+pub fn style_sheet_order(@core.StyleSheetEntry) -> StyleSheetOrder
+
+pub fn when(Bool, Array[StyleDecl]) -> StyleDecl
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum StyleDecl {
+  Empty
+  Prop(String, String)
+  PropList(String, Array[String])
+  Nest(String, Array[StyleDecl])
+  AtRule(String, Array[StyleDecl])
+  Keyframes(Array[(String, Array[StyleDecl])])
+  Group(Array[StyleDecl])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StyleSheetOrder {
+  order_tier : Int32
+  order_sub : Int32
+  order_key : String
+  class_name : String
+}
+
+// Type aliases
+
+// Traits

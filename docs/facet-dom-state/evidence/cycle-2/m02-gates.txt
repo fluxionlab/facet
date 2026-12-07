@@ -1,0 +1,59 @@
+=== [1/8] moon fmt --check ./src ./src/dom_state ./src/dom_state_browser_test ===
+Finished. moon: ran 19 tasks, now up to date
+EXIT=0
+=== [2/8] moon info --target js ./src ./src/dom_state ./src/dom_state_browser_test && git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti' ===
+Finished. moon: ran 1 task, now up to date
+EXIT=0
+=== [3/8] moon check --deny-warn --target js ./src/dom_state ./src/dom_state_browser_test ===
+Finished. moon: ran 17 tasks, now up to date
+EXIT=0
+=== [4/8] moon test --target js ./src/dom_state ===
+Total tests: 9, passed: 9, failed: 0.
+EXIT=0
+=== [5/8] moon test --target js --release ./src/dom_state ===
+Total tests: 9, passed: 9, failed: 0.
+EXIT=0
+=== [6/8] bash scripts/ci.sh ===
+==> [0/6] Ensuring local workspace & Playwright dependencies...
+==> [1/6] Checking formatting (moon fmt --check ./src)...
+Finished. moon: no work to do
+==> [2/6] Updating & verifying package interfaces (.mbti)...
+Finished. moon: ran 10 tasks, now up to date
+==> [3/6] Typechecking JS frontend packages (moon check --deny-warn --target js ./src)...
+Finished. moon: ran 11 tasks, now up to date
+==> [4/6] Checking & testing DOM-free isomorphic packages across native & wasm-gc (when present)...
+Finished. moon: no work to do
+Finished. moon: no work to do
+Total tests: 18, passed: 18, failed: 0.
+Total tests: 18, passed: 18, failed: 0.
+==> [5/6] Running MoonBit JS unit & snapshot test suites (moon test --target js ./src)...
+Total tests: 1, passed: 1, failed: 0.
+==> [6/6] Running real Headless Chromium DOM suites (Playwright)...
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+==> Headless Chromium summary: suites=4 passed=2474 failed=0
+==> All facet CI gates passed.
+EXIT=0
+=== [7/8] moon build --target js --release ./src/dom_state_browser_test + C-02 Release Headless Chromium ===
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet-dom-state/_build/js/release/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+{"release_summary":{"suite":"dom_state_browser_test","passed":430,"failed":0,"failures":[]},"pageErrors":[]}
+EXIT=0
+=== [8/8] Strong isolation path gate ===
+ISOLATION_OK: 26
+EXIT=0
