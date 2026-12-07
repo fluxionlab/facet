@@ -105,3 +105,53 @@
 - **本轮用量**：无。
 - **活动墙钟**：~9 min。
 - **下一步**：交付主 agent 派发 `cycle 1` 独立验收者复验 `M-01`。
+
+## c1-dispatch-acceptor · 主 agent（派发第 1 圈验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-01.1` 检查点提交（`f3b5774` / `b3656b1`，已推送 `origin/facet-content-style`）与「工作者提案」齐全，`M-01` 已标为 `待审`；派发第 1 圈独立验收者（`Acceptor c1`，模型 Gemini 4 Neon / High）。
+- **本轮用量**：无。
+- **下一步**：等待第 1 圈验收者返回验收结论。
+
+## c1-acceptor · 验收者（第 1 圈，`M-01` / `M-01.1`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：**接受**（`M-01` 标为 `已完成`，`R-01` 标为 `已退休`，`milestones: 1/3`，`risks: 2/4`，`cycle: 1/6`；`m01-checks-open(down)` 归 `0` 后切入 `M-02` 并以实测初值 `6` 换量为 `m02-checks-open(down)`；推进至 `M-02.1`）。
+- **对上一轮预期的核对**（在干净克隆 `/tmp/facet-style-accept-1`、`b3656b1` 上独立核验，核验后已清理临时克隆）：
+  1. `cycle 1` 预期 1（三后端零警告、6 组 `cyrb53` 黄金向量一致、三后端 `style.mbti` 逐字节一致、零 `extern "js"`）：**命中**（`js`/`native`/`wasm-gc` 均 `11/11` 通过、三份 `.mbti` 各 `1965` 字节零差异、`rg -n 'extern "js"' src/style` 退出码 `1`，负向注入 `extern "js"` 被检出，Node 独立重算 6/6 黄金向量与 `axs-1uw2kmyhrffF0` 逐字节匹配；证据：`docs/facet-content-style/evidence/cycle-1/acceptor-c1-verification.txt`）。
+  2. `cycle 1` 预期 2（全语法分支、防逃逸与 `</style` 负例拦截、`@ssr.render_to_string` 主树 + `Portal` 集成）：**命中**（11 组单测 + 独立三后端对抗探针 12/12 全部通过；另记录一项未掩盖当前树成员的开放文本构造观察于验收记录，不阻塞 `M-01`）。
+  3. `cycle 1` 预期 3（`bash scripts/ci.sh` 全 6 道门禁全绿、3 组 Chromium 2044 断言无退化、`R-08` 越界文件数为 `0`）：**命中**（`bash scripts/ci.sh` 退出码 `0`，`native`/`wasm-gc` `29/29`，Chromium `suites=3 passed=2044 failed=0`，变更仅限 `src/style/` 与 `docs/facet-content-style/`）。
+  4. 工作者投入与偏离核对：实际 `~9 min` 低于预计 `15–20 min` 且全部预期命中；证据文件改用 `.txt` 规避 `.gitignore` 忽略 `*.log` 的做法满足干净克隆可读目的。
+- **本轮写下的预期与预计投入**：
+  1. `src/style_dom/` 在 `--target js` 下零警告通过 `moon fmt --check`、`moon check --deny-warn`、`moon test` 与 `moon info`（`.mbti` 零未提交漂移），公开 API 覆盖 `D-05`、`D-06`、`D-07` 全部核心能力。
+  2. `src/style_dom/` 单测验证 SSR 零 DOM 透传与 `@ssr.render_to_string` 联调、词法安全 `axs-*` 扫描、`StyleRetainedDiagnostics` 负向/正向断言与 `StyleHandle::release()` 幂等性。
+  3. `bash scripts/ci.sh` 全 6 道门禁全绿无退化且 `R-08` 越界文件数为 `0`。
+  4. 预计投入：工作者 `M-02.1` 约 `15–20 min`；`cycle 2` 独立验收约 `6–8 min`。
+- **偏离与换量说明**：无流程偏离；换量理由：`M-01` 已于本圈完成且 `m01-checks-open(down)` 归 `0`，按里程碑切换规范以实测初值 `6`（`src/style_dom/` 与 `src/style_browser_test/` 尚未建立）重定义为 `m02-checks-open(down)`。
+- **证据位置**：`docs/facet-content-style/evidence/cycle-1/acceptor-c1-verification.txt`、`docs/facet-content-style/facet-content-style-acceptance.md`、`docs/facet-content-style/facet-content-style.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~5 min。
+- **下一步**：主 agent 派发工作者执行 `M-02.1`（实现 `src/style_dom/` 与 JS 单测）。
+
+## c2-dispatch-worker · 主 agent（派发 M-02.1 工作者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：第 1 圈验收结论为 `接受`（`M-01` 已完成、`R-01` 已退休，`milestones: 1/3`，`risks: 2/4`，`current-milestone: M-02`）；已核对状态头 `next-step` 与验收记录「下一步要达成的结果」一致，派发新工作者 `Worker M-02.1`（模型 Gemini 4 Neon / High）。
+- **本轮用量**：无。
+- **下一步**：等待 `M-02.1` 工作者完成检查点提交与「工作者提案」。
+
+## c2-worker · 工作者（M-02.1）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-02.1` 全部实现、自查与门禁验证（代码检查点 `96b45cb461992ad74608820a6b147a44d0f2a84d`），`M-02` 按计划保持 `开放`（待 `M-02.2` 补齐真实 Chromium 套件 `src/style_browser_test/` 后再标 `待审`），已在验收记录末尾提交「工作者提案」并推送至 `origin facet-content-style`。
+- **对上一轮预期的核对**：
+  1. `cycle 2` 预期 1（`src/style_dom/` 在 `--target js` 零警告通过 `moon fmt --check`、`moon check --deny-warn`、`moon test`、`moon info` `.mbti` 零漂移，公开 API 覆盖 `D-05`/`D-06`/`D-07`）：自测全部达成（`11/11` 通过，0 警告，`.mbti` 0 diff；待独立验收者核定）。
+  2. `cycle 2` 预期 2（单测验证 SSR 零 DOM 透传与 `@ssr.render_to_string` 联调、词法安全 `axs-*` 扫描、`StyleRetainedDiagnostics` 负向/正向断言与 `StyleHandle::release()` 幂等性）：自测全部达成（黑盒 4 组 + MockDOM 白盒 7 组全绿）。
+  3. `cycle 2` 预期 3（`bash scripts/ci.sh` 全 6 道门禁无退化、`R-08` 越界文件数为 `0`）：自测全部达成（`src/style/` 三后端 `11/11` 与 `style.mbti` 一致、`ci.sh` `native`/`wasm-gc` `29/29` + Chromium `2044/2044`、`R-08` 越界 `0`）。
+  4. 投入预期（预计 `15–20 min`）：实际活动墙钟 `~14 min`。
+- **本轮写下的预期与预计投入**：以独立验收者复验结论为准；预期 `cycle 2` 独立验收在干净克隆复跑 `src/style_dom/` 门禁、`src/style/` 三后端检查、`bash scripts/ci.sh` 与 `R-08` 审计全绿并推进至 `M-02.2`（预计 `~6–8 min`）。
+- **偏离说明**：无（证据文件使用 `.txt` 规避 `.gitignore` 忽略 `*.log`，确保干净克隆内可读）。
+- **证据位置**：`docs/facet-content-style/evidence/cycle-2/m02-1-verification.txt`、`docs/facet-content-style/facet-content-style-acceptance.md`（`## 工作者提案`）、代码检查点 `96b45cb461992ad74608820a6b147a44d0f2a84d`。
+- **本轮用量**：无。
+- **活动墙钟**：~14 min。
+- **下一步**：交付主 agent 派发 `cycle 2` 独立验收者复验 `M-02.1`。

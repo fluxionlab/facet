@@ -1,0 +1,51 @@
+Cycle 1 Independent Acceptance Verification (M-01 / M-01.1)
+===========================================================
+Clean clone path: /tmp/facet-style-accept-1 (removed after verification)
+Verified commit: b3656b18a405ebfc30fe4d38b026e4400bbca463 (code checkpoint f3b5774f7deb41df952358fc01b1e734c7f3b12e)
+Baseline commit: d5fdc1e2999f32b55f7094d905878ba6fcf80ff2
+
+1. R-08 Boundary Audit:
+   git diff --name-only d5fdc1e2999f32b55f7094d905878ba6fcf80ff2..HEAD
+   Changed files: 7 files in src/style/, 9 files in docs/facet-content-style/
+   Out-of-bounds files: 0 (PASS)
+
+2. R-01 Zero extern "js" & Zero AOP/PathContext:
+   rg -n 'extern "js"' src/style -> exit 1 (0 matches, PASS)
+   rg -n 'PathContext|detachStyledChildren|listenerBoundArgs' src/style -> exit 1 (0 matches, PASS)
+   Negative check: injected temporary extern "js" file -> rg caught line 1 (PASS)
+
+3. Formatting & 3-Target Compile/Test/.mbti Byte-Identity (C-01):
+   moon fmt --check ./src/style -> exit 0 (PASS)
+   js:      moon check --deny-warn (0 warn), moon test (11/11 passed), moon info -> style.mbti 1965 bytes
+   native:  moon check --deny-warn (0 warn), moon test (11/11 passed), moon info -> style.mbti 1965 bytes
+   wasm-gc: moon check --deny-warn (0 warn), moon test (11/11 passed), moon info -> style.mbti 1965 bytes
+   diff -u _build/js/.../style.mbti _build/native/.../style.mbti -> exit 0 (0 diff, PASS)
+   diff -u _build/js/.../style.mbti _build/wasm-gc/.../style.mbti -> exit 0 (0 diff, PASS)
+   moon info ./src/style && git diff --exit-code -- src/style/pkg.generated.mbti -> exit 0 (PASS)
+
+4. Independent Node cyrb53 Recomputation (R-01 Risk Retirement):
+   All 6 untruncated vectors in docs/facet-content-style/reference/cyrb53-vectors.json verified (6/6 match)
+   Composite BMP CJK + astral emoji signature verified: axs-1uw2kmyhrffF0 (exact match)
+
+5. Full CI Gate (bash scripts/ci.sh):
+   [0/6] ensure-deps -> OK
+   [1/6] moon fmt --check ./src -> OK
+   [2/6] moon info + .mbti drift check -> OK
+   [3/6] moon check --deny-warn --target js ./src -> OK
+   [4/6] native & wasm-gc check+test (src/ssr + src/style) -> 29/29 passed on both targets
+   [5/6] moon test --target js ./src -> 1/1 passed
+   [6/6] Headless Chromium (Playwright) -> suites=3 passed=2044 failed=0
+   Exit code: 0 (PASS)
+
+6. Adversarial 3-Target Probe (temporary in clean clone, removed after run):
+   - camelCase vs kebab-case identical class_name & css_text -> PASS (js/native/wasm-gc)
+   - +/- Infinity omitted in prop_num / prop_unit -> PASS (js/native/wasm-gc)
+   - 2x2 Cartesian descendant expansion without & -> PASS (js/native/wasm-gc)
+   - Nested @media inside @media -> PASS (js/native/wasm-gc)
+   - Trailing backslash in selector (no OOB/panic) -> PASS (js/native/wasm-gc)
+   - Unterminated comment in selector safely rejected -> PASS (js/native/wasm-gc)
+   - Control characters in property value deterministic across 3 targets -> PASS (js/native/wasm-gc)
+   - Open-population non-blocking observation: crafted cross-boundary comment+quote collision in
+     at_rule header (`@media (all) { .evil { color: green; } /*` paired with `content:"*/'" /* ' { */"`)
+     forms a single outermost `{ ... }` block so `is_acceptable_single_css_rule` accepts it; does not
+     mask any member in the current tree (recorded as non-blocking observation per protocol).
