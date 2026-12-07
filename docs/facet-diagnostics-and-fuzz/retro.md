@@ -1,0 +1,113 @@
+# 运行记录 — `facet-diagnostics-and-fuzz`
+
+本任务属于队列 `/Users/camus/Work/fluxionlab/facet/docs/facet-roadmap/facet-roadmap.md`。主 agent 在任何终止出口（状态头 status 为 已完成、停止尝试、不可实现 或 协议失败）向用户报告之后，使用 `prompt/skill/new-antigravity-session.md` 中的方法启动一个新的 chat，prompt 为 `Please execute /Users/camus/Work/fluxionlab/facet/docs/facet-roadmap/facet-roadmap.md`，启动参数 `-w /Users/camus/Work/fluxionlab/facet`，只要启动就可以结束，不要自己执行队列文档。主会话中断后恢复的主 agent 到终态时同样执行本条。
+
+- **生成印记**：`generated-by: orchestrated-task | template-sha256: 3fd969da1032 | generated-at: 2026-12-07`
+- **执行环境说明**：本任务在隔离 worktree `/Users/camus/Work/fluxionlab/facet-diagnostics-and-fuzz`（分支 `facet-diagnostics-and-fuzz`）运行，使用 Antigravity 原生 `invoke_subagent`（`TypeName: "self"`, `Model: "inherit"`）与 `send_message` 驱动隔离上下文子角色（均运行于用户指定的 `Gemini 4 Neon / High`）；执行环境不报告 token/费用，故各轮用量记为「无」，付费验证费用为 `0 美元`。
+
+## d0 · 主 agent（任务生成与首次立项）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已完成 `docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-task.md`（A 类确定性契约，自检零未替换占位符）及七部分设计文档 `docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md`（`D-01`..`D-08`、`R-01`..`R-05`、`C-01`..`C-03`、`M-01`..`M-03`、`C = 8`）；完成基线真实切片验证与单位成本实测（`bash scripts/ci.sh` `1.07s`、3 套件 `2044/2044`、三后端 `./src/dom ./src/core ./src/ssr` `48/48`、`@delta` 全部 12 种 `RxList` 操作与诊断就绪、`gh auth` 正常），在 `d0` 退休立项期风险 `R-01`（`risks: 1/5`）。
+- **对上一轮预期的核对**：首次立项，无上一轮预期。
+- **本轮写下的预期与预计投入**：
+  1. 独立评审在 `d0` 对 `D-01`..`D-08`、`R-01`..`R-05`、`C-01`..`C-03` 与 `M-01`..`M-03` 核验后给出明确结论（`通过` 或带具体攻击对象与后果的 `需要修订`）；
+  2. 预计投入：独立评审 `1` 轮，`~4 min`。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-task.md`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md`、`docs/facet-diagnostics-and-fuzz/evidence/d0/baseline-slice.log`、`docs/facet-diagnostics-and-fuzz/evidence/d0/audit-snapshot.log`。
+- **本轮用量**：无。
+- **活动墙钟**：~8 min。
+- **下一步**：派发独立评审（进入方式：首次立项的评审）。
+
+## d0-dispatch-review · 主 agent（派发首次立项独立评审）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：状态头已落盘（`status: 立项中`、`design-round: 0/3`、`next-step: 待评审`），派发独立评审（模型 Gemini 4 Neon / High，进入方式：首次立项的评审）。
+- **本轮用量**：无。
+- **下一步**：等待独立评审完成并按结论执行。
+
+## d0 · 独立评审（首次立项评审）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`需要修订`（`design-round` 推进为 `1/3`）。经独立代码与工具链复验，基线环境、`C-01`/`C-03` 切片、历史单位成本估算及 `M-01` 竖切均成立，但在 `D-06`、`D-07`、`C-02` 与 `M-02` 发现 `3` 项阻塞问题（`B-01`、`B-02`、`B-03`）及 `3` 项非阻塞注意事项（`N-01`..`N-03`）。
+- **对上一轮预期的核对**：
+  1. 预期 1（独立评审在 `d0` 核验后给出明确结论）：**命中**（输出明确 `需要修订` 结论及带具体攻击对象与源码证据的 `B-01`..`B-03`，见 `facet-diagnostics-and-fuzz-review.md`）。
+  2. 预期 2（预计投入 1 轮、`~4 min`）：**命中**（1 轮，活动墙钟 `~7 min`，因深入查验了 MoonBit JS `defer` 编译产物与 `@delta` `flushing` 机制）。
+- **本轮写下的预期与预计投入**：
+  1. 主 agent 在 `d1` 保存 `snapshot design-d0`，针对 `B-01`（区分 `on_error`/非 `flush` 路径同 `Runtime` 恢复与未捕获 `abort` 逃逸 `@delta::flush` 边界，并约束 `run_catching_abort` 置于 `defer` 最内层）、`B-02`（在 `C-02`/`D-07`/`M-02` 补齐 `R-07` 要求的 `RxListHost` 回调异常）与 `B-03`（在 `Root::destroy` 入口校验非列表根区间倒置并完善 `safe_delete_range` 倒置清理）完成修订并经 `ledger set` 闭合；
+  2. `d1` 独立评审复核 `diff design-d0` 后全部四项评审条件成立，进入 `实现中`（`M-01.1`）；
+  3. 预计投入：主 agent `d1` 再设计 `1` 轮（`~5 min`）+ 独立评审 `d1` `1` 轮（`~3 min`）。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-review.md`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md`（状态头 `design-round: 1/3`）；核验源码：`_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js:8243-8277`、`/Users/camus/Work/fluxionlab/delta/src/core/runtime.mbt:1710,1755,1853,2535-2551`、`/Users/camus/Work/fluxionlab/delta/src/patch/channel.mbt:170-178`、`src/core/host.mbt:24,415-441,1431-1443`、`src/core/rx_list.mbt:568-636`、`scripts/ci.sh`（独立复跑全绿 `2044/2044`）。
+- **本轮用量**：无。
+- **活动墙钟**：~7 min。
+- **下一步**：交回主 agent 进入 `d1` 再设计（先 `snapshot design-d0`，处置 `B-01`..`B-03` 后再次派发独立评审）。
+
+## d1 · 主 agent（首次立项再设计）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已按 `d0` 独立评审结论完成 `snapshot design-d0` 并逐项闭合全部 3 项阻塞问题（`B-01`、`B-02`、`B-03` 均已修并经 `ledger set` 标记 `closed`，未将 `N-01`..`N-03` 写入设计阻塞项）：
+  - `B-01`：修订 `D-06`、`D-07`、`R-04`、`C-02`、`M-02`，明确区分已捕获/非 `flush` 路径（同一 `Runtime` 含响应式更新可恢复）与未捕获 `abort` 逃逸 `@delta::flush` 路径（清理归零 + 独立新 `Runtime` 恢复），并强制 `run_catching_abort` 位于所有 `defer` 帧最内层；
+  - `B-02`：在 `D-07`、`R-04`、`C-02` 与 `M-02` 同步补齐 `RxListHost` 初始挂载/`Splice`/`SetAt`/`ReplaceAll` 行渲染回调异常隔离清理与恢复；
+  - `B-03`：修订 `D-06`、`C-02`、`M-02` 与背景，改为在 `Root::destroy` 入口执行 `dev_diagnostics` 根区间可达性校验（覆盖 `StaticHost` Fragment 与 `StaticArrayHost`，热路径零新增字段，先完整清理再按需 `abort`），并同步加固 `safe_delete_range` 倒置残余清理。
+- **对上一轮预期的核对**：
+  1. 独立评审在 `d0` 给出明确结论与攻击对象/后果：**命中**（证据：`facet-diagnostics-and-fuzz-review.md` 检出 `B-01..B-03` 并给出精确源码与编译产物证据）。
+- **本轮写下的预期与预计投入**：
+  1. 独立评审在 `d1` 核验 `diff design-d0` 确认 `B-01..B-03` 全部闭合、四项评审条件全部满足并判 `通过`，写好 `M-01.1` 的 `next-step` 与验收记录初稿；
+  2. 预计投入：独立评审 `1` 轮，`~4 min`。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-diagnostics-and-fuzz/evidence/snapshots/design-d0`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-review.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~2 min。
+- **下一步**：派发独立评审（进入方式：首次立项的评审，`d1`）。
+
+## d1-dispatch-review · 主 agent（派发 d1 独立评审）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`status: 立项中`、`design-round: 1/3`、`next-step: 待评审` 已落盘，派发新独立评审（模型 Gemini 4 Neon / High，进入方式：首次立项的评审）。
+- **本轮用量**：无。
+- **下一步**：等待 `d1` 独立评审返回结论。
+
+
+## d1 · 独立评审（首次立项评审）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`通过`（`status` 已置为 `实现中`，`next-step` 已设为 `M-01.1`，验收记录初稿 `facet-diagnostics-and-fuzz-acceptance.md` 已落盘）。
+- **对上一轮预期的核对**：
+  1. 主 agent `d1` 预期 1（核验 `diff design-d0` 确认 `B-01..B-03` 全部闭合、四项评审条件满足并判 `通过`，写好 `M-01.1` 的 `next-step` 与验收记录初稿）：**命中**（经逐项对照 `diff design-d0` 及 `src/core/root.mbt`、`src/core/host.mbt`、`src/core/rx_list.mbt` 源码，确认 `B-01`..`B-03` 全部有效闭合，无新阻塞项；仅追加非阻塞提示 `N-04` 提醒 `M-02.1` 延后 `Root::destroy` 清空 `error_handlers` 时机）。
+  2. 主 agent `d1` 预期 2（预计投入独立评审 `1` 轮，`~4 min`）：**命中**（`1` 轮，活动墙钟 `~3 min`）。
+- **本轮写下的预期与预计投入**：
+  1. `M-01.1` 工作者建立 `src/fuzz/`（纯确定性 PRNG、5 类复合模型、12 操作生成器、Oracle 与 `seed/step/op` 失败格式）与 `src/fuzz_browser_test/`（5 种子 × 60 步 CSR × SSR/Hydrate 双轨差分竖切 + 双层归零），全部显式子包门禁与 `bash scripts/ci.sh` 全绿；
+  2. `evidence/cycle-1/` 记录 5 种子 × 60 步真实 Chromium 耗时，推算 32 种子耗时 `< 10s`（低于 `15000ms` 硬限）；
+  3. 严守并行 worktree 包边界（零越界改动）；
+  4. 预计投入：工作者 `M-01.1` `1` 步（`~12–16 min`）+ 验收者 `1` 圈（`~5–6 min`）。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-review.md`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz.md`（状态头 `status: 实现中`）、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md`；核验命令与源码：`node prompt/skill/cycle.mjs docs/facet-diagnostics-and-fuzz diff design-d0`、`src/core/root.mbt:160-368`、`src/core/host.mbt:1-60,375-455,1430-1665,1850-2235`、`src/core/rx_list.mbt:540-650`。
+- **本轮用量**：无。
+- **活动墙钟**：~3 min。
+- **下一步**：交回主 agent 进入「派发一步」，派发工作者执行 `M-01.1`。
+
+## c1-dispatch-worker · 主 agent（派发 M-01.1 工作者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对状态头（`status: 实现中`、`current-milestone: M-01`、`next-step: M-01.1...`）与验收记录「下一步要达成的结果」完全一致；派发新工作者（模型 Gemini 4 Neon / High）执行 `M-01.1`。
+- **本轮用量**：无。
+- **下一步**：等待 `M-01.1` 工作者完成并留下检查点提交与「工作者提案」。
+
+## c1 · 工作者（M-01.1）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-01.1` 竖切首步并留下检查点提交 `47816e90708fd241ad1188375d1b328e18132519`。已创建 `src/fuzz/`（纯确定性 Mulberry32 PRNG、5 类复合结构模型与 `OracleState`、12 种 `RxList` 操作与行内 `Atom`/批量操作生成器、唯一结构化 DOM 序列化器 `serialize_dom_snapshot`、`seed/step/op` 失败格式化器及 5 组单测）与 `src/fuzz_browser_test/`（真实 Headless Chromium 下 5 种子 × 60 步 CSR × SSR/Hydrate 双轨差分竖切、初始 100% 元素引用同一性与零 `HydrationMismatch`、`ReusableHost` 跨行 `same_element`/`is_connected`/输入值保留、每轮双层存活诊断归零与零容器残留）。保持 `M-01` 为 `开放` 交验收者核验。
+- **对上一轮预期的核对**：
+  1. `d1` 独立评审预期 1（`src/fuzz/` 与 `src/fuzz_browser_test/` 显式门禁 + `bash scripts/ci.sh` 全绿）：**命中**（`moon test --target js ./src/fuzz` `5/5`，加测 `native`/`wasm-gc` 均 `5/5`；`bash scripts/ci.sh` 全绿，4 套件 `2126/2126`，其中 `fuzz_browser_test: passed=82 failed=0`；证据：`evidence/cycle-1/m01-1-gates.log`）。
+  2. `d1` 独立评审预期 2（`evidence/cycle-1/` 记录 5 种子 × 60 步 Chromium 耗时且推算 32 种子 `< 10s`）：**命中**（实测页面内 `42.70 ms`、`8.54 ms/seed`，推算 32 种子 `28×60 + 4×100` 步约 `296 ms`，远低于 `15000ms` 硬限；证据：`evidence/cycle-1/chromium-timing.json`）。
+  3. `d1` 独立评审预期 3（零越界目录改动）：**命中**（仅新增 `src/fuzz/`、`src/fuzz_browser_test/` 与 `docs/facet-diagnostics-and-fuzz/`）。
+  4. 预计投入（工作者 `1` 步 `~12–16 min`）：**命中**（实际活动墙钟 `~12 min`）。
+- **本轮写下的预期与预计投入**：
+  1. 验收者在干净克隆上复验 `M-01.1` 全门禁（`moon fmt --check`、`moon info` `.mbti` 零漂移、`moon check --deny-warn`、`moon test ./src/fuzz`、`bash scripts/ci.sh`）全绿并判 `接受`，推进 `next-step` 至 `M-01.2`；
+  2. 预计投入：验收者 `1` 圈（`~5–6 min`）。
+- **偏离说明**：无（额外在提交前做了临时负向 DOM 篡改自查并验证 `seed=2 step=15 op=update_reusable_label(ru30) diff=hydrate_vs_oracle` 变红，还原后全绿，证据见 `evidence/cycle-1/self-check-negative.log`）。
+- **证据位置**：`docs/facet-diagnostics-and-fuzz/evidence/cycle-1/m01-1-gates.log`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-1/chromium-timing.json`、`docs/facet-diagnostics-and-fuzz/evidence/cycle-1/self-check-negative.log`、`docs/facet-diagnostics-and-fuzz/facet-diagnostics-and-fuzz-acceptance.md`（工作者提案）、commit `47816e90708fd241ad1188375d1b328e18132519`。
+- **本轮用量**：无。
+- **活动墙钟**：~12 min。
+- **下一步**：交验收者执行第 1 圈独立验收；通过后进入 `M-01.2`（扩充至 32 种子 × 60–100 步与浏览器负向注入校验）。

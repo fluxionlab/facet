@@ -1,0 +1,17 @@
+{
+  "summary": {
+    "suite": "fuzz_browser_test",
+    "passed": 82,
+    "failed": 0,
+    "failures": []
+  },
+  "timing": {
+    "seeds": 5,
+    "totalSteps": 300,
+    "elapsedMs": 42.70000000298023,
+    "perSeedMs": 8.540000000596047
+  },
+  "hostWallMs": 77.57,
+  "projected32SeedsMs": 273.28,
+  "projected32Mixed60x28_100x4Ms": 296.05
+}
