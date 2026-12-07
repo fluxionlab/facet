@@ -2,59 +2,57 @@
 
 ## 未闭合缺陷
 
-无（立项刚通过，尚未进入实现圈 `cycle 1`）。
+无（`cycle 1` 在 `186d0e6` 干净克隆上独立复验通过 `M-01` 全部验收命令、契约 `C-01` 与对抗性审查，0 实现缺陷，0 验证缺口）。
 
 ## 根因与范围
 
-无（立项刚通过，尚无实现缺陷或验证缺口）。
+无（本圈无缺陷卡片；`M-01` 已标为 `已完成`，风险 `R-03` 已退休）。
 
 ## 下一步要达成的结果
 
-- **归属**：里程碑 `M-01`（竖切主干），步 `M-01.1`（退休风险 `R-03`，覆盖核心目标 1、`R-01`、`R-02`、`R-03`、`R-06`、`R-07`）。
+- **归属**：里程碑 `M-02`，步 `M-02.1`（退休风险 `R-04`，覆盖核心目标 2、`R-02`、`R-04`、`R-06`、`R-07`）。
 - **要成立的不变量与输入范围**：
-  1. 根包 `src/`（`fluxionlab/facet`）对外门面覆盖 7 大用户领域（`dom` 用户句柄/查找、`core`、`ssr`、`hydration`、`style`、`style_dom`、`dom_state`）并保留 `version()` / `delta_version()`；`src/pkg.generated.mbti` 经 `moon info ./src` 生成且无未提交漂移。
-  2. 顶层门面严格满足零内部泄漏：`docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs` 在 `src/pkg.generated.mbti` 上判定 `forbidden == 0`、`unknown == 0`、`missing_required == 0`（任何 `*Host`、`trait Host`、`*Blueprint`、`*Binding`、`AtomTextSource`、`LightBindingEffect`、`HydrateAdapter`、`ClaimElementResult`、`SlotEnter`、`PortalHydrateTarget`、`DomStateBase` 及低层编排函数均不得出现在顶层 `.mbti`）。
-  3. 单导入可用性成立：`src/facet_test.mbt` 与 `README.mbt.md` 的业务示例代码均仅依赖 `fluxionlab/facet`（`@facet`）与 `fluxionlab/delta`（`@delta`），不直接引用 `@dom`/`@core`/`@ssr`/`@hydration`/`@style`/`@style_dom`/`@dom_state` 内部子包路径。
-  4. `README.mbt.md` 已接入包级 `moon test` 执行路径（含 `src/README.mbt.md -> ../README.mbt.md` 符号链接），包含全部 6 类完整可执行 `mbt check` 示例（① 快速上手与 `@delta.Atom`；② `rx_list` / `RxList` 响应式列表；③ 强类型受控表单 `<input>` / `<select>` 绑定；④ 显式具名插槽与 `Modifier`/`.apply(...)` 组件定制；⑤ 内容寻址 `css(...)` 伪类与 `@media`；⑥ `render_to_string` 输出 `html`/`styles`/`portals` 及 `hydrate_root`/`hydrate_root_with_styles` 接入），无跳过与空断言，并在 debug 与 `--release` 下全部真实编译执行通过。
-  5. 全仓零警告、格式零偏差、`src/ssr` 与 `src/style` 保持零 `extern "js"` 且三后端（`native`/`js`/`wasm-gc`）全绿，外部只读仓库 `/Users/camus/Work/fluxionlab/delta` 与 `/Users/camus/Work/axii/axii` 零改动。
+  1. `scripts/browser-test.mjs` 满足 `D-06` 向后兼容扩展约束：构建全部浏览器测试套件时强制启用 `--deny-warn`；当套件提供可选 `window.__FACET_BROWSER_SUMMARY__.metrics` 时在控制台输出可读摘要；支持 `--release` 参数在 Release 构建产物下运行真实 Chromium 套件；既有 6 个套件零改动且全绿。
+  2. 新建 `src/integration_browser_test/`（`pkgtype(kind: "executable")`）严格遵守单导入边界：`src/integration_browser_test/moon.pkg` 的依赖集合严格等于 `{fluxionlab/facet, fluxionlab/delta}`，不得导入任何 `fluxionlab/facet/*` 内部子包；包内 `moon fmt --check ./src/integration_browser_test` 零偏差，全仓 `moon check --deny-warn --target js` 零警告。
+  3. `src/integration_browser_test/` 在真实 Headless Chromium 中通过单个完整同构应用 `FullIsomorphicApp` 同时联调全部 7 大模块：
+     - 纯函数组件（含具名可选插槽与 `Modifier` 扩展），组件体严格仅执行 `1` 次；
+     - 内容寻址 `css(...)` 样式（含 `&:hover` 等伪类、嵌套选择器与 `@media` 媒体查询），SSR 产出 `<style data-facet-ssr>` 后由 `hydrate_root_with_styles` 原位认领且零重复 `<style>` 注入，`getComputedStyle` 校验主样式与 `@media` 真实生效、伪类规则存在于认领样式表；
+     - `Portal`（SSR 分桶导出 `portals` + 客户端容器原位认领 + 真实交互更新）；
+     - `Context`（跨层向深层组件及 Portal 子树透传）；
+     - 原生 `<input>` 与 `<select>` 强类型 `@delta.Atom` 双向绑定（真实 DOM 事件派发驱动状态更新与反向视图同步）；
+     - `RxDOMSize`（SSR 结束零泄漏，Hydrate 后读取初始尺寸并在真实改变元素尺寸时经 `ResizeObserver` 触发响应式更新）；
+     - `@delta.create_single_selection` 驱动列表单选高亮（点击切换选中行，断言仅 2 行触发更新）。
+  4. 同构激活与卸载零泄漏不变量：`render_to_string` 结束时无 `@delta` / `dom_state` 泄漏；注入真实 DOM 后 `hydrate_root_with_styles` 原位激活（同时至少覆盖一次最小 `hydrate_root` 直接入口），`on_mismatch` 回调触发次数严格为 `0`，激活前后关键 DOM 元素引用判等 100% 同一（0 重建）；真实交互更新完成后调用 `root.destroy()`，四层存活诊断（`@facet.get_retained_diagnostics(rt).is_clean()`、`@facet.get_style_diagnostics().is_clean()`、`@facet.get_dom_state_diagnostics().is_clean()`、`rt.diagnostics().is_clean()`）全部严格为 `true`。
+  5. 范围与只读边界不变量：`src/ssr` 与 `src/style` 保持零 `extern "js"` 且三后端（`native`/`js`/`wasm-gc`）全绿；所有 `.mbti` 零未提交漂移；`audit-facade-mbti.mjs` 保持 0 泄漏/0 未知/0 缺失；外部只读仓库 `/Users/camus/Work/fluxionlab/delta` 与 `/Users/camus/Work/axii/axii` 零改动。
 - **判定标准与完成条件**：
-  - `C-01` 全部 5 项验收命令与 `bash scripts/ci.sh` 全部以退出码 `0` 通过，`m01-checks-open` 降至 `0`；
-  - 交付前完成自查（验证单导入边界与 `audit-facade-mbti.mjs` 负向拦截能力）并提交检查点，在文末「工作者提案」记录本步产出、提交标识、实测证据路径（`evidence/cycle-1/`）与里程碑标 `待审` 提案。
-- **下一圈可二元判定的预期（供 `cycle 1` 验收者核对）**：
-  1. `node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs` 在 `src/pkg.generated.mbti` 上返回退出码 `0`（`forbidden: 0, unknown: 0, missing_required: 0`）。
-  2. `moon test --target js -v ./src` 与 `moon test --target js --release ./src` 均以退出码 `0` 通过，日志明确显示 `README.mbt.md` 全部 6 个 `mbt check` 块与 `src/facet_test.mbt` 单导入测试实际运行通过且零警告。
-  3. `bash scripts/ci.sh` 与全仓 `moon check --deny-warn --target js` 均以退出码 `0` 通过，`M-01` 达到可验收为 `已完成` 的状态且风险 `R-03` 退休。
-- **预计投入**：工作者 `~8–11 min`（1 步），验收者 `~3–4 min`（1 圈，含干净克隆复验）。
+  - `C-02` 全部验收命令（`moon fmt --check ./src/integration_browser_test`、`moon check --deny-warn --target js`、`bash scripts/ci.sh`、`moon test --target js --release ./src`、`moon test --target js`、`node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs`、静态核查 `src/integration_browser_test/moon.pkg` 仅含 `fluxionlab/facet` 与 `fluxionlab/delta`）全部以退出码 `0` 通过，`m02-checks-open` 降至 `0`；
+  - 交付前完成负向自查（人为破坏 SSR 内容或漏销毁资源确认对应断言必然变红后还原），提交检查点并在文末「工作者提案」记录产出、提交标识、实测证据路径（`evidence/cycle-2/`）与里程碑标 `待审` 提案。
+- **下一圈可二元判定的预期（供 `cycle 2` 验收者核对）**：
+  1. `src/integration_browser_test/moon.pkg` 仅包含 `fluxionlab/facet` 与 `fluxionlab/delta`，`moon fmt --check ./src/integration_browser_test` 与全仓 `moon check --deny-warn --target js` 均返回退出码 `0`（0 警告）。
+  2. `bash scripts/ci.sh` 返回退出码 `0`（`scripts/browser-test.mjs` 以 `--deny-warn` 自动构建并运行全部 7 个真实 Headless Chromium 套件，其中 `integration_browser_test` 报告 `failed = 0, passed > 0`，且 `node scripts/browser-test.mjs --release` 同样退出码 `0`）。
+  3. `FullIsomorphicApp` 覆盖 `R-04` 全部 7 大模块、节点引用 100% 同一、`on_mismatch == 0`、组件体执行 `1` 次、四层诊断归零，且 `M-02` 达到可验收为 `已完成` 的状态并退休风险 `R-04`。
+- **预计投入**：工作者 `~8–12 min`（1 步），验收者 `~3–4 min`（1 圈，含干净克隆复验与对抗检查）。
 
 ## 门禁
 
-- **当前应红（完成 `M-01.1` 后应绿）**：
-  - `node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs`（基线 `missing_required: 95` -> 完成后退出码 `0`、`missing_required: 0, forbidden: 0, unknown: 0`）
+- **当前应红（完成 `M-02.1` 后应绿）**：
+  - `moon fmt --check ./src/integration_browser_test`（当前包尚未创建）
+  - `src/integration_browser_test/` 作为第 7 个 Headless Chromium 套件在 `bash scripts/ci.sh` 中通过 `FullIsomorphicApp` 全链路断言
+  - `node scripts/browser-test.mjs --release`（当前尚不支持 `--release` 与 `--deny-warn` 构建）
 - **完成应绿**：
+  - `moon fmt --check ./src/integration_browser_test`
+  - `moon check --deny-warn --target js`
+  - `bash scripts/ci.sh`（7 个 Chromium 套件全绿、`failed = 0`）
+  - `node scripts/browser-test.mjs --release`
+  - `静态核查 src/integration_browser_test/moon.pkg 仅含 fluxionlab/facet 与 fluxionlab/delta`
+- **不得退化**：
+  - `node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs`
   - `moon fmt --check ./src`
   - `moon info ./src && git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti'`
-  - `moon check --deny-warn --target js ./src`
-  - `moon test --target js -v ./src`（含 `README.mbt.md` 全部 6 个 `mbt check` 块与 `src/facet_test.mbt`）
-  - `moon test --target js --release ./src`
-- **不得退化**：
-  - `bash scripts/ci.sh`
-  - `moon check --deny-warn --target js`
-  - `moon test --target js`
+  - `moon test --target js -v ./src`（12/12 通过）
+  - `moon test --target js --release ./src`（12/12 通过）
+  - `moon test --target js`（全仓零退化）
 
 ## 工作者提案
 
-- **本步做了什么**：
-  1. 在 [`src/moon.pkg`](src/moon.pkg) 中引入 `fluxionlab/delta` 与全部 7 个前端/同构子包（`dom`、`core`、`ssr`、`hydration`、`style`、`style_dom`、`dom_state`）；新增 [`src/facade.mbt`](src/facade.mbt) 通过 MoonBit 1.0 `pub using` 按 7 大领域重导出 191 个用户级公开符号（连同 [`src/facet.mbt`](src/facet.mbt) 的 `version()` / `delta_version()` 共 193 个导出符号），严格隔离全部内部实现类型（`*Host`、`trait Host`、`*Blueprint`、`*Binding`、`LightBindingEffect`、`HydrateAdapter`、`ClaimElementResult`、`SlotEnter`、`PortalHydrateTarget`、`DomStateBase` 等）与低层编排辅助函数；运行 `moon info ./src && moon fmt ./src` 生成并提交 [`src/pkg.generated.mbti`](src/pkg.generated.mbti)。
-  2. 编写完整单导入黑盒测试 [`src/facet_test.mbt`](src/facet_test.mbt)（6 个测试，仅使用 `@facet` 与 `@delta`，覆盖 HTML/SVG 构建器、`show`/`dynamic`/`rx_list`/`component` 具名插槽+`Modifier`/`Context`/`Ref`/`RxRef`/`Reusable`/`Lazy`、`render_to_string`/`render_to_string_el`/`render_to_string_stateless`/Portal 与 `SsrError` `suberror` 捕获、`css`/`css_layers`/`apply_style` 等样式 API、`RxDOM*` 全家族生命周期与四层诊断归零，以及 `DomElement`/`HydrateOptions`/`hydrate_root`/`hydrate_root_with_styles` 浏览器契约签名）。
-  3. 完善 [`README.mbt.md`](README.mbt.md) 并建立 [`src/README.mbt.md`](src/README.mbt.md) -> `../README.mbt.md` 相对符号链接，涵盖全部 6 类完整可执行 `mbt check` 示例（① 快速上手与 `@delta.Atom`；② `rx_list` / `RxList` + `create_single_selection`；③ 原生 `<input>` / `<select>` 强类型受控表单；④ 纯函数组件显式具名插槽与 `Modifier`/`.apply(...)`；⑤ 内容寻址 `css(...)` 伪类与 `@media`；⑥ 同构 `render_to_string` 输出 `html`/`styles`/`portals` 及 `hydrate_root`/`hydrate_root_with_styles` 客户端签名校验），无跳过与空断言。
-  4. 完成交付前自查：核验 `src/facet_test.mbt` 与 `README.mbt.md` 零子包内部引用；对真实生成的 `src/pkg.generated.mbti` 执行负向变异（注入 `StaticHost` 与未知符号 `leaked_private_helper`）确认 `audit-facade-mbti.mjs` 均非零拦截；构造仅导入 `fluxionlab/delta` + `fluxionlab/facet` 的临时外部消费包验证 `--deny-warn` 编译与 6/6 测试全部通过后清理；确认 `src/ssr` 与 `src/style` 零 `extern "js"` 且只读外部仓库零改动。
-  5. 已按规则提交代码检查点 `186d0e6b15eff8c0d79b4720efdf6bede96b7c0d` 并将 `M-01` 状态标为 `待审`。
-- **实际投入**：约 `6 min`（低于预计 `~8–11 min`），用量：无。
-- **对照预期的完成情况**：
-  1. `node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs` -> 退出码 `0`（`exported: 193, approved: 193, forbidden: 0, unknown: 0, missing_required: 0`），证据：`docs/facet-facade-and-benchmark/evidence/cycle-1/mbti-audit.json`。
-  2. `moon test --target js -v ./src`（12/12 通过，含 `src/facet_test.mbt` 6 个单导入测试与 `README.mbt.md` 全部 6 个 `mbt check` 块）与 `moon test --target js --release ./src`（12/12 通过）均退出码 `0`，零警告；全仓 `moon test --target js` 576/576 通过；证据：`docs/facet-facade-and-benchmark/evidence/cycle-1/c01-checks.txt`。
-  3. `bash scripts/ci.sh`（含 `moon fmt --check ./src`、`moon info ./src` `.mbti` 零漂移、`moon check --deny-warn --target js ./src`、`src/ssr`+`src/style` `native`/`wasm-gc` 29/29 通过、6 个 Headless Chromium 套件 4,094/4,094 通过）与全仓 `moon check --deny-warn --target js` 均退出码 `0`，证据：`docs/facet-facade-and-benchmark/evidence/cycle-1/ci.txt`、`docs/facet-facade-and-benchmark/evidence/cycle-1/self-check.txt`。
-- **进度量的本步值及来源**：`m01-checks-open = 0`（来源：`C-01` 全部 5 项验收命令均在提交 `186d0e6b15eff8c0d79b4720efdf6bede96b7c0d` 上实测以退出码 `0` 通过，证据见 `docs/facet-facade-and-benchmark/evidence/cycle-1/mbti-audit.json` 与 `c01-checks.txt`）。
-- **下一步提案及理由**：建议 `cycle 1` 验收者独立复验 `M-01`（`C-01` + `bash scripts/ci.sh` + 干净克隆与单导入验证）；若 `M-01` 通过并退休风险 `R-03`，推进至 `M-02.1`（按 `D-06` 最小扩展 `scripts/browser-test.mjs` 并在 `src/integration_browser_test/` 实现仅导入 `@facet` + `@delta` 的 `FullIsomorphicApp` 全模块同构联调套件）。
-- **复评或换量提案**：无（当前决定 `D-01`、`D-02` 均成立，估算与进度量有效）。
-- **向主 agent 提过的问题及得到的回答**：无（Task、设计与项目规则均已明确回答本步全部需求）。
+（待 `cycle 2` / `M-02.1` 工作者填写）

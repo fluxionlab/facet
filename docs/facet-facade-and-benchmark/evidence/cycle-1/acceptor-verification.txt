@@ -1,0 +1,38 @@
+# Cycle 1 Independent Verifier Report (Clean Clone of 186d0e6b15eff8c0d79b4720efdf6bede96b7c0d)
+
+- Clone source: /Users/camus/Work/fluxionlab/facet @ 186d0e6b15eff8c0d79b4720efdf6bede96b7c0d -> /tmp/facet-accept-c1 (removed after verification)
+- HEAD (3ccc75f) vs 186d0e6: docs-only diff (7 files under docs/facet-facade-and-benchmark/, zero code diff)
+- Symlink verified in clean clone: src/README.mbt.md -> ../README.mbt.md (git mode 120000)
+
+## C-01 & Full Repository Gates (all exit code 0)
+1. node docs/facet-facade-and-benchmark/reference/audit-facade-mbti.mjs
+   - passed=true, exported=193, approved=193, forbidden=0, unknown=0, missing_required=0, subpkg_universe=282
+   - --qualify: PASS
+   - Line-level parser audit: 193 pub lines in src/pkg.generated.mbti == 193 parsed symbols (0 unparsed)
+   - Negative mutations on real src/pkg.generated.mbti: StaticHost -> FAIL, unapproved_secret -> FAIL, remove render_to_string -> FAIL
+2. moon fmt --check ./src -> exit 0 (5 tasks)
+3. moon info ./src && git diff --exit-code -- 'src/*.mbti' 'src/**/*.mbti' -> exit 0 (19 tasks)
+4. moon check --deny-warn --target js ./src -> exit 0 (19 tasks, 0 warnings)
+5. moon check --deny-warn --target js (full repo) -> exit 0 (57 tasks, 0 warnings)
+6. moon test --target js -v ./src -> exit 0 (12/12 passed: 6 facet_test.mbt + 6 README.mbt.md mbt check blocks)
+7. moon test --target js --release -v ./src -> exit 0 (12/12 passed: 6 facet_test.mbt + 6 README.mbt.md mbt check blocks)
+8. moon test --target js (full repo) -> exit 0 (576/576 passed)
+9. bash scripts/ci.sh -> exit 0
+   - [0/6] ensure-deps: OK
+   - [1/6] moon fmt --check ./src: OK
+   - [2/6] moon info ./src + .mbti diff: OK
+   - [3/6] moon check --deny-warn --target js ./src: OK
+   - [4/6] src/ssr + src/style native & wasm-gc check + test: 29/29 & 29/29 passed
+   - [5/6] moon test --target js ./src: 12/12 passed
+   - [6/6] Headless Chromium Playwright suites: 6/6 suites, 4094/4094 assertions passed, 0 failed
+
+## Adversarial Checks (all passed)
+- External single-import consumer probe (src/_accept_probe importing ONLY fluxionlab/delta and fluxionlab/facet, containing full copy of src/facet_test.mbt + all 6 extracted README.mbt.md mbt check blocks + library app.mbt):
+  - moon check --deny-warn --target js ./src/_accept_probe -> exit 0 (0 warnings)
+  - moon test --target js ./src/_accept_probe -> exit 0 (12/12 passed)
+  - moon test --target js --release ./src/_accept_probe -> exit 0 (12/12 passed)
+- Static regex scan for @(dom|core|ssr|hydration|style|style_dom|dom_state)\. or fluxionlab/facet/* in src/facet_test.mbt and README.mbt.md: 0 matches
+- Non-exported subpackage symbols audit (91 of 282): 71 in FORBIDDEN_INTERNAL_SYMBOLS, 20 low-level src/dom classification predicates; 0 user-facing gaps, 0 internal leaks
+- Zero extern "js" in src/ssr and src/style: verified (0 matches)
+- Read-only external repos (/Users/camus/Work/fluxionlab/delta, /Users/camus/Work/axii/axii): 0 modifications
+- Scope diff (git diff --name-only d901d21..HEAD): strictly within R-07 boundaries
