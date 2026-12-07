@@ -1,0 +1,85 @@
+# Cycle 4 Independent Acceptor Final Verification (M-03 & Task Final Acceptance)
+
+Date: 2026-12-07
+Role: 独立验收者（cycle 4 / 终验）
+Clean Clone Dir: /tmp/facet-style-accept-4 (cloned directly from https://github.com/fluxionlab/facet.git --branch main; cleaned up after verification)
+Verified origin/main SHA: f198ba9af85e4a2b1ac42afeb6621a8f2003a623
+
+## 1. Git History, PR #2 Merge & R-08 Boundary Audit
+
+- `git fetch origin` in `/Users/camus/Work/fluxionlab/facet-content-style`:
+  - `HEAD` (`facet-content-style` / `origin/facet-content-style`): `ba12e2154bd30af02c2288d93281f1663b46280e`
+  - `origin/main`: `f198ba9af85e4a2b1ac42afeb6621a8f2003a623`
+- Non-rebase merge verification:
+  - `fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b` parents: `ee892ae43dfd7f0fc4f2e03f66291371a5f4535c` (branch tip) + `1f3d45e77533a3757cb1ed890f51a424b3edeeb8` (pre-PR `origin/main`)
+  - `f198ba9af85e4a2b1ac42afeb6621a8f2003a623` parents: `1f3d45e77533a3757cb1ed890f51a424b3edeeb8` (`main`) + `fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b` (PR #2 head)
+- `gh pr view 2`:
+  - `number`: `2`
+  - `url`: `https://github.com/fluxionlab/facet/pull/2`
+  - `state`: `MERGED`
+  - `baseRefName`: `main`
+  - `headRefName`: `facet-content-style`
+  - `headRefOid`: `fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b`
+  - `mergeCommit`: `f198ba9af85e4a2b1ac42afeb6621a8f2003a623`
+  - `mergedAt`: `2026-12-07T03:08:31Z`
+  - `fileCount`: `37`
+- Ancestry checks:
+  - `git merge-base --is-ancestor fcbc35d6e79a2d8e2ffc1d07e6ff8b53d129683b origin/main`: exit 0 (YES)
+  - `git merge-base --is-ancestor 400587840abad2f34dc410a5941e38cef523c960 origin/main`: exit 0 (YES)
+  - `git merge-base --is-ancestor 1f3d45e origin/main`: exit 0 (YES)
+- Zero code drift between cycle-3 verified code (`4005878`) and `origin/main` (`f198ba9`):
+  - `git diff 400587840abad2f34dc410a5941e38cef523c960..f198ba9af85e4a2b1ac42afeb6621a8f2003a623 -- src/style src/style_dom src/style_browser_test`: 0 lines
+- R-08 boundary isolation audit (allowlist `^(src/(style|style_dom|style_browser_test)/|docs/facet-content-style/)`):
+  - `git diff --name-only f198ba9^1..f198ba9` (37 files): `OUT_OF_SCOPE_COUNT_PR_MERGE=0`
+  - `gh pr view 2 --json files --jq '.files[].path'`: `OUT_OF_SCOPE_COUNT_GH_PR=0`
+  - `git diff --name-only origin/main..HEAD` (4 doc files under `docs/facet-content-style/`): `OUT_OF_SCOPE_COUNT_HEAD=0`
+  - `git diff 1f3d45e..f198ba9 -- ':!src/style' ':!src/style_dom' ':!src/style_browser_test' ':!docs/facet-content-style'`: 0 lines (all Q-04 `src/dom_state/` and core/ssr/hydration/dom/scripts files untouched)
+  - `/Users/camus/Work/fluxionlab/delta` working tree: clean (`0` modified files)
+
+## 2. Clean Clone Verification on `origin/main` (`/tmp/facet-style-accept-4`, `f198ba9`)
+
+Command sequence executed after `git clone --depth 5 --branch main https://github.com/fluxionlab/facet.git /tmp/facet-style-accept-4` and `bash scripts/ensure-deps.sh /tmp/facet-style-accept-4`:
+
+1. **C-01 / R-01 static checks**:
+   - `rg -n 'extern "js"' src/style`: exit 1 (0 matches) — PASS
+   - `rg -n 'PathContext|hostPath|detachStyledChildren' src/style`: exit 1 (0 matches) — PASS
+   - `moon fmt --check ./src/style ./src/style_dom ./src/style_browser_test`: PASS (`ran 20 tasks, now up to date`)
+2. **C-01 / R-01..R-03 three-target isomorphic checks (`src/style`)**:
+   - `--target js`: `moon check --deny-warn` PASS; `moon test` `Total tests: 11, passed: 11, failed: 0`; `moon info` PASS
+   - `--target native`: `moon check --deny-warn` PASS; `moon test` `Total tests: 11, passed: 11, failed: 0`; `moon info` PASS
+   - `--target wasm-gc`: `moon check --deny-warn` PASS; `moon test` `Total tests: 11, passed: 11, failed: 0`; `moon info` PASS
+   - Three-target `style.mbti` byte-for-byte identity:
+     - `_build/js/debug/check/fluxionlab/facet/style/style.mbti`: `1965` bytes
+     - `_build/native/debug/check/fluxionlab/facet/style/style.mbti`: `1965` bytes
+     - `_build/wasm-gc/debug/check/fluxionlab/facet/style/style.mbti`: `1965` bytes
+     - `diff -u js native`: exit 0 (0 diff)
+     - `diff -u js wasm-gc`: exit 0 (0 diff)
+3. **C-02 / R-04..R-07 explicit JS checks (`src/style_dom`, `src/style_browser_test`)**:
+   - `moon check --deny-warn --target js ./src/style_dom ./src/style_browser_test`: PASS (0 warnings)
+   - `moon test --target js ./src/style_dom`: `Total tests: 11, passed: 11, failed: 0`
+   - `moon info ./src/style ./src/style_dom ./src/style_browser_test && git diff --exit-code -- 'src/style/*.mbti' 'src/style_dom/*.mbti' 'src/style_browser_test/*.mbti'`: PASS (0 drift)
+4. **Full CI gate (`bash scripts/ci.sh`)**:
+   - `[0/6]` `ensure-deps.sh`: PASS
+   - `[1/6]` `moon fmt --check ./src`: PASS
+   - `[2/6]` `moon info ./src` + `.mbti` drift check: PASS
+   - `[3/6]` `moon check --deny-warn --target js ./src`: PASS
+   - `[4/6]` `native` & `wasm-gc` check + test (`src/ssr` + `src/style`):
+     - `native`: `Total tests: 29, passed: 29, failed: 0`
+     - `wasm-gc`: `Total tests: 29, passed: 29, failed: 0`
+   - `[5/6]` `moon test --target js ./src`: `Total tests: 1, passed: 1, failed: 0`
+   - `[6/6]` Headless Chromium Playwright suites (`node scripts/browser-test.mjs`):
+     - `browser_smoke`: `passed=1 failed=0`
+     - `core_browser_test`: `passed=1322 failed=0`
+     - `dom_state_browser_test`: `passed=430 failed=0`
+     - `ssr_hydration_browser_test`: `passed=721 failed=0`
+     - `style_browser_test`: `passed=246 failed=0`
+     - Summary: `suites=5 passed=2720 failed=0`
+   - Exit code: `0` (`==> All facet CI gates passed.`)
+5. **Post-CI cleanliness & temporary clone cleanup**:
+   - `git status --short` in `/tmp/facet-style-accept-4`: empty (clean)
+   - `rm -rf /tmp/facet-style-accept-4`: verified removed (`CLEANUP_OK=true`)
+
+## 3. Final Verdict
+
+- All 3 Core Goals (`C-01`, `C-02`, `C-03`), all 9 Numbered Requirements (`R-01`..`R-09`), all 4 Risks (`R-01`..`R-04` retired), and all 3 Milestones (`M-01`..`M-03` completed) verified passing on `origin/main` clean clone with 0 defects, 0 warnings, 0 drift, and 0 out-of-scope edits.
+- Final conclusion: **已完成** (`status: 已完成`, `milestones: 3/3`, `risks: 4/4`, `cycle: 4/6`).

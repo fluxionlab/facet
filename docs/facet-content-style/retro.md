@@ -256,3 +256,55 @@
 - **本轮用量**：无。
 - **活动墙钟**：~3 min。
 - **下一步**：交付主 agent 派发 `cycle 4` 独立验收者在 `origin/main` 干净克隆上执行终验。
+
+## c4-dispatch-acceptor · 主 agent（派发第 4 圈最终验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-03.1` 合并 `origin/main`（`fcbc35d`）、PR #2 合入 `origin/main`（`f198ba9`）、文档证据检查点提交（`ba12e21`，已推送 `origin/facet-content-style`）与「工作者提案」齐全，`M-03` 已标为 `待审`；派发第 4 圈独立验收者（`Acceptor c4`，模型 Gemini 4 Neon / High）在 `origin/main` 干净克隆上执行 `M-03` 与全任务终验。
+- **本轮用量**：无。
+- **下一步**：等待第 4 圈独立验收者返回最终验收结论。
+
+
+## c4-acceptor · 验收者（第 4 圈，`M-03` / 全任务终验）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：**已完成**（`M-03` 标为 `已完成`，`milestones: 3/3`，`risks: 4/4`，`cycle: 4/6`，`m03-checks-open(down): 3 -> 0`，`status` 置为 `已完成`）。
+- **对上一轮预期的核对**（在 `origin/main` 直接克隆的干净目录 `/tmp/facet-style-accept-4`、`f198ba9af85e4a2b1ac42afeb6621a8f2003a623` 上独立核验，核验后已清理临时克隆）：
+  1. `cycle 4` 预期 1（非 rebase 合并最新 `origin/main`、`R-08` 越界 `0`、PR 经 `gh pr merge --merge` 合入 `origin/main` 且 `MERGED` + `is-ancestor` 通过）：**命中**（核实 `fcbc35d` 双父 `ee892ae`/`1f3d45e`、`f198ba9` 双父 `1f3d45e`/`fcbc35d`、`gh pr view 2` 为 `MERGED`、`fcbc35d` 与 `4005878` 均为 `origin/main` 祖先、`f198ba9^1..f198ba9` 37 文件与 `origin/main..HEAD` 4 文档文件越界均为 `0`、`4005878..f198ba9` 在 `src/style*` 零漂移、`1f3d45e..f198ba9` 在非本任务路径零改动；证据：`docs/facet-content-style/evidence/cycle-4/acceptor-c4-verification.txt`）。
+  2. `cycle 4` 预期 2（验收者在 `origin/main` 干净克隆 `/tmp/facet-style-accept-4` 执行契约 `C-01`、`C-02` 与 `bash scripts/ci.sh` 全绿）：**命中**（`! rg -n 'extern "js"' src/style` 与无 AOP/PathContext 检查零匹配、`moon fmt --check ./src/style ./src/style_dom ./src/style_browser_test` 通过、`src/style/` 三后端 `js`/`native`/`wasm-gc` 均零警告 `11/11` 且三份 `style.mbti` 各 `1965` 字节 `diff -u` 零差异、`src/style_dom/` 与 `src/style_browser_test/` JS 检查零警告、`src/style_dom/` `11/11`、三包 `.mbti` 零漂移、`bash scripts/ci.sh` 退出码 `0` 含 `native`/`wasm-gc` `29/29` × 2 与 Headless Chromium `suites=5 passed=2720 failed=0`（`browser_smoke=1/1`、`core_browser_test=1322/1322`、`dom_state_browser_test=430/430`、`ssr_hydration_browser_test=721/721`、`style_browser_test=246/246`），临时克隆已清理）。
+  3. `cycle 4` 预期 3（全部 3 个里程碑达到 `已完成`、全部 4 项风险 `已退休`、`M-03` 标为 `待审` 且证据齐全，满足终验 `已完成` 条件）：**命中**（全部核心目标 1–3、`R-01..R-09`、`C-01..C-03`、`M-01..M-03` 与 `R-01..R-04` 全部闭环通过）。
+  4. 工作者投入与偏离核对：实际 `~3 min` 低于预计 `8–12 min` 且全部预期命中；证据文件沿用 `.txt` 满足干净克隆可读目的。
+- **本轮写下的预期与预计投入**：任务已达终态 `已完成`，无后续执行圈预期；预计主 agent 终态总结、终态文档合入 `main` 与队列接力耗时 `~2–3 min`。
+- **偏离说明**：无。
+- **证据位置**：`docs/facet-content-style/evidence/cycle-4/acceptor-c4-verification.txt`、`docs/facet-content-style/facet-content-style-acceptance.md`、`docs/facet-content-style/facet-content-style.md`。
+- **本轮用量**：无。
+- **活动墙钟**：~4 min。
+- **下一步**：交付主 agent 补充 `retro.md` 终止总结、将终态记录提交合入 `main`、向用户报告并按队列接力条款启动新会话。
+
+## 终止总结（主 agent）
+
+- **终止状态与原因**：`已完成` — 全部 3 份核心目标验收契约（`C-01`、`C-02`、`C-03`）、全部编号要求（`R-01..R-09`）、全部 4 项风险（`R-01..R-04`）与全部 3 个里程碑（`M-01..M-03`）均已通过独立验收，PR #2（`https://github.com/fluxionlab/facet/pull/2`）已无冲突合入 `origin/main`（`f198ba9af85e4a2b1ac42afeb6621a8f2003a623`），且第 4 圈独立验收者在 `origin/main` 干净克隆上复验全绿（`src/style/` 三后端 `11/11` 与 `style.mbti` 逐字节一致、`src/style_dom/` `11/11`、`bash scripts/ci.sh` 全 6 道门禁含 5 组 Headless Chromium 套件 `2720/2720` 全过、`R-08` 越界文件数 `0`）。
+- **立项轮数、圈数与各里程碑最终状态**：
+  - 立项轮数：`2` 轮（`d0` 需要修订 -> `d1` 通过；`design-round: 1/3`）；
+  - 实现与验收圈数：`4` 圈（`cycle: 4/6`，低于预计 `C = 6`）；
+  - 里程碑最终状态：`M-01`（`已完成`）、`M-02`（`已完成`）、`M-03`（`已完成`），合计 `milestones: 3/3`、`risks: 4/4`。
+- **预期核对的命中情况**：
+  - 立项评审阶段：`d0` 结论预期命中、时长预期略超（实际 `~8 min` vs 预计 `4–5 min`）；`d1` 全部 2 条预期命中；
+  - 实现与验收阶段：`c1`（`M-01.1`）、`c2`（`M-02.1`）、`c3`（`M-02.2`）、`c4`（`M-03.1`）全部 4 圈共 12 条主要交付/门禁预期 **12/12（100%）命中**，且各步实际墙钟均低于预计。
+- **评审账本统计**：阻塞问题 `3` 项（`B-01`、`B-02`、`B-03`，全部经 `d1` 修复并核验 `closed`）；注意事项 `4` 项（`N-01..N-04`）；驳回 `0` 项；转换为风险 `0` 项；范围外项 `0` 项。
+- **再入次数与原因**：`0` 次（`reentries: 0`）。
+- **实现缺陷、验证缺口与结构性修改**：实现缺陷 `0` 项；验证缺口 `0` 项；逃逸类别分布：无；触发结构性修改的「机制·模块」：无（注：`d0` 立项评审提前识别并修正了 `B-01` `OwnerScope` 生命周期边界与 `B-02` 三后端 `.mbti` 校验路径，使实现期 `M-01`..`M-03` 零返工一次收敛）。
+- **进度量完整序列**：`m01-checks-open(down): 5, 0 || m02-checks-open(down): 6, 4, 0 || m03-checks-open(down): 3, 0`
+- **主干既有缺陷及登记**：无新增主干既有缺陷（`c1` 验收记录 1 条开放人口跨边界注释+引号组合观察备查，`c2` 验收记录 1 条多容器静态重叠低层样式原生 HTML 文档序说明，均不阻塞）。
+- **对编号要求的全部取舍、理由与证据位置**：`R-01..R-09` 核心契约与残余容忍（全项 `0`）零放宽；按 Task 降级分支将静态类型声明接口设计为强类型组合式 `StyleDecl` / `css(...)` / `css_layers(...)` 并登记于 `docs/facet-content-style/facet-content-style.md` `D-02`。
+- **各角色用量合计与实测单位成本（供下一任务估算引用）**：
+  - Token / 费用报告：执行环境不报告，均为「无」；付费验证硬预算已用量：`0 美元`（上限 `0 美元`）；
+  - 主 agent（立项 + 再设计 2 轮 + 终态收口）：合计 `~10.0 min`（立项/再设计均值 `~4.0 min/轮`）；
+  - 独立评审（立项 2 轮：`d0` `~8 min` + `d1` `~3 min`；运行期复评 `0` 次）：合计 `~11.0 min`，均值 `~5.5 min/轮`；复评次数与圈数之比 `0/4 = 0.00`；
+  - 工作者（4 步：`M-01.1` `~9 min`、`M-02.1` `~14 min`、`M-02.2` `~10 min`、`M-03.1` `~3 min`；修复续做 `0` 轮）：合计 `~36.0 min`，总均值 `~9.0 min/步`（代码首做步均值 `~11.0 min/步`，合入收口步 `~3.0 min`）；
+  - 验收者（4 圈：`c1` `~5 min`、`c2` `~8 min`、`c3` `~4 min`、`c4` `~4 min`，每圈均含干净克隆独立复验与对抗探针）：合计 `~21.0 min`，均值 `~5.25 min/圈`。
+- **人工介入次数**：`0`。
+- **对协议的改进建议（附证据）**：
+  1. 在多后端同构包任务模板/项目画像中注明 `moon info --target <t>` 实际输出路径为 `_build/<t>/debug/check/<module>/<pkg>/<pkg>.mbti`（而非覆盖 `src/<pkg>/pkg.generated.mbti`），避免后续同构包任务重复踩中假阳性 `.mbti` 对比陷阱（证据：`d0` 评审账本 `B-02` 与 `evidence/d1/mbti-three-target-check.log`）。
+  2. 在立项期实验日志涉及黄金输入向量时，强制要求写入 `reference/` 完整未截断 JSON/文本文件而非截断控制台日志，提升工作者与验收者独立复核效率（证据：`d0` 评审账本 `B-03` 与 `reference/cyrb53-vectors.json`）。
+  3. 本次并行 worktree 强隔离（`R-08`）与 `Q-04` 零冲突合入验证表明：将 `src/<pkg>/` 独立分包并在最终里程碑执行 `git merge origin/main` + `gh pr merge --merge` + `origin/main` 干净克隆终验可稳定将合并收口压缩至单圈 `~7 min`（证据：`c4-worker` `~3 min` + `c4-acceptor` `~4 min`，零冲突合并 `Q-04` 430 项新增浏览器测试）。
