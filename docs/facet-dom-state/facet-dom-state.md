@@ -1,13 +1,13 @@
 ```text
-status: 实现中
+status: 已完成
 design-round: 1/3
-cycle: 2/5
+cycle: 3/5
 current-milestone: M-03
-milestones: 2/3
-risks: 4/5
-progress: m03-checks-open(down): 5, 0 || 5, 0 || 3
+milestones: 3/3
+risks: 5/5
+progress: m03-checks-open(down): 5, 0 || 5, 0 || 3, 0
 reentries: 0
-next-step: M-03.1：执行强隔离路径审计，合并最新 origin/main（git merge origin/main，不用 rebase），跑通全量 CI 门禁、子包 fmt/info、--release 单测与 C-02 Release Chromium 命令，经 gh pr create --fill 与 gh pr merge --merge 合入 main，提交并推送记录检查点标 M-03 待审
+next-step: 已完成（M-01..M-03 全部已完成，R-01..R-05 全部已退休，PR #1 已合入 origin/main 并在干净克隆终验全绿）
 ```
 
 # 设计文档：facet-dom-state（响应式 DOM 几何与交互状态工具集）
@@ -110,7 +110,7 @@ next-step: M-03.1：执行强隔离路径审计，合并最新 origin/main（git
 | R-02 | **已退休** | `@delta.OwnerScope::dispose`、`ComponentHost::destroy` 与 `FunctionHost::recompute`（`eval_scope` 销毁）顺序下，自动清理与内部 `rx_ref`/`on_change`/`Signal` 订阅是否无提前死亡且双层诊断归零 | D-02, D-03 | 立项期 `EXP-02` + `EXP-05` 已核实 `delta/src/core/runtime.mbt`（`dispose_scope` 步骤 4→5、`without_owner`、`run_tracked_autorun` 先销毁旧 `eval_scope`）与 `src/core/host.mbt`（`ComponentHost::destroy` 与 `FunctionHost::recompute`）；确立 `D-02`/`D-03` 全部内部节点经 `rt.without_owner(...)` 隔离创建并由 `DomStateBase`/`unlisten` 独占销毁后已退休（证据：`evidence/d0/exp02-scope-lifecycle.log`、`evidence/d1/exp05-without-owner-lifecycle.log`）。 |
 | R-03 | **已退休** | Headless Chromium（Playwright）对 `ResizeObserver`（`borderBoxSize`/`contentBoxSize`）、`IntersectionObserver`、`focusin`/`focusout`、`matches(':hover')`、`rAF`、`AbortController` 的真实行为 | D-03, D-06 | 立项期 `EXP-03` 已在本地 Playwright Headless Chromium 实测全部 API 正常触发并产出预期值（`209 ms`），已退休（证据：`evidence/d0/exp03-chromium-api-probe.log`）。 |
 | R-04 | **已退休** | `RxDOMRect` `Events` 策略延迟微任务补挂与同步卸载/跨元素直切 `ref` 交错时是否会产生悬空监听器或计数错乱 | D-02, D-03, D-05 | `M-01`（`cycle 1` 干净克隆验收）已退休：`schedule_microtask` 配合取消令牌与同步归零计数已通过 Node 单测（`dom_state_wbtest.mbt`）及 Headless Chromium `T06`（3 类竞态：微任务前 `destroy`、微任务前 `A->B` 直切、永不挂载 ref）与 `T14`（延迟 `ReactiveRef` 补挂与微任务前销毁竞态），`active_pending_microtasks` 与 `active_listeners` 同步与异步均严格归零且零脏写（证据：`evidence/cycle-1/c1-acceptance-verify.txt`）。 |
-| R-05 | **开放** | 并行 worktree 合并 `origin/main`（可能包含 Q-03/Q-05 已合入改动）后是否出现合并冲突或全仓门禁退化 | D-01, D-07 | 在 `M-03` 消除：执行 `git diff --name-only` 强隔离审计确认零越界，合并 `origin/main` 跑通 `bash scripts/ci.sh` 与 release 测试，PR 合入 `main` 后在 `origin/main` 干净克隆复验；若出现共享清单冲突按仓库规则取并集。 |
+| R-05 | **已退休** | 并行 worktree 合并 `origin/main`（可能包含 Q-03/Q-05 已合入改动）后是否出现合并冲突或全仓门禁退化 | D-01, D-07 | `M-03`（`cycle 3` `origin/main` 干净克隆终验）已退休：`facet-dom-state` 无 rebase 零冲突合并 `origin/main`（`660cc6f`），PR #1（`https://github.com/fluxionlab/facet/pull/1`，`29` 文件越界 `0`）已合入 `origin/main`（`293b386`），并在 `origin/main` 干净克隆 `/tmp/facet-dom-state-verify-3` 独立复跑全部 8 道门禁及 Release Headless Chromium（`430/430`，全仓 4 套件 `2,474/2,474`、`0` 失败、`pageErrors=[]`）全绿（证据：`evidence/cycle-3/c3-acceptance-verify.txt`）。 |
 
 ## 5. 验收契约（A 类）
 
@@ -183,7 +183,7 @@ next-step: M-03.1：执行强隔离路径审计，合并最新 origin/main（git
 |---|---|---|---|---|---|---|
 | **M-01** | `已完成` | 无 | **竖切主干**：建立 `src/dom_state/`（`DomStateBase[T]` 含 `rt.without_owner(...)` 隔离所有权、JS 健壮解包、`DomStateDiagnostics` 含正/负向资格化测试、`RxDOMRect` 全 5 种策略 + `window`、`RxDOMSize` 惰性共享 `ResizeObserver` 多实例 + `window`）、`src/dom_state/` Node 单测与 `src/dom_state_browser_test/` 真实 Chromium 异步框架，端到端跑通 `RxDOMRect` / `RxDOMSize`、`FunctionHost` `true -> false -> true -> root.destroy()` 往返、直接切 `ref` 零旧残留、微任务竞态及双层诊断归零（覆盖 `R-01`、`R-02`、`R-03`、`R-04`、`R-07`、部分 `R-08`/`R-09`）。 | `R-04` | `m01-checks-open(down): 5`（1.基座/`without_owner`/诊断正负向资格化 Node 单测；2.`RxDOMRect` 5 策略+window 浏览器验收；3.`RxDOMSize` 多实例+window 浏览器验收；4.`FunctionHost` 往返+跨元素直切 `ref`+微任务竞态零泄漏；5.全量门禁+子包 fmt/info+路径隔离） | 2 圈（1 步首做 + 预留 1 圈对抗收敛） |
 | **M-02** | `已完成` | M-01 | **完整 6 类闭环与 Release 校验**：在 `src/dom_state/` 补齐 `RxDOMScroll`、`RxDOMFocus`、`RxDOMHover`、`RxDOMIntersection`（含 `root`/`root_margin`/`thresholds` 与 `refresh()`/`without_owner` 信号触发）；扩充 `src/dom_state/` 单测与 `src/dom_state_browser_test/` 覆盖全部 6 类状态、真实滚动/焦点/悬停/相交翻转、全 6 类直切 `ref` 零旧残留、`FunctionHost`/`RxListHost` 与 SSR+`hydrate_root` 联合挂载卸载双层诊断归零，并用 `C-02` Release Chromium 命令验证 `--target js --release` 产物全绿（覆盖 `R-05`、`R-06`、`R-07`、`R-08`、`R-09`）。 | 无 | `m02-checks-open(down): 5`（1.`RxDOMScroll`/`Focus`/`Hover` 浏览器验收；2.`RxDOMIntersection` 进出视口与滚动容器验收；3.全 6 类跨元素直切 `ref` 与 `FunctionHost`/SSR+Hydrate 零泄漏；4.`--release` 单测与 Release Chromium 命令全绿；5.`ci.sh`+子包 fmt/info+路径隔离） | 2 圈（1 步首做 + 预留 1 圈对抗收敛） |
-| **M-03** | `待审` | M-02 | **隔离审计与合入 `main`**：执行强隔离路径审计，合并最新 `origin/main`（`git merge origin/main`），全量通过 `bash scripts/ci.sh`、子包 fmt/info、`--release` 单测与 Release Chromium 命令，经 `gh pr create --fill` 与 `gh pr merge --merge` 合入 `main`，验收者在 `origin/main` 干净克隆上完成终验（覆盖 `R-09` 与核心目标 3）。 | `R-05` | `m03-checks-open(down): 3`（1.强隔离审计+合并 `origin/main` 后全量门禁与 Release Chromium 全绿；2.PR 创建并合入 `origin/main`；3.`origin/main` 干净克隆终验全绿） | 1 圈（合入与干净克隆终验） |
+| **M-03** | `已完成` | M-02 | **隔离审计与合入 `main`**：执行强隔离路径审计，合并最新 `origin/main`（`git merge origin/main`），全量通过 `bash scripts/ci.sh`、子包 fmt/info、`--release` 单测与 Release Chromium 命令，经 `gh pr create --fill` 与 `gh pr merge --merge` 合入 `main`，验收者在 `origin/main` 干净克隆上完成终验（覆盖 `R-09` 与核心目标 3）。 | `R-05` | `m03-checks-open(down): 3`（1.强隔离审计+合并 `origin/main` 后全量门禁与 Release Chromium 全绿；2.PR 创建并合入 `origin/main`；3.`origin/main` 干净克隆终验全绿） | 1 圈（合入与干净克隆终验） |
 
 - **初始步划分**：
   - `M-01.1`：实现 `src/dom_state/` 基座（`rt.without_owner` 隔离所有权）+ `DomStateDiagnostics`（含正/负向资格化测试）+ `RxDOMRect` + `RxDOMSize` + Node 单测 + `src/dom_state_browser_test/` 异步框架与 M-01 全场景浏览器测试（含 `FunctionHost` `true -> false -> true -> destroy` 往返与微任务竞态），运行 `moon info --target js ./src ./src/dom_state ./src/dom_state_browser_test && moon fmt ./src ./src/dom_state ./src/dom_state_browser_test`、`moon test --target js ./src/dom_state` 与 `bash scripts/ci.sh`，提交推送检查点到 `origin facet-dom-state` 并将 `M-01` 标为 `待审`。

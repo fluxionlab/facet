@@ -177,3 +177,54 @@
 - **本轮用量**：无（执行环境不报告 token/费用；付费验证已用量 `0 美元`）。
 - **活动墙钟**：~4 min。
 - **下一步**：交 `cycle 3` 验收者在 `origin/main` 干净克隆上完成终验。
+
+## c3-dispatch-acceptor · 主 agent（派发第 3 圈终验验收者）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：已核对 `M-03.1` 检查点提交（`660cc6f` 合并提交、PR #1 `MERGED` merge commit `293b386`、`1166b54` 文档证据提交，均已推送至 `origin facet-dom-state`，工作树干净）与「工作者提案」齐全，`M-03` 已标为 `待审`；派发新验收者（模型 Gemini 4 Neon / High）执行第 `3` 圈 `origin/main` 干净克隆独立终验。
+- **本轮用量**：无。
+- **下一步**：等待第 3 圈验收者完成终验并输出结论。
+
+## c3 · 验收者（`cycle 3` `origin/main` 干净克隆终验 `M-03`）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：`已完成`（`M-03` 标为 `已完成`，`milestones` 更新为 `3/3`；风险 `R-05` 标为 `已退休`，`risks` 更新为 `5/5`；`m03-checks-open(down)` 降至 `0`；`cycle` 推进至 `3/5`；`status` 更新为 `已完成`）。
+- **对上一轮预期的核对**：
+  - 验收记录预期 1（PR 已合入 `origin/main`、`is-ancestor` 退出码 `0`、`gh pr view --json files` 100% 落在归属路径且越界 `0`）：**命中**（独立运行 `gh pr view 1 --json number,url,state,baseRefName,headRefName,headRefOid,mergeCommit,files` 确认 PR #1 `MERGED`，head `660cc6f120d2c93aaf777d8e83a468b0fe2d70fe`、merge commit `293b3862afac08927d5ea671d845bc89110a3a3c`、`29` 文件越界 `0`，无 rebase，`git merge-base --is-ancestor` 退出码 `0`，`origin/main..HEAD` 仅领先 `docs/facet-dom-state/` 记录文件；证据：`evidence/cycle-3/c3-acceptance-verify.txt`）。
+  - 验收记录预期 2（在 `origin/main` 全新干净克隆 `/tmp/facet-dom-state-verify-3` 执行 `bash scripts/ensure-deps.sh` 后全量 `M-02`/`M-03` 门禁与 `C-02` Release Headless Chromium 全绿、`pageErrors=[]`）：**命中**（干净克隆于 `293b3862afac08927d5ea671d845bc89110a3a3c` 独立复跑全部 8 道门禁均退出码 `0`：子包 `moon fmt --check`、`moon info` 零漂移、`moon check --deny-warn` 零警告、Node 单测 debug `9/9`、release `./src ./src/dom_state` `10/10`、`bash scripts/ci.sh` 全 6 道门禁通过——`native`/`wasm-gc` 同构各 `18/18`、Real Headless Chromium 4 套件 `2,474/2,474`、`0` 失败，其中 `dom_state_browser_test` debug/release 均 `430/430`、`0` 失败、`pageErrors=[]`；`src/dom_state/pkg.generated.mbti` 完整导出全部 6 类状态及 `DomStateDiagnostics`，无 `Form` 组件，只读外部仓库 `delta`/`axii` 零改动；临时目录验证后已删除；证据：`evidence/cycle-3/c3-acceptance-verify.txt`）。
+  - 验收记录预期 3（退休 `R-05`、`M-03` 标为 `已完成`、终验通过并将任务 `status` 更新为 `已完成`）：**命中**（全部核心目标 1–3、`R-01`..`R-09`、契约 `C-01`..`C-03` 均在 `origin/main` 干净克隆上复验通过，残余全为 `0`）。
+  - 工作者投入与偏离核对：工作者无偏离（严格遵循 `D-07` 无 rebase 合并与 PR 合入规范），实际墙钟 `~4 min` 优于预计 `~6–10 min` 且主预期全部命中。
+- **本轮预期与预计投入**：任务已达终态（`status: 已完成`），无后续工作圈；由主 agent 执行终止总结、记录提交合入 `main`、向用户报告及队列接力会话启动（预计 `~2–3 min`）。
+- **偏离说明**：无（已在 `origin/main` 干净克隆 `/tmp/facet-dom-state-verify-3` 完成独立终验并清理临时目录）。
+- **证据位置**：`docs/facet-dom-state/evidence/cycle-3/c3-acceptance-verify.txt`、`docs/facet-dom-state/facet-dom-state.md`、`docs/facet-dom-state/facet-dom-state-acceptance.md`。
+- **本轮用量**：无（执行环境不报告 token/费用；付费验证已用量 `0 美元`）。
+- **活动墙钟**：~3 min。
+- **下一步**：主 agent 补充 `retro.md` 终止总结、将终态文档记录提交合入 `main`、向用户报告并按队列接力条款启动下一会话。
+
+## 终止总结（主 agent）
+
+- **终止状态与原因**：`status: 已完成`。全部 3 个里程碑（`M-01`..`M-03`）均在干净克隆独立复验中一次性通过，全部 5 条风险（`R-01`..`R-05`）均已退休，全部 3 份验收契约（`C-01`..`C-03`）与 `R-01`..`R-09` 全量通过且残余均为 `0`，PR #1（`https://github.com/fluxionlab/facet/pull/1`，merge commit `293b3862afac08927d5ea671d845bc89110a3a3c`）已零冲突、零越界合入 `origin/main` 并在 `origin/main` 干净克隆终验全绿。
+- **立项轮数、圈数与各里程碑最终状态**：
+  - 立项轮数：`2` 轮评审（`d0` 需要修订 → `d1` 通过，`design-round: 1/3`）；
+  - 实现与验收圈数：`3` 圈（`cycle: 3/5`，低于原估算 `C = 5`）；
+  - 各里程碑最终状态：`M-01` `已完成`（`cycle 1`）、`M-02` `已完成`（`cycle 2`）、`M-03` `已完成`（`cycle 3`），`milestones: 3/3`，`risks: 5/5`。
+- **预期核对命中情况**：
+  - `d0` 立项预期命中（独立评审精准捕获 `B-01`..`B-03`）；
+  - `d1` 再设计预期命中（`d1` 独立评审一次性通过）；
+  - `cycle 1`（`M-01` 3/3 预期命中）、`cycle 2`（`M-02` 3/3 预期命中）、`cycle 3`（`M-03` 3/3 预期命中）——全程 `100%` 预期命中。
+- **评审账本统计**：阻塞问题 `3` 项（`B-01`、`B-02`、`B-03`，全部在 `d1` 修复并经独立评审核验 `closed`）；注意事项 `3` 项（`N-01`、`N-02`、`N-03`）；范围外 `0` 项；驳回 `0` 项；转换为风险 `0` 项；运行期独立复评 `0` 次。
+- **再入次数与原因**：`0` 次（`reentries: 0`）。
+- **实现缺陷、验证缺口与结构性修改**：实现缺陷 `0` 项；验证缺口 `0` 项；逃逸类别分布：无逃逸（`d0` 立项评审提前捕获 `B-01` `FunctionHost::eval_scope` 生命周期隐患、`B-02` 子包 fmt/info 与 Release Chromium 门禁缺口、`B-03` 契约资格化与 5 样本实测，直接在设计期完成结构性收敛，使实现期零缺陷一次性通过）。
+- **进度量完整序列**：`m01-checks-open(down): 5, 0 || m02-checks-open(down): 5, 0 || m03-checks-open(down): 3, 0`。
+- **主干既有缺陷及登记**：无新增或触发主干既有缺陷；只读外部仓库 `/Users/camus/Work/fluxionlab/delta` 与 `/Users/camus/Work/axii/axii` 零改动，且对 `fluxionlab/delta` 无新增框架需求。
+- **对编号要求的全部取舍、理由与证据位置**：核心目标 1–3 与 `R-01`..`R-09` 全部结果、质量标准与 `0` 残余容忍零放宽；按 Task 降级分支将原 TS 联合参数强类型具名化（`RectTrigger`、`RectEventTarget`、`IntersectionOptions`、`IntersectionTrigger`、`DomTarget`、`attach_window()`、`rx_ref()`、`bind_el()`、`ref_cb()`，登记于 `D-03` 并反映在 `src/dom_state/pkg.generated.mbti`）。
+- **各角色用量合计与实测单位成本（供后续任务估算引用）**：
+  - Token/费用报告：执行环境不报告，均为「无」；付费验证硬预算已用量：`0 美元`（上限 `0 美元`）；
+  - 主 agent（立项 `d0` + 再设计 `d1` + 终态收口）：合计 `~10.0 min`（设计阶段 `2` 轮均值 `~4.0 min/轮`）；
+  - 独立评审（`d0` + `d1`，运行期复评 `0` 次）：合计 `~8.0 min`，均值 `~4.0 min/轮`；复评次数与圈数之比 `0/3 = 0.00`；
+  - 工作者（`3` 步：`M-01.1` `12 min`、`M-02.1` `10 min`、`M-03.1` `4 min`）：合计 `~26.0 min`，均值 `~8.7 min/步`（功能实现步均值 `~11.0 min/步`，合入收口步 `~4.0 min`）；
+  - 验收者（`3` 圈，每圈均含干净克隆与对抗性 Headless Chromium 复验：`c1` `4 min`、`c2` `4 min`、`c3` `3 min`）：合计 `~11.0 min`，均值 `~3.7 min/圈`。
+- **人工介入次数**：`0`。
+- **对协议的改进建议（附证据）**：
+  1. 在 MoonBit 多子包并行 worktree 仓库中，应尽早在 `Q-06` 将 `scripts/ci.sh` 扩展为自动遍历 `src/*/moon.pkg` 执行 `moon fmt --check`、`moon info` 漂移检测与子包 `moon test`，同时为 `scripts/browser-test.mjs` 增加 `--release` 开关（证据：`d0` `B-02` 实测 `moon fmt --check ./src` 与 `moon test --target js ./src` 不递归覆盖未由根包导入的子包，且 `scripts/browser-test.mjs` 仅加载 debug bundle，当前需在每项并行任务中手动维护显式子包与 release Chromium 命令）。
+  2. 在立项设计评审时将「临时 `OwnerScope`/`eval_scope` 与跨组件惰性资源的生命周期隔离」列为响应式框架任务必检清单项（证据：`d0` `B-01` 在立项阶段通过源码核验提前拦截了 `FunctionHost::recompute` 先销毁 `eval_scope` 导致惰性 `rx_ref`/`on_change`/`autorun` 提前死亡的隐患，直接促使实现期 3 圈 0 缺陷通过）。
