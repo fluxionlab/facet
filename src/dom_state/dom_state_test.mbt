@@ -194,3 +194,174 @@ test "RectObject and SizeObject Eq semantics" {
   assert_eq(s1, s2)
   assert_not_eq(s1, s3)
 }
+
+///|
+/// Verifies non-browser safe construction, OwnerScope auto-cleanup, external atom
+/// preservation, and idempotent destruction for ALL 6 reactive DOM state classes
+/// in Node without touching `window`, `document`, `ResizeObserver`, or `IntersectionObserver`.
+test "node-safe lifecycle of all 6 reactive DOM state classes" {
+  @dom_state.reset_dom_state_diagnostics()
+  let rt = @delta.Runtime::new()
+  let ext_scroll : @delta.Atom[@dom_state.ScrollPosition?] = @delta.atom(
+    rt,
+    None,
+  )
+  let ext_focus : @delta.Atom[Bool?] = @delta.atom(rt, None)
+  let ext_hover : @delta.Atom[Bool?] = @delta.atom(rt, None)
+  let ext_inter : @delta.Atom[@dom_state.IntersectionState?] = @delta.atom(
+    rt,
+    None,
+  )
+  let sig = @delta.atom(rt, false)
+
+  let scope = rt.create_scope()
+  let mut rect_ref : @dom_state.RxDOMRect? = None
+  let mut size_ref : @dom_state.RxDOMSize? = None
+  let mut scroll_ref : @dom_state.RxDOMScroll? = None
+  let mut focus_ref : @dom_state.RxDOMFocus? = None
+  let mut hover_ref : @dom_state.RxDOMHover? = None
+  let mut inter_ref : @dom_state.RxDOMIntersection? = None
+  let mut inter_ext_ref : @dom_state.RxDOMIntersection? = None
+
+  scope.with_scope(fn() {
+    let r = @dom_state.RxDOMRect::new(rt, trigger=Manual)
+    let sz = @dom_state.RxDOMSize::new(rt)
+    let sc = @dom_state.RxDOMScroll::new(rt, value=ext_scroll)
+    let fc = @dom_state.RxDOMFocus::new(rt, value=ext_focus)
+    let hv = @dom_state.RxDOMHover::new(rt, value=ext_hover)
+    let opts = @dom_state.IntersectionOptions::new(root_margin="10px 20px", thresholds=[
+      0.0, 0.5, 1.0,
+    ])
+    let inter = @dom_state.RxDOMIntersection::new(
+      rt,
+      options=opts,
+      trigger=Signal(sig),
+    )
+    let inter_ext = @dom_state.RxDOMIntersection::new(rt, value=ext_inter)
+
+    // Refresh & detach on detached targets are safe no-ops in Node
+    sc.refresh()
+    fc.refresh()
+    hv.refresh()
+    inter.refresh()
+    sc.detach()
+    fc.detach()
+    hv.detach()
+    inter.detach()
+
+    rect_ref = Some(r)
+    size_ref = Some(sz)
+    scroll_ref = Some(sc)
+    focus_ref = Some(fc)
+    hover_ref = Some(hv)
+    inter_ref = Some(inter)
+    inter_ext_ref = Some(inter_ext)
+  })
+
+  assert_eq(rect_ref.unwrap().peek(), None)
+  assert_eq(size_ref.unwrap().peek(), None)
+  assert_eq(scroll_ref.unwrap().peek(), None)
+  assert_eq(focus_ref.unwrap().peek(), None)
+  assert_eq(hover_ref.unwrap().peek(), None)
+  assert_eq(inter_ref.unwrap().peek(), None)
+  assert_eq(inter_ref.unwrap().options().root_margin, "10px 20px")
+  assert_eq(inter_ref.unwrap().options().thresholds, [0.0, 0.5, 1.0])
+  assert_eq(inter_ext_ref.unwrap().options().root_margin, "0px")
+  assert_eq(inter_ext_ref.unwrap().options().thresholds, [0.0])
+
+  assert_false(@dom_state.get_dom_state_diagnostics().is_clean())
+  assert_eq(@dom_state.get_dom_state_diagnostics().active_instances, 7)
+
+  scope.dispose()
+  assert_true(scroll_ref.unwrap().is_destroyed())
+  assert_true(focus_ref.unwrap().is_destroyed())
+  assert_true(hover_ref.unwrap().is_destroyed())
+  assert_true(inter_ref.unwrap().is_destroyed())
+  assert_true(inter_ext_ref.unwrap().is_destroyed())
+
+  // Idempotent destroy after scope disposal
+  scroll_ref.unwrap().destroy()
+  focus_ref.unwrap().destroy()
+  hover_ref.unwrap().destroy()
+  inter_ref.unwrap().destroy()
+  inter_ext_ref.unwrap().destroy()
+
+  // Internal owned atom disposed; external atoms preserved at None
+  assert_false(inter_ref.unwrap().value().is_alive())
+  assert_true(ext_scroll.is_alive())
+  assert_true(ext_focus.is_alive())
+  assert_true(ext_hover.is_alive())
+  assert_true(ext_inter.is_alive())
+  assert_eq(ext_scroll.peek(), None)
+  assert_eq(ext_focus.peek(), None)
+  assert_eq(ext_hover.peek(), None)
+  assert_eq(ext_inter.peek(), None)
+
+  assert_true(@dom_state.get_dom_state_diagnostics().is_clean())
+  ext_scroll.dispose()
+  ext_focus.dispose()
+  ext_hover.dispose()
+  ext_inter.dispose()
+  sig.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+/// Verifies `ScrollPosition` and `IntersectionState` value equality for deduplication.
+test "ScrollPosition and IntersectionState Eq semantics" {
+  let sp1 : @dom_state.ScrollPosition = {
+    scroll_top: 25.0,
+    scroll_left: 10.0,
+    scroll_width: 400.0,
+    scroll_height: 800.0,
+  }
+  let sp2 : @dom_state.ScrollPosition = {
+    scroll_top: 25.0,
+    scroll_left: 10.0,
+    scroll_width: 400.0,
+    scroll_height: 800.0,
+  }
+  let sp3 : @dom_state.ScrollPosition = { ..sp1, scroll_top: 26.0, }
+  assert_eq(sp1, sp2)
+  assert_not_eq(sp1, sp3)
+
+  let bcr : @dom_state.RectObject = {
+    top: 0.0,
+    left: 0.0,
+    right: 100.0,
+    bottom: 50.0,
+    width: 100.0,
+    height: 50.0,
+    x: 0.0,
+    y: 0.0,
+  }
+  let rb : @dom_state.RectObject = {
+    top: 0.0,
+    left: 0.0,
+    right: 200.0,
+    bottom: 100.0,
+    width: 200.0,
+    height: 100.0,
+    x: 0.0,
+    y: 0.0,
+  }
+  let is1 : @dom_state.IntersectionState = {
+    is_intersecting: true,
+    intersection_ratio: 1.0,
+    bounding_client_rect: bcr,
+    intersection_rect: bcr,
+    root_bounds: Some(rb),
+  }
+  let is2 : @dom_state.IntersectionState = {
+    is_intersecting: true,
+    intersection_ratio: 1.0,
+    bounding_client_rect: bcr,
+    intersection_rect: bcr,
+    root_bounds: Some(rb),
+  }
+  let is3 : @dom_state.IntersectionState = { ..is1, intersection_ratio: 0.5, }
+  let is4 : @dom_state.IntersectionState = { ..is1, root_bounds: None, }
+  assert_eq(is1, is2)
+  assert_not_eq(is1, is3)
+  assert_not_eq(is1, is4)
+}

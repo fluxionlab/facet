@@ -130,6 +130,18 @@ fn diag_dec_resize_observer() -> Unit {
 }
 
 ///|
+fn diag_inc_intersection_observer() -> Unit {
+  dom_state_diag.active_intersection_observers = dom_state_diag.active_intersection_observers +
+    1
+}
+
+///|
+fn diag_dec_intersection_observer() -> Unit {
+  dom_state_diag.active_intersection_observers = dom_state_diag.active_intersection_observers -
+    1
+}
+
+///|
 fn diag_inc_raf_loop() -> Unit {
   dom_state_diag.active_raf_loops = dom_state_diag.active_raf_loops + 1
 }

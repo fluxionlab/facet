@@ -35,10 +35,10 @@ test "diagnostics qualification rejects every non-zero counter independently" {
   assert_true(get_dom_state_diagnostics().is_clean())
 
   // 5. active_intersection_observers
-  dom_state_diag.active_intersection_observers = 1
+  diag_inc_intersection_observer()
   assert_false(get_dom_state_diagnostics().is_clean())
   assert_eq(get_dom_state_diagnostics().active_intersection_observers, 1)
-  dom_state_diag.active_intersection_observers = 0
+  diag_dec_intersection_observer()
   assert_true(get_dom_state_diagnostics().is_clean())
 
   // 6. active_raf_loops

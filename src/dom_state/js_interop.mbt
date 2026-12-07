@@ -23,6 +23,18 @@ priv type RawResizeRegistry
 priv type RawResizeToken
 
 ///|
+#external
+priv type RawJsNumArray
+
+///|
+#external
+priv type RawIntersectionEntry
+
+///|
+#external
+priv type RawIntersectionHandle
+
+///|
 /// Unwraps an opaque `@dom.DomElement` into the underlying native JS `Element`.
 /// Order: (1) direct native Element check for future unboxing compatibility,
 /// (2) O(1) fast path `el.raw`, (3) fallback scan over `Object.keys(el)`.
@@ -411,4 +423,243 @@ fn create_tracked_signal_effect(
     eff.dispose()
     diag_dec_signal_effect()
   }
+}
+
+///|
+extern "js" fn js_read_element_scroll(
+  el : RawJsElement,
+  on_scroll : (Double, Double, Double, Double) -> Unit,
+) -> Unit =
+  #|(el, cb) => {
+  #|  cb(el.scrollTop, el.scrollLeft, el.scrollWidth, el.scrollHeight);
+  #|}
+
+///|
+extern "js" fn js_read_element_focus(el : RawJsElement) -> Bool =
+  #|(el) => {
+  #|  const active = document.activeElement;
+  #|  return Boolean(active && (active === el || (active instanceof Node && el.contains(active))));
+  #|}
+
+///|
+extern "js" fn raw_add_element_focusout_outside_listener(
+  el : RawJsElement,
+  callback : () -> Unit,
+) -> RawJsListenerHandle =
+  #|(el, cb) => {
+  #|  const fn = (e) => {
+  #|    const next = e && e.relatedTarget;
+  #|    if (next && (next === el || (next instanceof Node && el.contains(next)))) {
+  #|      return;
+  #|    }
+  #|    cb();
+  #|  };
+  #|  el.addEventListener('focusout', fn);
+  #|  return { target: el, event: 'focusout', fn };
+  #|}
+
+///|
+/// Single-source tracked `focusout` listener that only fires when focus leaves
+/// `el` and all of its descendants (avoiding false flicker on inner focus moves).
+fn add_element_focusout_outside_listener(
+  el : @dom.DomElement,
+  callback : () -> Unit,
+) -> () -> Unit {
+  let raw_el = unwrap_dom_element(el)
+  let handle = raw_add_element_focusout_outside_listener(raw_el, callback)
+  diag_inc_listener()
+  let mut disposed = false
+  fn() {
+    if disposed {
+      return
+    }
+    disposed = true
+    raw_remove_listener(handle)
+    diag_dec_listener()
+  }
+}
+
+///|
+extern "js" fn js_read_element_hover(el : RawJsElement) -> Bool =
+  #|(el) => Boolean(el && typeof el.matches === 'function' && el.matches(':hover'))
+
+///|
+extern "js" fn raw_js_num_array_new() -> RawJsNumArray =
+  #|() => []
+
+///|
+extern "js" fn raw_js_num_array_push(arr : RawJsNumArray, v : Double) -> Unit =
+  #|(arr, v) => { arr.push(v); }
+
+///|
+fn to_raw_thresholds(thresholds : Array[Double]) -> RawJsNumArray {
+  let arr = raw_js_num_array_new()
+  if thresholds.is_empty() {
+    raw_js_num_array_push(arr, 0.0)
+  } else {
+    for v in thresholds {
+      raw_js_num_array_push(arr, v)
+    }
+  }
+  arr
+}
+
+///|
+extern "js" fn raw_intersection_observe_viewport(
+  el : RawJsElement,
+  root_margin : String,
+  thresholds : RawJsNumArray,
+  on_entry : (RawIntersectionEntry) -> Unit,
+) -> RawIntersectionHandle =
+  #|(el, rootMargin, threshold, onEntry) => {
+  #|  const margin = rootMargin && rootMargin.trim() !== '' ? rootMargin : '0px';
+  #|  const state = { disposed: false, el, observer: null };
+  #|  const observer = new IntersectionObserver(
+  #|    (entries) => {
+  #|      if (state.disposed || !entries || entries.length === 0) return;
+  #|      onEntry(entries[entries.length - 1]);
+  #|    },
+  #|    { root: null, rootMargin: margin, threshold },
+  #|  );
+  #|  state.observer = observer;
+  #|  observer.observe(el);
+  #|  return state;
+  #|}
+
+///|
+extern "js" fn raw_intersection_observe_root(
+  el : RawJsElement,
+  root : RawJsElement,
+  root_margin : String,
+  thresholds : RawJsNumArray,
+  on_entry : (RawIntersectionEntry) -> Unit,
+) -> RawIntersectionHandle =
+  #|(el, root, rootMargin, threshold, onEntry) => {
+  #|  const margin = rootMargin && rootMargin.trim() !== '' ? rootMargin : '0px';
+  #|  const state = { disposed: false, el, observer: null };
+  #|  const observer = new IntersectionObserver(
+  #|    (entries) => {
+  #|      if (state.disposed || !entries || entries.length === 0) return;
+  #|      onEntry(entries[entries.length - 1]);
+  #|    },
+  #|    { root, rootMargin: margin, threshold },
+  #|  );
+  #|  state.observer = observer;
+  #|  observer.observe(el);
+  #|  return state;
+  #|}
+
+///|
+extern "js" fn raw_intersection_refresh(
+  handle : RawIntersectionHandle,
+  on_entry : (RawIntersectionEntry) -> Unit,
+) -> Unit =
+  #|(state, onEntry) => {
+  #|  if (!state || state.disposed || !state.observer) return;
+  #|  const pending = state.observer.takeRecords();
+  #|  if (pending && pending.length > 0 && !state.disposed) {
+  #|    onEntry(pending[pending.length - 1]);
+  #|  }
+  #|  if (!state.disposed) {
+  #|    state.observer.unobserve(state.el);
+  #|    state.observer.observe(state.el);
+  #|  }
+  #|}
+
+///|
+extern "js" fn raw_intersection_disconnect(
+  handle : RawIntersectionHandle,
+) -> Unit =
+  #|(state) => {
+  #|  if (!state || state.disposed) return;
+  #|  state.disposed = true;
+  #|  if (state.observer) {
+  #|    state.observer.unobserve(state.el);
+  #|    state.observer.disconnect();
+  #|  }
+  #|}
+
+///|
+extern "js" fn js_entry_is_intersecting(entry : RawIntersectionEntry) -> Bool =
+  #|(e) => Boolean(e.isIntersecting)
+
+///|
+extern "js" fn js_entry_intersection_ratio(
+  entry : RawIntersectionEntry,
+) -> Double =
+  #|(e) => Number(e.intersectionRatio)
+
+///|
+extern "js" fn js_entry_has_root_bounds(entry : RawIntersectionEntry) -> Bool =
+  #|(e) => e.rootBounds != null
+
+///|
+extern "js" fn js_entry_read_bounding_rect(
+  entry : RawIntersectionEntry,
+  on_rect : (Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
+) -> Unit =
+  #|(e, cb) => {
+  #|  const r = e.boundingClientRect;
+  #|  cb(r.top, r.left, r.right, r.bottom, r.width, r.height, r.x, r.y);
+  #|}
+
+///|
+extern "js" fn js_entry_read_intersection_rect(
+  entry : RawIntersectionEntry,
+  on_rect : (Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
+) -> Unit =
+  #|(e, cb) => {
+  #|  const r = e.intersectionRect;
+  #|  cb(r.top, r.left, r.right, r.bottom, r.width, r.height, r.x, r.y);
+  #|}
+
+///|
+extern "js" fn js_entry_read_root_bounds(
+  entry : RawIntersectionEntry,
+  on_rect : (Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
+) -> Unit =
+  #|(e, cb) => {
+  #|  const r = e.rootBounds;
+  #|  if (r) {
+  #|    cb(r.top, r.left, r.right, r.bottom, r.width, r.height, r.x, r.y);
+  #|  }
+  #|}
+
+///|
+/// Single-source tracked `IntersectionObserver` subscription with idempotent
+/// `unobserve` + `disconnect` cleanup.
+fn observe_element_intersection(
+  el : @dom.DomElement,
+  root : @dom.DomElement?,
+  root_margin : String,
+  thresholds : Array[Double],
+  on_entry : (RawIntersectionEntry) -> Unit,
+) -> (RawIntersectionHandle, () -> Unit) {
+  let raw_el = unwrap_dom_element(el)
+  let raw_thresholds = to_raw_thresholds(thresholds)
+  let handle = match root {
+    Some(root_el) =>
+      raw_intersection_observe_root(
+        raw_el,
+        unwrap_dom_element(root_el),
+        root_margin,
+        raw_thresholds,
+        on_entry,
+      )
+    None =>
+      raw_intersection_observe_viewport(
+        raw_el, root_margin, raw_thresholds, on_entry,
+      )
+  }
+  diag_inc_intersection_observer()
+  let mut disposed = false
+  let stop = fn() {
+    if disposed {
+      return
+    }
+    disposed = true
+    raw_intersection_disconnect(handle)
+    diag_dec_intersection_observer()
+  }
+  (handle, stop)
 }

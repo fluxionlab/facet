@@ -49,6 +49,84 @@ pub(all) enum RectTrigger {
 }
 
 ///|
+/// Single-source helper attaching `RectEventTrigger` lists (including deferred
+/// microtask attachment for refs that are `None` at synchronous mount time) with
+/// race-free synchronous cancellation.
+fn attach_event_triggers(
+  triggers : Array[RectEventTrigger],
+  on_trigger : () -> Unit,
+) -> (() -> Unit)? {
+  if triggers.is_empty() {
+    return None
+  }
+  let mut cancelled = false
+  let cleanups : Array[() -> Unit] = []
+  for trig in triggers {
+    match trig.target {
+      Window => cleanups.push(add_window_listener(trig.event, on_trigger))
+      Element(target_el) =>
+        cleanups.push(add_element_listener(target_el, trig.event, on_trigger))
+      PlainRef(r) =>
+        match r.get() {
+          Some(target_el) =>
+            cleanups.push(
+              add_element_listener(target_el, trig.event, on_trigger),
+            )
+          None => {
+            let event_name = trig.event
+            let cancel_mt = schedule_microtask(fn() {
+              if cancelled {
+                return
+              }
+              match r.get() {
+                Some(target_el) =>
+                  cleanups.push(
+                    add_element_listener(target_el, event_name, on_trigger),
+                  )
+                None => ()
+              }
+            })
+            cleanups.push(cancel_mt)
+          }
+        }
+      ReactiveRef(rx) =>
+        match rx.peek() {
+          Some(target_el) =>
+            cleanups.push(
+              add_element_listener(target_el, trig.event, on_trigger),
+            )
+          None => {
+            let event_name = trig.event
+            let cancel_mt = schedule_microtask(fn() {
+              if cancelled {
+                return
+              }
+              match rx.peek() {
+                Some(target_el) =>
+                  cleanups.push(
+                    add_element_listener(target_el, event_name, on_trigger),
+                  )
+                None => ()
+              }
+            })
+            cleanups.push(cancel_mt)
+          }
+        }
+    }
+  }
+  Some(fn() {
+    if cancelled {
+      return
+    }
+    cancelled = true
+    for c in cleanups {
+      c()
+    }
+    cleanups.clear()
+  })
+}
+
+///|
 fn measure_element_rect(
   el : @dom.DomElement,
   atom : @delta.Atom[RectObject?],
@@ -108,82 +186,7 @@ pub fn RxDOMRect::new(
           Manual => None
           AnimationFrame => Some(start_raf_loop(assign))
           Interval(duration_ms) => Some(start_interval(duration_ms, assign))
-          Events(triggers) => {
-            if triggers.is_empty() {
-              return None
-            }
-            let mut cancelled = false
-            let cleanups : Array[() -> Unit] = []
-            for trig in triggers {
-              match trig.target {
-                Window => cleanups.push(add_window_listener(trig.event, assign))
-                Element(target_el) =>
-                  cleanups.push(
-                    add_element_listener(target_el, trig.event, assign),
-                  )
-                PlainRef(r) =>
-                  match r.get() {
-                    Some(target_el) =>
-                      cleanups.push(
-                        add_element_listener(target_el, trig.event, assign),
-                      )
-                    None => {
-                      let event_name = trig.event
-                      let cancel_mt = schedule_microtask(fn() {
-                        if cancelled {
-                          return
-                        }
-                        match r.get() {
-                          Some(target_el) =>
-                            cleanups.push(
-                              add_element_listener(
-                                target_el, event_name, assign,
-                              ),
-                            )
-                          None => ()
-                        }
-                      })
-                      cleanups.push(cancel_mt)
-                    }
-                  }
-                ReactiveRef(rx) =>
-                  match rx.peek() {
-                    Some(target_el) =>
-                      cleanups.push(
-                        add_element_listener(target_el, trig.event, assign),
-                      )
-                    None => {
-                      let event_name = trig.event
-                      let cancel_mt = schedule_microtask(fn() {
-                        if cancelled {
-                          return
-                        }
-                        match rx.peek() {
-                          Some(target_el) =>
-                            cleanups.push(
-                              add_element_listener(
-                                target_el, event_name, assign,
-                              ),
-                            )
-                          None => ()
-                        }
-                      })
-                      cleanups.push(cancel_mt)
-                    }
-                  }
-              }
-            }
-            Some(fn() {
-              if cancelled {
-                return
-              }
-              cancelled = true
-              for c in cleanups {
-                c()
-              }
-              cleanups.clear()
-            })
-          }
+          Events(triggers) => attach_event_triggers(triggers, assign)
           Signal(sig_atom) => {
             let stop = create_tracked_signal_effect(rt, fn() {
               let should_run = sig_atom.get()

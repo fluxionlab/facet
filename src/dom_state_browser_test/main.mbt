@@ -11,6 +11,7 @@ fn t01_diagnostics_qualification(r : Runner, done : () -> Unit) -> Unit {
   let pending_ref : @core.Ref[@dom.DomElement] = @core.create_ref()
 
   let s_size = @dom_state.RxDOMSize::new(rt)
+  let s_inter = @dom_state.RxDOMIntersection::new(rt)
   let s_raf = @dom_state.RxDOMRect::new(rt, trigger=AnimationFrame)
   let s_interval = @dom_state.RxDOMRect::new(rt, trigger=Interval(40))
   let s_ev_win = @dom_state.RxDOMRect::new(
@@ -26,6 +27,7 @@ fn t01_diagnostics_qualification(r : Runner, done : () -> Unit) -> Unit {
   )
 
   s_size.set_element(Some(el))
+  s_inter.set_element(Some(el))
   s_raf.set_element(Some(el))
   s_interval.set_element(Some(el))
   s_ev_win.set_element(Some(el))
@@ -35,9 +37,14 @@ fn t01_diagnostics_qualification(r : Runner, done : () -> Unit) -> Unit {
   // Negative qualification: live resources MUST cause is_clean() == false and non-zero counters
   let live = @dom_state.get_dom_state_diagnostics()
   r.check("negative_not_clean", !live.is_clean())
-  r.check_eq_int("live_instances", live.active_instances, 6)
+  r.check_eq_int("live_instances", live.active_instances, 7)
   r.check_eq_int("live_resize_targets", live.active_resize_targets, 1)
   r.check_eq_int("live_resize_observers", live.active_resize_observers, 1)
+  r.check_eq_int(
+    "live_intersection_observers",
+    live.active_intersection_observers,
+    1,
+  )
   r.check_eq_int("live_raf_loops", live.active_raf_loops, 1)
   r.check_eq_int("live_intervals", live.active_intervals, 1)
   r.check_eq_int("live_listeners", live.active_listeners, 1)
@@ -46,6 +53,7 @@ fn t01_diagnostics_qualification(r : Runner, done : () -> Unit) -> Unit {
 
   // Destroy all instances synchronously and verify immediate zeroing
   s_size.destroy()
+  s_inter.destroy()
   s_raf.destroy()
   s_interval.destroy()
   s_ev_win.destroy()
@@ -1169,5 +1177,29 @@ fn main {
     "T13_inner_eval_scope_and_rx_list_auto_cleanup", t13_inner_eval_scope_and_rx_list_auto_cleanup,
   )
   runner.add("T14_adversarial_edge_cases", t14_adversarial_edge_cases)
+  runner.add(
+    "T15_scroll_sync_events_dedup_and_external", t15_scroll_sync_events_dedup_and_external,
+  )
+  runner.add(
+    "T16_focus_sync_descendants_blur_and_external", t16_focus_sync_descendants_blur_and_external,
+  )
+  runner.add(
+    "T17_hover_sync_events_dedup_and_external", t17_hover_sync_events_dedup_and_external,
+  )
+  runner.add(
+    "T18_intersection_scroll_container_viewport_and_diag", t18_intersection_scroll_container_viewport_and_diag,
+  )
+  runner.add(
+    "T19_intersection_triggers_and_function_host_roundtrip", t19_intersection_triggers_and_function_host_roundtrip,
+  )
+  runner.add(
+    "T20_all_six_direct_cross_element_switch", t20_all_six_direct_cross_element_switch,
+  )
+  runner.add(
+    "T21_function_host_and_rx_list_m02_cleanup", t21_function_host_and_rx_list_m02_cleanup,
+  )
+  runner.add(
+    "T22_ssr_and_hydrate_root_all_six_states", t22_ssr_and_hydrate_root_all_six_states,
+  )
   runner.run_all()
 }

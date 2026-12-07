@@ -74,6 +74,23 @@ extern "js" fn js_set_scroll_top(el : @dom.DomElement, top : Double) -> Unit =
   #|}
 
 ///|
+extern "js" fn js_set_scroll_left(el : @dom.DomElement, left : Double) -> Unit =
+  #|(el, left) => {
+  #|  const raw = el && el.raw ? el.raw : el;
+  #|  raw.scrollLeft = left;
+  #|}
+
+///|
+extern "js" fn js_dispatch_mouse_event(
+  el : @dom.DomElement,
+  event_type : String,
+) -> Unit =
+  #|(el, eventType) => {
+  #|  const raw = el && el.raw ? el.raw : el;
+  #|  raw.dispatchEvent(new MouseEvent(eventType, { bubbles: false }));
+  #|}
+
+///|
 extern "js" fn js_dispatch_window_resize() -> Unit =
   #|() => {
   #|  window.dispatchEvent(new Event('resize'));
