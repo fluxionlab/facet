@@ -91,3 +91,17 @@
 - **结论**：`d1` 独立评审结论为 `通过`（`status: 实现中`，`next-step` 与验收记录「下一步要达成的结果」一致）；已提交立项文档基线到 `origin facet-content-style` 并派发 `M-01.1` 工作者（模型 Gemini 4 Neon / High）。
 - **本轮用量**：无。
 - **下一步**：等待 `M-01.1` 工作者完成检查点提交与「工作者提案」。
+
+## c1-worker · 工作者（M-01.1）
+
+- **模型与强度**：Gemini 4 Neon / High
+- **结论**：完成 `M-01.1` 全部实现、自查与门禁验证（代码检查点 `f3b5774f7deb41df952358fc01b1e734c7f3b12e`），已将 `M-01` 标为 `待审` 并在验收记录末尾提交「工作者提案」，推送至 `origin facet-content-style` 交独立验收者复验。
+- **对上一轮预期的核对**：
+  1. `d1-review` 预期 1（`src/style/` 三后端零警告通过、6 组 `cyrb53` 黄金向量一致、三后端 `style.mbti` 逐字节一致、全语法/防逃逸正负例与 `@ssr.render_to_string` 集成、`bash scripts/ci.sh` 全绿与 `R-08` 零越界）：自测全部达成（待独立验收者在干净克隆独立核定）。
+  2. `d1-review` 预期 2（工作者 `M-01.1` 预计 `15–20 min`）：实际活动墙钟 `~9 min`。
+- **本轮写下的预期与预计投入**：以独立验收者复验结论为准；预期 `cycle 1` 独立验收在干净克隆复跑契约 `C-01`、`bash scripts/ci.sh` 与 `R-08` 审计全绿（预计 `~6–8 min`）。
+- **偏离说明**：无（仅补充了额外追踪的纯文本证据 `docs/facet-content-style/evidence/cycle-1/c01-verification.txt`，因仓库 `.gitignore` 忽略 `*.log`，确保干净克隆内同样可读）。
+- **证据位置**：`docs/facet-content-style/evidence/cycle-1/c01-verification.txt`、`docs/facet-content-style/facet-content-style-acceptance.md`（`## 工作者提案`）、代码检查点 `f3b5774f7deb41df952358fc01b1e734c7f3b12e`。
+- **本轮用量**：无。
+- **活动墙钟**：~9 min。
+- **下一步**：交付主 agent 派发 `cycle 1` 独立验收者复验 `M-01`。
