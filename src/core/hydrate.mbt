@@ -10,6 +10,21 @@ pub(all) enum ClaimElementResult {
 }
 
 ///|
+/// Outcome of entering a `FunctionHost` (`ViewNode::Dynamic`) structure branch
+/// during Hydration.
+pub(all) enum FunctionStructureEnter {
+  /// Matched (or anchor-less) structure slot: `HydrateAdapter` has stripped any
+  /// `<!--facet:d-->` opening marker and recorded the matching `<!--computed node-->`
+  /// bound for tail reconciliation; caller should proceed with `mount_view_hydrate`.
+  Hydrate
+  /// SSR rendered a Text branch (`<!--facet:t-->`, `<!--facet:0-->`, or bare
+  /// `DomText`) where client expects a Structure branch: `HydrateAdapter` has
+  /// already reported `TagMismatch` and removed the SSR text unit; caller should
+  /// locally CSR-mount the structure branch before `(parent, ref_node)`.
+  FallbackCsr(@dom.DomNode, @dom.DomNode?)
+}
+
+///|
 /// Outcome of resolving a `Portal` target container during Hydration.
 pub(all) enum PortalHydrateTarget {
   /// Claim existing SSR DOM inside `container` using a dedicated portal adapter.
@@ -81,16 +96,16 @@ pub(open) trait HydrateAdapter {
   /// returning `Some((parent, ref_node))` for local CSR fallback).
   fn prepare_rx_list_non_element_row(Self) -> (@dom.DomNode, @dom.DomNode?)? = _
   /// Claims a `FunctionHost` text branch, self-healing if SSR rendered a
-  /// structure branch (`...<!--computed node-->[<!--facet:0-->]`) in this slot.
+  /// structure branch (`<!--facet:d-->...<!--computed node-->[<!--facet:0-->]`) in this slot.
   fn claim_function_text(Self, expected : String, anchor_label : String?) -> @dom.DomText = _
-  /// Checks if SSR rendered a text branch where a `FunctionHost` structure
-  /// branch expects non-text start; on drift, drops the SSR text unit, reports
-  /// `TagMismatch`, and returns `Some((parent, ref_node))` for local CSR mount.
-  fn try_recover_function_text_branch_for_structure(
-    Self,
-    expects_non_text : Bool,
-    anchor_label : String?,
-  ) -> (@dom.DomNode, @dom.DomNode?)? = _
+  /// Enters a `FunctionHost` structure branch: strips `<!--facet:d-->` and
+  /// records its balanced `<!--computed node-->` bound (returning `Hydrate`), or
+  /// detects an SSR Text branch (reporting `TagMismatch`, dropping the text unit,
+  /// and returning `FallbackCsr` for local CSR mount without any type whitelist).
+  fn enter_function_structure(Self, anchor_label : String?) -> FunctionStructureEnter = _
+  /// Releases any unconsumed `FunctionHost` structure bound if hydration aborts
+  /// early (e.g. synchronous reentrant self-destroy during claiming).
+  fn exit_function_structure(Self) -> Unit = _
   /// Returns `true` if the current cursor is already sitting at `<!--expected-->`.
   fn is_at_comment(Self, expected : String) -> Bool
   /// Returns `(parent, ref_node)` at the current cursor for local CSR insertion.
@@ -129,12 +144,13 @@ impl HydrateAdapter with fn claim_function_text(self, expected, _anchor_label) {
 }
 
 ///|
-impl HydrateAdapter with fn try_recover_function_text_branch_for_structure(
-  _self,
-  _expects_non_text,
-  _anchor_label,
-) {
-  None
+impl HydrateAdapter with fn enter_function_structure(_self, _anchor_label) {
+  FunctionStructureEnter::Hydrate
+}
+
+///|
+impl HydrateAdapter with fn exit_function_structure(_self) {
+  ()
 }
 
 ///|

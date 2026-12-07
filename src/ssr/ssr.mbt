@@ -1295,6 +1295,10 @@ fn serialize_dynamic_ssr(
       }
     }
     _ => {
+      // LL(1) opening bracket paired 1:1 with `<!--computed node-->` so
+      // `hydrate_root` can unambiguously distinguish Structure vs Text branches
+      // and bound local self-healing across arbitrary nested/multi-node subtrees.
+      emit_comment(out, "facet:d")
       serialize_host_slot(ctx, out, evaluated, "computed node", select_ctx)
       match anchor_label {
         Some(lbl) => emit_comment(out, lbl)

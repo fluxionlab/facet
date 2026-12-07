@@ -1763,8 +1763,7 @@ fn test_m02_reusable_cross_parent_and_lazy_async(r : Runner) -> Unit {
   let orig_lb_none_empty = @dom.get_element_by_id("m02-lb-none")
     .unwrap()
     .as_node()
-    .first_child()
-    .unwrap()
+    .child_nodes()[1]
 
   let m_lb : Array[@hydration.HydrationMismatch] = []
   let root_lb = @hydration.hydrate_root(

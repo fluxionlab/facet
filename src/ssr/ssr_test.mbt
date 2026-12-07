@@ -332,7 +332,7 @@ test "SSR stateless helper, LazyComponent sync fallback, RxList compact vs item,
   assert_eq(lazy_c.is_started(), false)
   assert_eq(
     lazy_res.html,
-    "<span><!--facet:t-->loading<!--facet:/t--></span><!--computed node--><!--root-->",
+    "<!--facet:d--><span><!--facet:t-->loading<!--facet:/t--></span><!--computed node--><!--root-->",
   )
   assert_true(rt.diagnostics().is_clean())
 
@@ -784,7 +784,7 @@ test "SSR M-02 matrix: all 13 ViewNode variants in element-child vs host-slot po
   })
 
   assert_eq(
-    frag_host_html, "<!--fragment start--><!--facet:t-->a<!--facet:/t--><!--empty--><!--unhandledChild--><!--facet:t-->s<!--facet:/t--><!--unhandledChild--><!--facet:t-->dt<!--facet:/t--><!--unhandledChild--><span><!--facet:t-->ds<!--facet:/t--></span><!--computed node--><!--unhandledChild--><!--empty--><!--unhandledChild--><!--root-->",
+    frag_host_html, "<!--fragment start--><!--facet:t-->a<!--facet:/t--><!--empty--><!--unhandledChild--><!--facet:t-->s<!--facet:/t--><!--unhandledChild--><!--facet:t-->dt<!--facet:/t--><!--unhandledChild--><!--facet:d--><span><!--facet:t-->ds<!--facet:/t--></span><!--computed node--><!--unhandledChild--><!--empty--><!--unhandledChild--><!--root-->",
   )
   assert_eq(
     frag_el_html, "<div><!--facet:t-->x<!--facet:/t--><span><!--facet:t-->y<!--facet:/t--></span><!--empty--></div><!--root-->",
@@ -800,10 +800,10 @@ test "SSR M-02 matrix: all 13 ViewNode variants in element-child vs host-slot po
   )
   assert_eq(atom_host_html, "<!--facet:t-->c3<!--facet:/t--><!--root-->")
   assert_eq(
-    dyn_el_html, "<div><!--facet:t-->fast<!--facet:/t--><!--facet:0--><!--facet:0--><span><!--facet:t-->box<!--facet:/t--></span><!--computed node--><!--facet:0--><!--empty--><!--computed node--><!--facet:0--></div><!--root-->",
+    dyn_el_html, "<div><!--facet:t-->fast<!--facet:/t--><!--facet:0--><!--facet:0--><!--facet:d--><span><!--facet:t-->box<!--facet:/t--></span><!--computed node--><!--facet:0--><!--facet:d--><!--empty--><!--computed node--><!--facet:0--></div><!--root-->",
   )
   assert_eq(
-    dyn_host_html, "<!--facet:t-->root-t<!--facet:/t--><!--root-->|<span><!--facet:t-->root-s<!--facet:/t--></span><!--computed node--><!--root-->",
+    dyn_host_html, "<!--facet:t-->root-t<!--facet:/t--><!--root-->|<!--facet:d--><span><!--facet:t-->root-s<!--facet:/t--></span><!--computed node--><!--root-->",
   )
   assert_eq(
     comp_el_html, "<div><span><!--facet:t-->pro<!--facet:/t--></span><!--unhandledChild--></div><!--root-->",
@@ -1086,7 +1086,7 @@ test "SSR M-02 matrix: controlled <select> single/multiple, SelectContext penetr
   )
   assert_true(
     single_html.contains(
-      "<option selected=\"true\"><!--facet:t-->A &amp; <!--facet:/t--><!--facet:t-->B<!--facet:/t--></option><!--computed node--><!--facet:0-->",
+      "<!--facet:d--><option selected=\"true\"><!--facet:t-->A &amp; <!--facet:/t--><!--facet:t-->B<!--facet:/t--></option><!--computed node--><!--facet:0-->",
     ),
   )
   assert_true(
@@ -1372,7 +1372,7 @@ test "SSR M-02 matrix: RxList compact vs non-element rows, indexed, nested RxLis
   assert_true(!indexed_html.contains("<!--rx list item-->"))
   assert_true(!indexed_html.contains("<!--facet:r-->"))
   assert_eq(
-    non_el_rows_html, "<div><!--facet:r--><!--fragment start--><!--facet:t-->f1<!--facet:/t--><span><!--facet:t-->f2<!--facet:/t--></span><!--rx list item--><!--facet:r--><!--facet:t-->txt<!--facet:/t--><!--rx list item--><!--facet:r--><!--empty--><!--rx list item--><!--facet:r--><!--facet:t-->rc<!--facet:/t--><!--rx list item--><!--facet:r--><span><!--facet:t-->rd<!--facet:/t--></span><!--computed node--><!--rx list item--><!--rx list--></div><!--root-->",
+    non_el_rows_html, "<div><!--facet:r--><!--fragment start--><!--facet:t-->f1<!--facet:/t--><span><!--facet:t-->f2<!--facet:/t--></span><!--rx list item--><!--facet:r--><!--facet:t-->txt<!--facet:/t--><!--rx list item--><!--facet:r--><!--empty--><!--rx list item--><!--facet:r--><!--facet:t-->rc<!--facet:/t--><!--rx list item--><!--facet:r--><!--facet:d--><span><!--facet:t-->rd<!--facet:/t--></span><!--computed node--><!--rx list item--><!--rx list--></div><!--root-->",
   )
   assert_eq(
     nested_el_list_html, "<ul><li><span><!--facet:t-->a1<!--facet:/t--></span><span><!--facet:t-->a2<!--facet:/t--></span><!--rx list--></li><li><span><!--facet:t-->b1<!--facet:/t--></span><!--rx list--></li><!--rx list--></ul><!--root-->",
@@ -1433,7 +1433,7 @@ test "SSR M-02 matrix: <table> implicit <tbody> wrapping full branch coverage" {
       .to_view(),
     ).html
   assert_eq(
-    t_dyn, "<table><tbody><tr><td><!--facet:t-->d<!--facet:/t--></td></tr><!--computed node--><!--facet:0--></tbody></table><!--root-->",
+    t_dyn, "<table><tbody><!--facet:d--><tr><td><!--facet:t-->d<!--facet:/t--></td></tr><!--computed node--><!--facet:0--></tbody></table><!--root-->",
   )
 
   let t_arr = @ssr.render_to_string(
@@ -1577,10 +1577,10 @@ test "SSR M-02 matrix: LazyComponent / LazyComponentWith zero loader trigger in 
   assert_eq(lazy_with.is_resolved(), false)
   assert_eq(lazy_with.error(), None)
   assert_eq(
-    combined_html, "<div><!--empty--><!--computed node--><!--unhandledChild--><!--facet:t-->wait...<!--facet:/t--><!--unhandledChild--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--computed node--><!--facet:0--><!--facet:r--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--facet:r--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--rx list--><!--empty--></div><!--root-->",
+    combined_html, "<div><!--facet:d--><!--empty--><!--computed node--><!--unhandledChild--><!--facet:t-->wait...<!--facet:/t--><!--unhandledChild--><!--facet:d--><!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--computed node--><!--facet:0--><!--facet:r--><!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--facet:r--><!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--rx list item--><!--rx list--><!--empty--></div><!--root-->",
   )
   assert_eq(
-    portal_lazy_html, "<em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--root-->",
+    portal_lazy_html, "<!--facet:d--><em><!--facet:t-->fb:ctx-ok<!--facet:/t--></em><!--computed node--><!--root-->",
   )
 
   // Deep nested SsrError unwinding across ContextProvider -> Component -> Dynamic -> RxList -> Portal -> inner ContextProvider
@@ -1760,6 +1760,66 @@ test "SSR DEF-04 and DEF-06: nested RxList LL(1) facet:r markers & <textarea> le
   assert_eq(style_nl_html, "<style>\n.a{color:red}</style><!--root-->")
   assert_eq(script_nl_html, "<script>\nvar x=1;</script><!--root-->")
 
+  scope.dispose()
+  assert_true(rt.diagnostics().is_clean())
+}
+
+///|
+test "SSR DEF-07: balanced <!--facet:d--> .. <!--computed node--> bracket for Dynamic structure branches only" {
+  let rt = @delta.Runtime::new()
+  let scope = rt.create_scope()
+  let mut html_nested = ""
+  let mut html_text_only = ""
+  let mut html_rcdata_rawtext = ""
+  scope.with_scope(() => {
+    let items = @delta.rx_list(rt, ["a", "b"])
+    html_nested = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..child(
+          @core.dynamic(fn() {
+            @core.fragment([
+              @core.dynamic(fn() {
+                @core.rx_list(items, fn(x) { @core.li()..text(x).to_view() })
+              }),
+              @core.em()..text("tail").to_view(),
+            ])
+          }),
+        )
+        .to_view(),
+      ).html
+    html_text_only = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..child(@core.dynamic(fn() { @core.text("plain") }))
+        ..child(@core.dynamic(fn() { @core.bool_text(false) }))
+        .to_view(),
+      ).html
+    html_rcdata_rawtext = @ssr.render_to_string(
+        rt,
+        @core.div()
+        ..child_el(
+          @core.textarea()..child(@core.dynamic(fn() { @core.text("ta") })),
+        )
+        ..child_el(
+          @core.el("style")..child(@core.dynamic(fn() { @core.text(".x{}") })),
+        )
+        .to_view(),
+      ).html
+  })
+  // Nested Dynamic structure branches emit balanced <!--facet:d--> .. <!--computed node--> pairs,
+  // while CompactElementHost <li> rows retain zero row comments.
+  assert_eq(
+    html_nested, "<div><!--facet:d--><!--fragment start--><!--facet:d--><li><!--facet:t-->a<!--facet:/t--></li><li><!--facet:t-->b<!--facet:/t--></li><!--computed node--><!--unhandledChild--><em><!--facet:t-->tail<!--facet:/t--></em><!--computed node--><!--facet:0--></div><!--root-->",
+  )
+  assert_true(!html_nested.contains("<!--rx list item-->"))
+  assert_true(!html_nested.contains("<!--facet:r-->"))
+  // Text/BoolText Dynamic branches and RCDATA/RAWTEXT never emit <!--facet:d-->
+  assert_true(!html_text_only.contains("<!--facet:d-->"))
+  assert_true(!html_rcdata_rawtext.contains("<!--facet:d-->"))
+  assert_eq(
+    html_rcdata_rawtext, "<div><textarea>ta</textarea><style>.x{}</style></div><!--root-->",
+  )
   scope.dispose()
   assert_true(rt.diagnostics().is_clean())
 }

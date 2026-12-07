@@ -2668,19 +2668,6 @@ fn mount_static_array_host_hydrate(
 }
 
 ///|
-fn view_expects_non_text_start(view : ViewNode) -> Bool {
-  match view {
-    ViewNode::Element(_)
-    | ViewNode::Fragment(_)
-    | ViewNode::Empty
-    | ViewNode::RxList(_)
-    | ViewNode::Portal(_) => true
-    ViewNode::ContextProvider(cp) => view_expects_non_text_start(cp.child)
-    _ => false
-  }
-}
-
-///|
 fn mount_function_host_hydrate(
   ctx : MountCtx,
   adapter : &HydrateAdapter,
@@ -2768,12 +2755,8 @@ fn mount_function_host_hydrate(
       }
     }
     _ =>
-      match
-        adapter.try_recover_function_text_branch_for_structure(
-          view_expects_non_text_start(initial_view),
-          anchor_label,
-        ) {
-        Some((parent, ref_node)) => {
+      match adapter.enter_function_structure(anchor_label) {
+        FunctionStructureEnter::FallbackCsr(parent, ref_node) => {
           let csr_ctx : MountCtx = {
             rt: ctx.rt,
             root: ctx.root,
@@ -2819,13 +2802,14 @@ fn mount_function_host_hydrate(
             }
           }
         }
-        None => {
+        FunctionStructureEnter::Hydrate => {
           let (inner, child_ph) = ctx.rt.untrack(fn() {
             ctx.rt.without_owner(fn() {
               mount_view_hydrate(ctx, adapter, initial_view, "computed node")
             })
           })
           if host.is_dead() {
+            adapter.exit_function_structure()
             inner.destroy(false)
             claiming = false
             let dead_ph = match anchor_label {

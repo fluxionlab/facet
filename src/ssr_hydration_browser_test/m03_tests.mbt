@@ -2496,6 +2496,898 @@ fn test_m03_adversarial_compound_drifts(r : Runner) -> Unit {
 }
 
 ///|
+/// Regression matrix for DEF-07 (Dynamic/FunctionHost compound branch drifts across
+/// all 3 categories: Structure->Text, Structure->Structure, Text->wrapped Structure)
+/// and DEF-08 (RxList non-element row `<!--facet:r-->` drifting to static-id
+/// `CompactElementHost` without stealing inner nodes or corrupting following rows).
+fn test_m03_def07_def08_regressions(r : Runner) -> Unit {
+  @core.enable_retained_diagnostics(reset=true)
+  let rt = @delta.Runtime::new()
+  let (app, _) = fresh_host_pair()
+
+  // =========================================================================
+  // DEF-07 Category 1: Structure -> Text (element parent & host slot)
+  // =========================================================================
+
+  // ADV-1a: Dynamic(RxList([li, li])) -> Dynamic(Text("t")) before matched sibling
+  {
+    let list_a = @delta.rx_list(rt, ["1", "2", "3"])
+    let mode = @delta.atom(rt, "list")
+    let make_view = fn(m : @delta.Atom[String]) {
+      @core.div()
+      ..id("d7-1a")
+      ..child(
+        @core.dynamic(fn() {
+          if m.get() == "list" {
+            @core.rx_list(list_a, fn(x) {
+              @core.li()..id("d7-1a-" + x)..text(x).to_view()
+            })
+          } else {
+            @core.text("healed-1a")
+          }
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-1a-sib")..text("SIB1A"))
+      .to_view()
+    }
+    let ssr = @ssr.render_to_string(rt, make_view(mode)) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let sib = @dom.get_element_by_id("d7-1a-sib").unwrap()
+    let c_mode = @delta.atom(rt, "text")
+    let mismatches : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      make_view(c_mode),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) {
+        mismatches.push(m)
+      }),
+    )
+    r.check(
+      "DEF-07 ADV-1a: TextMismatch reported & sibling preserves exact DOM identity",
+      has_mismatch_kind(mismatches, TextMismatch) &&
+      sib.same_element(@dom.get_element_by_id("d7-1a-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-1a-1") is None &&
+      @dom.get_element_by_id("d7-1a-2") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r.check_eq_str(
+      "DEF-07 ADV-1a: healed text + sibling content",
+      @dom.get_element_by_id("d7-1a").unwrap().as_node().text_content(),
+      "healed-1aSIB1A",
+    )
+    c_mode.set("list")
+    r.check_eq_str(
+      "DEF-07 ADV-1a: post-heal toggle back to RxList works",
+      @dom.get_element_by_id("d7-1a").unwrap().as_node().text_content(),
+      "123SIB1A",
+    )
+    root.destroy()
+    list_a.dispose()
+    mode.dispose()
+    c_mode.dispose()
+  }
+
+  // ADV-1b: Dynamic(RxList with <!--facet:r--> non-element rows) -> Dynamic(Text("t"))
+  {
+    let list_b = @delta.rx_list(rt, ["f", "t"])
+    let mode = @delta.atom(rt, "list")
+    let make_view = fn(m : @delta.Atom[String]) {
+      @core.div()
+      ..id("d7-1b")
+      ..child(
+        @core.dynamic(fn() {
+          if m.get() == "list" {
+            @core.rx_list(list_b, fn(k) {
+              if k == "f" {
+                @core.fragment([
+                  @core.span()..id("d7-1b-s1")..text("S1").to_view(),
+                  @core.em()..id("d7-1b-e1")..text("E1").to_view(),
+                ])
+              } else {
+                @core.text("R2")
+              }
+            })
+          } else {
+            @core.text("healed-1b")
+          }
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-1b-sib")..text("SIB1B"))
+      .to_view()
+    }
+    let ssr = @ssr.render_to_string(rt, make_view(mode)) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr.html)
+    let sib = @dom.get_element_by_id("d7-1b-sib").unwrap()
+    let c_mode = @delta.atom(rt, "text")
+    let mismatches : Array[@hydration.HydrationMismatch] = []
+    let root = @hydration.hydrate_root(
+      rt,
+      app,
+      make_view(c_mode),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) {
+        mismatches.push(m)
+      }),
+    )
+    r.check(
+      "DEF-07 ADV-1b: TextMismatch reported, non-element rows cleaned & sibling preserves exact DOM identity",
+      has_mismatch_kind(mismatches, TextMismatch) &&
+      sib.same_element(@dom.get_element_by_id("d7-1b-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-1b-s1") is None &&
+      @dom.get_element_by_id("d7-1b-e1") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r.check_eq_str(
+      "DEF-07 ADV-1b: healed content",
+      @dom.get_element_by_id("d7-1b").unwrap().as_node().text_content(),
+      "healed-1bSIB1B",
+    )
+    root.destroy()
+    list_b.dispose()
+    mode.dispose()
+    c_mode.dispose()
+  }
+
+  // ADV-1c(el) & ADV-1c(rx-empty): Dynamic(Fragment([Component, em])) -> Text
+  // and Dynamic(Fragment([RxList, em])) -> empty Text("")
+  {
+    let list_c = @delta.rx_list(rt, ["x", "y"])
+    let ssr_view_c1 = @core.div()
+      ..id("d7-1c")
+      ..child(
+        @core.dynamic(fn() {
+          @core.fragment([
+            @core.component(fn(_) {
+              @core.span()..id("d7-1c-comp")..text("C").to_view()
+            }),
+            @core.em()..id("d7-1c-em")..text("E").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-1c-sib")..text("SIB1C"))
+      .to_view()
+    let ssr1 = @ssr.render_to_string(rt, ssr_view_c1) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr1.html)
+    let sib1 = @dom.get_element_by_id("d7-1c-sib").unwrap()
+    let m1 : Array[@hydration.HydrationMismatch] = []
+    let r1 = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-1c")
+      ..child(@core.dynamic(fn() { @core.text("txt-1c") }))
+      ..child_el(@core.el("b")..id("d7-1c-sib")..text("SIB1C"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m1.push(m) }),
+    )
+    r.check(
+      "DEF-07 ADV-1c(el): Fragment([Component, em]) -> Text preserves sibling exact identity",
+      has_mismatch_kind(m1, TextMismatch) &&
+      sib1.same_element(@dom.get_element_by_id("d7-1c-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-1c-comp") is None &&
+      @dom.get_element_by_id("d7-1c-em") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r1.destroy()
+
+    // Fragment([RxList, em]) -> empty Text("")
+    let ssr_view_c2 = @core.div()
+      ..id("d7-1c2")
+      ..child(
+        @core.dynamic(fn() {
+          @core.fragment([
+            @core.rx_list(list_c, fn(s) {
+              @core.span()..id("d7-1c2-" + s)..text(s).to_view()
+            }),
+            @core.em()..id("d7-1c2-em")..text("E").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-1c2-sib")..text("SIB1C2"))
+      .to_view()
+    let ssr2 = @ssr.render_to_string(rt, ssr_view_c2) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr2.html)
+    let sib2 = @dom.get_element_by_id("d7-1c2-sib").unwrap()
+    let m2 : Array[@hydration.HydrationMismatch] = []
+    let r2 = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-1c2")
+      ..child(@core.dynamic(fn() { @core.text("") }))
+      ..child_el(@core.el("b")..id("d7-1c2-sib")..text("SIB1C2"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m2.push(m) }),
+    )
+    r.check(
+      "DEF-07 ADV-1c(rx->empty): Fragment([RxList, em]) -> empty Text preserves sibling exact identity",
+      has_mismatch_kind(m2, EmptySentinelMissing) &&
+      sib2.same_element(@dom.get_element_by_id("d7-1c2-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-1c2-x") is None &&
+      @dom.get_element_by_id("d7-1c2-em") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r2.destroy()
+
+    // ADV-1c(host-frag): Root Fragment([Dynamic(RxList([li, li])), b#sib]) -> Dynamic(Text)
+    let ssr_view_hf = @core.fragment([
+      @core.dynamic(fn() {
+        @core.rx_list(list_c, fn(s) {
+          @core.li()..id("d7-hf-" + s)..text(s).to_view()
+        })
+      }),
+      @core.el("b")..id("d7-hf-sib")..text("SIBHF").to_view(),
+    ])
+    let ssr_hf = @ssr.render_to_string(rt, ssr_view_hf) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr_hf.html)
+    let sib_hf = @dom.get_element_by_id("d7-hf-sib").unwrap()
+    let m_hf : Array[@hydration.HydrationMismatch] = []
+    let r_hf = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.fragment([
+        @core.dynamic(fn() { @core.text("hf-text") }),
+        @core.el("b")..id("d7-hf-sib")..text("SIBHF").to_view(),
+      ]),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_hf.push(m) }),
+    )
+    r.check(
+      "DEF-07 ADV-1c(host-frag): host-slot Dynamic(RxList) -> Text preserves sibling exact identity",
+      has_mismatch_kind(m_hf, TextMismatch) &&
+      sib_hf.same_element(@dom.get_element_by_id("d7-hf-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-hf-x") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_hf.destroy()
+    list_c.dispose()
+  }
+
+  // ADV-4: Nested Dynamic(() => Dynamic(() => Fragment([span, em]))) -> outer Text
+  // PX3: Consecutive Dynamic #1 (RxList -> Text) before matched Dynamic #2 (Element)
+  {
+    let ssr_nested = @core.div()
+      ..id("d7-adv4")
+      ..child(
+        @core.dynamic(fn() {
+          @core.dynamic(fn() {
+            @core.fragment([
+              @core.span()..id("d7-a4-1")..text("N1").to_view(),
+              @core.em()..id("d7-a4-2")..text("N2").to_view(),
+            ])
+          })
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-a4-sib")..text("SIBA4"))
+      .to_view()
+    let ssr4 = @ssr.render_to_string(rt, ssr_nested) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr4.html)
+    let sib4 = @dom.get_element_by_id("d7-a4-sib").unwrap()
+    let m4 : Array[@hydration.HydrationMismatch] = []
+    let r4 = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-adv4")
+      ..child(@core.dynamic(fn() { @core.text("outer-txt") }))
+      ..child_el(@core.el("b")..id("d7-a4-sib")..text("SIBA4"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m4.push(m) }),
+    )
+    r.check(
+      "DEF-07 ADV-4: nested Dynamic -> outer Text preserves sibling exact identity",
+      has_mismatch_kind(m4, TextMismatch) &&
+      sib4.same_element(@dom.get_element_by_id("d7-a4-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-a4-1") is None &&
+      @dom.get_element_by_id("d7-a4-2") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r4.destroy()
+
+    // PX3: Consecutive Dynamic #1 (RxList -> Text) before Dynamic #2 (matched Element)
+    let px3_list = @delta.rx_list(rt, ["p1", "p2"])
+    let ssr_px3 = @core.div()
+      ..id("d7-px3")
+      ..child(
+        @core.dynamic(fn() {
+          @core.rx_list(px3_list, fn(s) {
+            @core.li()..id("d7-px3-" + s)..text(s).to_view()
+          })
+        }),
+      )
+      ..child(
+        @core.dynamic(fn() {
+          @core.em()..id("d7-px3-d2")..text("KEEP-D2").to_view()
+        }),
+      )
+      .to_view()
+    let ssr_p3 = @ssr.render_to_string(rt, ssr_px3) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr_p3.html)
+    let d2_before = @dom.get_element_by_id("d7-px3-d2").unwrap()
+    let m_p3 : Array[@hydration.HydrationMismatch] = []
+    let r_p3 = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-px3")
+      ..child(@core.dynamic(fn() { @core.text("d1-txt") }))
+      ..child(
+        @core.dynamic(fn() {
+          @core.em()..id("d7-px3-d2")..text("KEEP-D2").to_view()
+        }),
+      )
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_p3.push(m) }),
+    )
+    r.check(
+      "DEF-07 PX3: consecutive Dynamic #2 preserves exact DOM identity",
+      has_mismatch_kind(m_p3, TextMismatch) &&
+      d2_before.same_element(@dom.get_element_by_id("d7-px3-d2").unwrap()) &&
+      @dom.get_element_by_id("d7-px3-p1") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_p3.destroy()
+    px3_list.dispose()
+  }
+
+  // =========================================================================
+  // DEF-07 Category 2: Structure -> Different Structure (ADV-2, PX1, PX2)
+  // =========================================================================
+  // ADV-2: Fragment([Component, em]) -> Element(p)
+  {
+    let ssr_adv2 = @core.div()
+      ..id("d7-adv2")
+      ..child(
+        @core.dynamic(fn() {
+          @core.fragment([
+            @core.component(fn(_) {
+              @core.span()..id("d7-a2-c")..text("C").to_view()
+            }),
+            @core.em()..id("d7-a2-e")..text("E").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-a2-sib")..text("SIBA2"))
+      .to_view()
+    let ssr2 = @ssr.render_to_string(rt, ssr_adv2) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr2.html)
+    let sib2 = @dom.get_element_by_id("d7-a2-sib").unwrap()
+    let m2 : Array[@hydration.HydrationMismatch] = []
+    let r2 = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-adv2")
+      ..child(
+        @core.dynamic(fn() { @core.p()..id("d7-a2-p")..text("P").to_view() }),
+      )
+      ..child_el(@core.el("b")..id("d7-a2-sib")..text("SIBA2"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m2.push(m) }),
+    )
+    r.check(
+      "DEF-07 ADV-2: Fragment([Component, em]) -> Element(p) preserves sibling exact identity",
+      has_mismatch_kind(m2, TagMismatch) &&
+      sib2.same_element(@dom.get_element_by_id("d7-a2-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-a2-p") is Some(_) &&
+      @dom.get_element_by_id("d7-a2-c") is None &&
+      @dom.get_element_by_id("d7-a2-e") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r2.destroy()
+
+    // PX1: StaticArray([span, em]) -> Element(p)
+    let ssr_px1 = @core.div()
+      ..id("d7-px1")
+      ..child(
+        @core.dynamic(fn() {
+          @core.static_array([
+            @core.span()..id("d7-px1-s")..text("S").to_view(),
+            @core.em()..id("d7-px1-e")..text("E").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-px1-sib")..text("SIBPX1"))
+      .to_view()
+    let sp1 = @ssr.render_to_string(rt, ssr_px1) catch { _ => abort("ssr err") }
+    app.set_inner_html(sp1.html)
+    let sib_p1 = @dom.get_element_by_id("d7-px1-sib").unwrap()
+    let m_p1 : Array[@hydration.HydrationMismatch] = []
+    let r_p1 = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-px1")
+      ..child(
+        @core.dynamic(fn() { @core.p()..id("d7-px1-p")..text("P").to_view() }),
+      )
+      ..child_el(@core.el("b")..id("d7-px1-sib")..text("SIBPX1"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_p1.push(m) }),
+    )
+    r.check(
+      "DEF-07 PX1: StaticArray([span, em]) -> Element(p) preserves sibling exact identity",
+      has_mismatch_kind(m_p1, TagMismatch) &&
+      sib_p1.same_element(@dom.get_element_by_id("d7-px1-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-px1-p") is Some(_) &&
+      @dom.get_element_by_id("d7-px1-s") is None &&
+      @dom.get_element_by_id("d7-px1-e") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_p1.destroy()
+
+    // PX2: RxList([li, li]) -> Element(p)
+    let px2_l = @delta.rx_list(rt, ["a", "b"])
+    let ssr_px2 = @core.div()
+      ..id("d7-px2")
+      ..child(
+        @core.dynamic(fn() {
+          @core.rx_list(px2_l, fn(s) {
+            @core.li()..id("d7-px2-" + s)..text(s).to_view()
+          })
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-px2-sib")..text("SIBPX2"))
+      .to_view()
+    let sp2 = @ssr.render_to_string(rt, ssr_px2) catch { _ => abort("ssr err") }
+    app.set_inner_html(sp2.html)
+    let sib_p2 = @dom.get_element_by_id("d7-px2-sib").unwrap()
+    let m_p2 : Array[@hydration.HydrationMismatch] = []
+    let r_p2 = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-px2")
+      ..child(
+        @core.dynamic(fn() { @core.p()..id("d7-px2-p")..text("P").to_view() }),
+      )
+      ..child_el(@core.el("b")..id("d7-px2-sib")..text("SIBPX2"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_p2.push(m) }),
+    )
+    r.check(
+      "DEF-07 PX2: RxList([li, li]) -> Element(p) preserves sibling exact identity",
+      has_mismatch_kind(m_p2, TagMismatch) &&
+      sib_p2.same_element(@dom.get_element_by_id("d7-px2-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-px2-p") is Some(_) &&
+      @dom.get_element_by_id("d7-px2-a") is None &&
+      @dom.get_element_by_id("d7-px2-b") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_p2.destroy()
+    px2_l.dispose()
+  }
+
+  // =========================================================================
+  // DEF-07 Category 3: Text -> Component / StaticArray / Reusable / nested Dynamic
+  // =========================================================================
+  {
+    let ssr_txt = @core.div()
+      ..id("d7-1d")
+      ..child(@core.dynamic(fn() { @core.text("stale-txt") }))
+      ..child_el(@core.el("b")..id("d7-1d-sib")..text("SIB1D"))
+      .to_view()
+    let ssr_str = (@ssr.render_to_string(rt, ssr_txt) catch {
+        _ => abort("ssr err")
+      }).html
+
+    // ADV-1d(comp): Text -> Component(() => Fragment([span, em]))
+    app.set_inner_html(ssr_str)
+    let sib_c = @dom.get_element_by_id("d7-1d-sib").unwrap()
+    let mc : Array[@hydration.HydrationMismatch] = []
+    let rc = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-1d")
+      ..child(
+        @core.dynamic(fn() {
+          @core.component(fn(_) {
+            @core.fragment([
+              @core.span()..id("d7-1d-c1")..text("C1").to_view(),
+              @core.em()..id("d7-1d-c2")..text("C2").to_view(),
+            ])
+          })
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-1d-sib")..text("SIB1D"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { mc.push(m) }),
+    )
+    r.check(
+      "DEF-07 ADV-1d(comp): Text -> Component(Fragment) preserves sibling exact identity",
+      has_mismatch_kind(mc, TagMismatch) &&
+      sib_c.same_element(@dom.get_element_by_id("d7-1d-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-1d-c1") is Some(_) &&
+      @dom.get_element_by_id("d7-1d-c2") is Some(_) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    rc.destroy()
+
+    // ADV-1d(arr): Text -> StaticArray([span, em])
+    app.set_inner_html(ssr_str)
+    let sib_a = @dom.get_element_by_id("d7-1d-sib").unwrap()
+    let ma : Array[@hydration.HydrationMismatch] = []
+    let ra = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-1d")
+      ..child(
+        @core.dynamic(fn() {
+          @core.static_array([
+            @core.span()..id("d7-1d-a1")..text("A1").to_view(),
+            @core.em()..id("d7-1d-a2")..text("A2").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-1d-sib")..text("SIB1D"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { ma.push(m) }),
+    )
+    r.check(
+      "DEF-07 ADV-1d(arr): Text -> StaticArray preserves sibling exact identity",
+      has_mismatch_kind(ma, TagMismatch) &&
+      sib_a.same_element(@dom.get_element_by_id("d7-1d-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-1d-a1") is Some(_) &&
+      @dom.get_element_by_id("d7-1d-a2") is Some(_) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    ra.destroy()
+
+    // ADV-1d(reusable): Text -> Reusable(Fragment([span, em]))
+    app.set_inner_html(ssr_str)
+    let sib_ru = @dom.get_element_by_id("d7-1d-sib").unwrap()
+    let ru_h = @core.create_reusable(
+      @core.fragment([
+        @core.span()..id("d7-1d-r1")..text("R1").to_view(),
+        @core.em()..id("d7-1d-r2")..text("R2").to_view(),
+      ]),
+    )
+    let mru : Array[@hydration.HydrationMismatch] = []
+    let rru = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-1d")
+      ..child(@core.dynamic(fn() { @core.reusable(ru_h) }))
+      ..child_el(@core.el("b")..id("d7-1d-sib")..text("SIB1D"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { mru.push(m) }),
+    )
+    r.check(
+      "DEF-07 ADV-1d(reusable): Text -> Reusable(Fragment) preserves sibling exact identity",
+      has_mismatch_kind(mru, TagMismatch) &&
+      sib_ru.same_element(@dom.get_element_by_id("d7-1d-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-1d-r1") is Some(_) &&
+      @dom.get_element_by_id("d7-1d-r2") is Some(_) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    rru.destroy()
+
+    // ADV-1d(nested-dyn): Text -> nested Dynamic(() => Fragment([span, em]))
+    app.set_inner_html(ssr_str)
+    let sib_nd = @dom.get_element_by_id("d7-1d-sib").unwrap()
+    let mnd : Array[@hydration.HydrationMismatch] = []
+    let rnd = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-1d")
+      ..child(
+        @core.dynamic(fn() {
+          @core.dynamic(fn() {
+            @core.fragment([
+              @core.span()..id("d7-1d-n1")..text("N1").to_view(),
+              @core.em()..id("d7-1d-n2")..text("N2").to_view(),
+            ])
+          })
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-1d-sib")..text("SIB1D"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { mnd.push(m) }),
+    )
+    r.check(
+      "DEF-07 ADV-1d(nested-dyn): Text -> nested Dynamic(Fragment) preserves sibling exact identity",
+      has_mismatch_kind(mnd, TagMismatch) &&
+      sib_nd.same_element(@dom.get_element_by_id("d7-1d-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-1d-n1") is Some(_) &&
+      @dom.get_element_by_id("d7-1d-n2") is Some(_) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    rnd.destroy()
+  }
+
+  // =========================================================================
+  // DEF-08 (ADV-3): RxList non-element row (<!--facet:r-->..<!--rx list item-->)
+  // containing same-tag same-id element drifting to static-id CompactElementHost
+  // =========================================================================
+  {
+    let rows = @delta.rx_list(rt, ["r0", "r1", "r2"])
+    let ssr_list_view = @core.div()
+      ..id("d8-wrap")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.fragment([
+            @core.div()..id("d8-r0")..text("old-r0").to_view(),
+            @core.span()..id("d8-r0-extra")..text("extra").to_view(),
+          ])
+        } else if k == "r1" {
+          @core.div()..class("d8-row2")..text("R1").to_view()
+        } else {
+          @core.div()..id("d8-r2")..text("R2").to_view()
+        }
+      })
+      .to_view()
+    let cli_list_view = @core.div()
+      ..id("d8-wrap")
+      ..rx_list(rows, fn(k) {
+        if k == "r0" {
+          @core.div()..id("d8-r0")..text("new-r0").to_view()
+        } else if k == "r1" {
+          @core.div()..class("d8-row2")..text("R1").to_view()
+        } else if k == "r2" {
+          @core.div()..id("d8-r2")..text("R2").to_view()
+        } else {
+          @core.div()..text(k).to_view()
+        }
+      })
+      .to_view()
+    let ssr8 = @ssr.render_to_string(rt, ssr_list_view) catch {
+      _ => abort("ssr err")
+    }
+    app.set_inner_html(ssr8.html)
+    let r1_before = app.query_selector("div.d8-row2").unwrap()
+    let r2_before = @dom.get_element_by_id("d8-r2").unwrap()
+    let m8 : Array[@hydration.HydrationMismatch] = []
+    let root8 = @hydration.hydrate_root(
+      rt,
+      app,
+      cli_list_view,
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m8.push(m) }),
+    )
+    r.check(
+      "DEF-08 ADV-3: TagMismatch reported, extra span & facet:r cleaned, row1 (no-id) & row2 (with-id) preserve exact identity",
+      has_mismatch_kind(m8, TagMismatch) &&
+      @dom.get_element_by_id("d8-r0-extra") is None &&
+      @dom.get_element_by_id("d8-r0").unwrap().as_node().text_content() ==
+      "new-r0" &&
+      r1_before.same_element(app.query_selector("div.d8-row2").unwrap()) &&
+      r2_before.same_element(@dom.get_element_by_id("d8-r2").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    rows.push("r3")
+    rows.reposition(2, 0)
+    r.check_eq_str(
+      "DEF-08 ADV-3: post-heal push+reposition work",
+      @dom.get_element_by_id("d8-wrap").unwrap().as_node().text_content(),
+      "R2new-r0R1r3",
+    )
+    root8.destroy()
+    rows.dispose()
+  }
+
+  // Extra DEF-07 & DEF-08 compound & positive-control coverage:
+  // (a) host-slot Fragment([Dynamic(Fragment([Component, em])), b#sib]) -> Text
+  // (b) Dynamic(Fragment([Dynamic(span), em])) -> Element(p)
+  // (c) Dynamic(Element(p)) -> RxList([li, li])
+  // (d) Dynamic(Fragment([span#a, em#b])) -> Fragment([span#a]) reports OrphanNode
+  // (e) DEF-08 positive control: interstitial junk before normal static-id element
+  // (a) host-slot Fragment([Dynamic(Fragment([Component, em])), b#sib]) -> Text
+  {
+    let ssr_hfc = @core.fragment([
+      @core.dynamic(fn() {
+        @core.fragment([
+          @core.component(fn(_) {
+            @core.span()..id("d7-hfc-c")..text("C").to_view()
+          }),
+          @core.em()..id("d7-hfc-e")..text("E").to_view(),
+        ])
+      }),
+      @core.el("b")..id("d7-hfc-sib")..text("HFC").to_view(),
+    ])
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, ssr_hfc) catch { _ => abort("ssr err") }).html,
+    )
+    let sib_hfc = @dom.get_element_by_id("d7-hfc-sib").unwrap()
+    let m_hfc : Array[@hydration.HydrationMismatch] = []
+    let r_hfc = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.fragment([
+        @core.dynamic(fn() { @core.text("hfc-ok") }),
+        @core.el("b")..id("d7-hfc-sib")..text("HFC").to_view(),
+      ]),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_hfc.push(m) }),
+    )
+    r.check(
+      "DEF-07 host-frag-comp -> Text: sibling identity preserved & zero markers",
+      has_mismatch_kind(m_hfc, TextMismatch) &&
+      sib_hfc.same_element(@dom.get_element_by_id("d7-hfc-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-hfc-c") is None &&
+      @dom.get_element_by_id("d7-hfc-e") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_hfc.destroy()
+
+    // (b) Dynamic(Fragment([Dynamic(span), em])) -> Element(p)
+    let ssr_fd = @core.div()
+      ..id("d7-fd")
+      ..child(
+        @core.dynamic(fn() {
+          @core.fragment([
+            @core.dynamic(fn() {
+              @core.span()..id("d7-fd-in")..text("IN").to_view()
+            }),
+            @core.em()..id("d7-fd-em")..text("EM").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-fd-sib")..text("SIBFD"))
+      .to_view()
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, ssr_fd) catch { _ => abort("ssr err") }).html,
+    )
+    let sib_fd = @dom.get_element_by_id("d7-fd-sib").unwrap()
+    let m_fd : Array[@hydration.HydrationMismatch] = []
+    let r_fd = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-fd")
+      ..child(
+        @core.dynamic(fn() { @core.p()..id("d7-fd-p")..text("P").to_view() }),
+      )
+      ..child_el(@core.el("b")..id("d7-fd-sib")..text("SIBFD"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_fd.push(m) }),
+    )
+    r.check(
+      "DEF-07 Fragment([Dynamic, em]) -> Element(p): nested facet:d cleaned & sibling preserved",
+      has_mismatch_kind(m_fd, TagMismatch) &&
+      sib_fd.same_element(@dom.get_element_by_id("d7-fd-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-fd-in") is None &&
+      @dom.get_element_by_id("d7-fd-em") is None &&
+      @dom.get_element_by_id("d7-fd-p") is Some(_) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_fd.destroy()
+
+    // (c) Dynamic(Element(p)) -> RxList([li, li]) + live push
+    let rl_c = @delta.rx_list(rt, ["1", "2"])
+    let ssr_er = @core.div()
+      ..id("d7-er")
+      ..child(
+        @core.dynamic(fn() { @core.p()..id("d7-er-old")..text("OLD").to_view() }),
+      )
+      ..child_el(@core.el("b")..id("d7-er-sib")..text("SIBER"))
+      .to_view()
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, ssr_er) catch { _ => abort("ssr err") }).html,
+    )
+    let sib_er = @dom.get_element_by_id("d7-er-sib").unwrap()
+    let m_er : Array[@hydration.HydrationMismatch] = []
+    let r_er = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-er")
+      ..child(
+        @core.dynamic(fn() {
+          @core.rx_list(rl_c, fn(s) {
+            @core.li()..id("d7-er-" + s)..text(s).to_view()
+          })
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-er-sib")..text("SIBER"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_er.push(m) }),
+    )
+    r.check(
+      "DEF-07 Element(p) -> RxList: sibling preserved & zero markers",
+      has_mismatch_kind(m_er, TagMismatch) &&
+      sib_er.same_element(@dom.get_element_by_id("d7-er-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-er-old") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    rl_c.push("3")
+    r.check_eq_str(
+      "DEF-07 Element(p) -> RxList: live push works before sibling",
+      @dom.get_element_by_id("d7-er").unwrap().as_node().text_content(),
+      "123SIBER",
+    )
+    r_er.destroy()
+    rl_c.dispose()
+
+    // (d) Dynamic(Fragment([span#a, em#b])) -> Fragment([span#a]): reports OrphanNode & preserves #a and sibling
+    let ssr_f2 = @core.div()
+      ..id("d7-f2")
+      ..child(
+        @core.dynamic(fn() {
+          @core.fragment([
+            @core.span()..id("d7-f2-a")..text("A").to_view(),
+            @core.em()..id("d7-f2-b")..text("B").to_view(),
+          ])
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-f2-sib")..text("SIBF2"))
+      .to_view()
+    app.set_inner_html(
+      (@ssr.render_to_string(rt, ssr_f2) catch { _ => abort("ssr err") }).html,
+    )
+    let fa_before = @dom.get_element_by_id("d7-f2-a").unwrap()
+    let sib_f2 = @dom.get_element_by_id("d7-f2-sib").unwrap()
+    let m_f2 : Array[@hydration.HydrationMismatch] = []
+    let r_f2 = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d7-f2")
+      ..child(
+        @core.dynamic(fn() {
+          @core.fragment([@core.span()..id("d7-f2-a")..text("A").to_view()])
+        }),
+      )
+      ..child_el(@core.el("b")..id("d7-f2-sib")..text("SIBF2"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_f2.push(m) }),
+    )
+    r.check(
+      "DEF-07 Fragment shrink: OrphanNode reported, #a & sibling preserved, #b removed",
+      has_mismatch_kind(m_f2, OrphanNode) &&
+      fa_before.same_element(@dom.get_element_by_id("d7-f2-a").unwrap()) &&
+      sib_f2.same_element(@dom.get_element_by_id("d7-f2-sib").unwrap()) &&
+      @dom.get_element_by_id("d7-f2-b") is None &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_f2.destroy()
+
+    // (e) DEF-08 positive control: normal interstitial junk before static-id element still works!
+    app.set_inner_html(
+      "<div id=\"d8-pos\"><em id=\"d8-j1\">j1</em><!--facet:t-->jtxt<!--facet:/t--><div id=\"d8-target\"><!--facet:t-->OK<!--facet:/t--></div></div><!--root-->",
+    )
+    let tgt_before = @dom.get_element_by_id("d8-target").unwrap()
+    let m_pos : Array[@hydration.HydrationMismatch] = []
+    let r_pos = @hydration.hydrate_root(
+      rt,
+      app,
+      @core.div()
+      ..id("d8-pos")
+      ..child_el(@core.div()..id("d8-target")..text("OK"))
+      .to_view(),
+      options=@hydration.HydrateOptions::new(on_mismatch=fn(m) { m_pos.push(m) }),
+    )
+    r.check(
+      "DEF-08 positive control: interstitial junk removed (OrphanNode) & exact id target claimed",
+      has_mismatch_kind(m_pos, OrphanNode) &&
+      @dom.get_element_by_id("d8-j1") is None &&
+      tgt_before.same_element(@dom.get_element_by_id("d8-target").unwrap()) &&
+      !has_residual_facet_marker_comments(app.as_node()),
+    )
+    r_pos.destroy()
+  }
+
+  r.check_clean("DEF-07 & DEF-08 regressions: clean", rt)
+  @core.disable_retained_diagnostics()
+}
+
+///|
 fn run_m03_tests(r : Runner) -> Unit {
   test_m03_text_and_empty_sentinel_drift(r)
   test_m03_static_attr_id_bool_svg_class_drift(r)
@@ -2507,4 +3399,5 @@ fn run_m03_tests(r : Runner) -> Unit {
   test_m03_portal_target_missing_and_portal_content_drift(r)
   test_m03_drift_with_reentrant_self_destroy(r)
   test_m03_adversarial_compound_drifts(r)
+  test_m03_def07_def08_regressions(r)
 }

@@ -488,6 +488,11 @@ pub struct FunctionHost {
 }
 pub impl Host for FunctionHost
 
+pub(all) enum FunctionStructureEnter {
+  Hydrate
+  FallbackCsr(@dom.DomNode, @dom.DomNode?)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum HostKind {
   StaticHost
@@ -723,7 +728,8 @@ pub(open) trait HydrateAdapter {
   fn strip_rx_list_item_start(Self) -> Unit = _
   fn prepare_rx_list_non_element_row(Self) -> (@dom.DomNode, @dom.DomNode?)? = _
   fn claim_function_text(Self, String, String?) -> @dom.DomText = _
-  fn try_recover_function_text_branch_for_structure(Self, Bool, String?) -> (@dom.DomNode, @dom.DomNode?)? = _
+  fn enter_function_structure(Self, String?) -> FunctionStructureEnter = _
+  fn exit_function_structure(Self) -> Unit = _
   fn is_at_comment(Self, String) -> Bool
   fn current_insertion_point(Self) -> (@dom.DomNode, @dom.DomNode?)
   fn report_list_length_mismatch(Self, Int32, Int32) -> Unit
