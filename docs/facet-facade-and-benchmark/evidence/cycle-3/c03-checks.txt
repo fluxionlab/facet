@@ -1,0 +1,62 @@
+=== [1] moon fmt --check ./src/integration_browser_test ===
+Finished. moon: ran 5 tasks, now up to date
+EXIT=0
+
+=== [2] moon fmt --check ./src ===
+Finished. moon: no work to do
+EXIT=0
+
+=== [3] moon info ./src & mbti drift check ===
+Finished. moon: ran 18 tasks, now up to date
+EXIT=0
+
+=== [4] moon check --deny-warn --target js ===
+Finished. moon: ran 20 tasks, now up to date
+EXIT=0
+
+=== [5] moon test --target js --release ./src ===
+Total tests: 12, passed: 12, failed: 0.
+EXIT=0
+
+=== [6] moon test --target js (full workspace) ===
+Total tests: 576, passed: 576, failed: 0.
+EXIT=0
+
+=== [7] audit-facade-mbti.mjs ===
+{
+  "passed": true,
+  "counts": {
+    "exported": 193,
+    "approved": 193,
+    "forbidden": 0,
+    "unknown": 0,
+    "missing_required": 0,
+    "subpkg_universe": 282
+  },
+  "forbidden": [],
+  "unknown": [],
+  "missingRequired": []
+}
+EXIT=0
+
+=== [8] integration_browser_test/moon.pkg strict single-import check ===
+import {
+  "fluxionlab/delta",
+  "fluxionlab/facet",
+}
+
+pkgtype(kind: "executable")
+
+=== [9] zero extern js in src/ssr and src/style ===
+OK: 0 matches
+
+=== [10] external read-only repos clean check ===
+delta status:
+axii status:
+?? .cursor/
+?? docs/agent-project-profile.md
+?? docs/official-website-adjudication.md
+?? docs/official-website-review.md
+?? prompt/official-website.md
+?? prompt/output/w18-portal-snippet-repro.md
+?? prompt/skill/

@@ -1,0 +1,180 @@
+=== NEGATIVE PROBE 1: Wrap row in @facet.fragment([...]) (breaks CompactElementHost fast path) ===
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium] fuzz_browser_test: passed=1374 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/integration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/integration_browser_test/integration_browser_test.js
+  [chromium] integration_browser_test: passed=161 failed=12
+    metric: full_isomorphic_ssr=3.00ms
+    metric: full_isomorphic_hydrate=9.10ms
+    metric: bench_1_create_1000=16.60ms
+    metric: bench_2_update_every_10th=0.30ms
+    metric: bench_3_swap_rows=1.20ms
+    metric: bench_4_append_1000=8.30ms
+    metric: bench_5_select_row_o1=0.10ms
+    metric: bench_6_clear_2000=3.60ms
+    metric: bench_7_destroy_root=0.00ms
+    FAIL: js_framework_benchmark_1000_rows :: stage1_compact_hosts_1000 (actual=0, expected=1000)
+    FAIL: js_framework_benchmark_1000_rows :: stage1_compact_field_1000 (actual=0, expected=1000)
+    FAIL: js_framework_benchmark_1000_rows :: stage1_tbody_child_count_1001 (actual=3001, expected=1001)
+    FAIL: js_framework_benchmark_1000_rows :: stage1_item_comments_0 (actual=1000, expected=0)
+    FAIL: js_framework_benchmark_1000_rows :: stage1_total_comments_1 (actual=2001, expected=1)
+    FAIL: js_framework_benchmark_1000_rows :: stage2_compact_hosts_1000 (actual=0, expected=1000)
+    FAIL: js_framework_benchmark_1000_rows :: stage3_compact_hosts_1000 (actual=0, expected=1000)
+    FAIL: js_framework_benchmark_1000_rows :: stage4_compact_hosts_2000 (actual=0, expected=2000)
+    FAIL: js_framework_benchmark_1000_rows :: stage4_compact_field_2000 (actual=0, expected=2000)
+    FAIL: js_framework_benchmark_1000_rows :: stage4_tbody_child_count_2001 (actual=6001, expected=2001)
+    FAIL: js_framework_benchmark_1000_rows :: stage4_item_comments_0 (actual=2000, expected=0)
+    FAIL: js_framework_benchmark_1000_rows :: stage4_total_comments_1 (actual=4001, expected=1)
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=246 failed=0
+==> Headless Chromium summary: suites=7 passed=4255 failed=12
+PROBE1_EXIT=1
+
+=== NEGATIVE PROBE 2: Read global selected.get() in rx_class_fn (O(N) 2000-row recomputation) ===
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium] fuzz_browser_test: passed=1374 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/integration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/integration_browser_test/integration_browser_test.js
+  [chromium] integration_browser_test: passed=170 failed=3
+    metric: full_isomorphic_ssr=3.00ms
+    metric: full_isomorphic_hydrate=9.00ms
+    metric: bench_1_create_1000=13.70ms
+    metric: bench_2_update_every_10th=0.20ms
+    metric: bench_3_swap_rows=1.30ms
+    metric: bench_4_append_1000=6.30ms
+    metric: bench_5_select_row_o1=1.40ms
+    metric: bench_6_clear_2000=4.20ms
+    metric: bench_7_destroy_root=0.00ms
+    FAIL: js_framework_benchmark_1000_rows :: stage5_initial_select_1_eval (actual=2000, expected=1)
+    FAIL: js_framework_benchmark_1000_rows :: stage5_switch_strictly_2_evals (actual=2000, expected=2)
+    FAIL: js_framework_benchmark_1000_rows :: stage5_click_switch_strictly_2_evals (actual=2000, expected=2)
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=246 failed=0
+==> Headless Chromium summary: suites=7 passed=4264 failed=3
+PROBE2_EXIT=1
+
+=== NEGATIVE PROBE 3: Leak 1 row label Atom on clear() ===
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium] fuzz_browser_test: passed=1374 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/integration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/integration_browser_test/integration_browser_test.js
+  [chromium] integration_browser_test: passed=171 failed=2
+    metric: full_isomorphic_ssr=2.90ms
+    metric: full_isomorphic_hydrate=8.70ms
+    metric: bench_1_create_1000=14.40ms
+    metric: bench_2_update_every_10th=0.20ms
+    metric: bench_3_swap_rows=1.20ms
+    metric: bench_4_append_1000=5.90ms
+    metric: bench_5_select_row_o1=0.10ms
+    metric: bench_6_clear_2000=3.00ms
+    metric: bench_7_destroy_root=0.00ms
+    FAIL: js_framework_benchmark_1000_rows :: stage6_delta_atoms_back_to_shell_baseline (actual=2, expected=1)
+    FAIL: js_framework_benchmark_1000_rows :: stage7_after_bench_destroy not clean (facet_hosts=0, facet_lb=0, facet_listeners=0, style_entries=0, style_refs=0, style_dyn=0, style_ssr=0, style_claimed=0, dom_state_inst=0, dom_state_resize_t=0, dom_state_resize_o=0, delta_atoms=1, delta_effects=0, delta_scopes=0, dom_dyn_styles=0, dom_ssr_styles=0)
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=246 failed=0
+==> Headless Chromium summary: suites=7 passed=4265 failed=2
+PROBE3_EXIT=1
+
+=== RESTORED POSITIVE CHECK ===
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium] fuzz_browser_test: passed=1374 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/integration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/integration_browser_test/integration_browser_test.js
+  [chromium] integration_browser_test: passed=173 failed=0
+    metric: full_isomorphic_ssr=3.00ms
+    metric: full_isomorphic_hydrate=9.40ms
+    metric: bench_1_create_1000=13.80ms
+    metric: bench_2_update_every_10th=0.20ms
+    metric: bench_3_swap_rows=1.30ms
+    metric: bench_4_append_1000=5.90ms
+    metric: bench_5_select_row_o1=0.00ms
+    metric: bench_6_clear_2000=3.40ms
+    metric: bench_7_destroy_root=0.00ms
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/debug/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium] style_browser_test: passed=246 failed=0
+==> Headless Chromium summary: suites=7 passed=4267 failed=0
+RESTORE_EXIT=0

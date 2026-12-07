@@ -1,0 +1,38 @@
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/browser_smoke  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/browser_smoke/browser_smoke.js
+  [chromium [release]] browser_smoke: passed=1 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/core_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/core_browser_test/core_browser_test.js
+  [chromium [release]] core_browser_test: passed=1322 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/dom_state_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/dom_state_browser_test/dom_state_browser_test.js
+  [chromium [release]] dom_state_browser_test: passed=430 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/fuzz_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/fuzz_browser_test/fuzz_browser_test.js
+  [chromium [release]] fuzz_browser_test: passed=1374 failed=0
+Finished. moon: ran 2 tasks, now up to date
+Artifacts:
+  fluxionlab/facet/integration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/integration_browser_test/integration_browser_test.js
+  [chromium [release]] integration_browser_test: passed=173 failed=0
+    metric: full_isomorphic_ssr=3.10ms
+    metric: full_isomorphic_hydrate=8.80ms
+    metric: bench_1_create_1000=14.00ms
+    metric: bench_2_update_every_10th=0.20ms
+    metric: bench_3_swap_rows=1.00ms
+    metric: bench_4_append_1000=6.60ms
+    metric: bench_5_select_row_o1=0.10ms
+    metric: bench_6_clear_2000=3.30ms
+    metric: bench_7_destroy_root=0.10ms
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/ssr_hydration_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/ssr_hydration_browser_test/ssr_hydration_browser_test.js
+  [chromium [release]] ssr_hydration_browser_test: passed=721 failed=0
+Finished. moon: no work to do
+Artifacts:
+  fluxionlab/facet/style_browser_test  js  /Users/camus/Work/fluxionlab/facet/_build/js/release/build/fluxionlab/facet/style_browser_test/style_browser_test.js
+  [chromium [release]] style_browser_test: passed=246 failed=0
+==> Headless Chromium [release] summary: suites=7 passed=4267 failed=0
