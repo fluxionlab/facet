@@ -1210,11 +1210,7 @@ fn main {
     )
   }
   let fuzz_elapsed_ms = js_now_ms() - fuzz_start_ms
-  let total_elapsed_ms = js_now_ms() - total_start_ms
   let per_seed_ms = fuzz_elapsed_ms / seed_count.to_double()
-  js_report_timing(
-    seed_count, total_steps, fuzz_elapsed_ms, per_seed_ms, total_elapsed_ms,
-  )
   r.check_eq_int(
     "matrix: 32 seeds executed 2080 total steps", total_steps, 2080,
   )
@@ -1223,7 +1219,16 @@ fn main {
     total_cov.all_composite_ops_covered() &&
     total_cov.list_splice_neg_or_oob > 0,
   )
-  // Guard that full 32-seed + negative suite stays safely below 15000ms hard cap.
+
+  // M-02.1: dev diagnostics switch zero-retention, full-branch DOM tampering,
+  // and all 6 callback exception isolation & recovery classes.
+  run_diagnostics_hardening_suite(r, app)
+
+  let total_elapsed_ms = js_now_ms() - total_start_ms
+  js_report_timing(
+    seed_count, total_steps, fuzz_elapsed_ms, per_seed_ms, total_elapsed_ms,
+  )
+  // Guard that full 32-seed + negative + diagnostics hardening suite stays safely below 15000ms hard cap.
   r.check(
     "timing budget: 32 seeds (2080 steps) elapsed=" +
     fuzz_elapsed_ms.to_string() +

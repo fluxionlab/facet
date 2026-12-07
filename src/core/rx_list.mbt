@@ -342,11 +342,18 @@ fn RxListRow::needs_individual_destroy(self : RxListRow) -> Bool {
 
 ///|
 fn RxListRow::destroy(self : RxListRow, parent_handle : Bool) -> Unit {
-  self.host.destroy(parent_handle)
+  let mut unhandled_error : String? = None
+  match @dom.run_catching_abort(fn() { self.host.destroy(parent_handle) }) {
+    Some(msg) => unhandled_error = Some(msg)
+    None => ()
+  }
   match self.scope {
     Some(sc) => {
       self.scope = None
-      sc.dispose()
+      match @dom.run_catching_abort(fn() { sc.dispose() }) {
+        Some(msg) => if unhandled_error is None { unhandled_error = Some(msg) }
+        None => ()
+      }
     }
     None => ()
   }
@@ -355,6 +362,10 @@ fn RxListRow::destroy(self : RxListRow, parent_handle : Bool) -> Unit {
       self.index_atom = None
       atom.dispose()
     }
+    None => ()
+  }
+  match unhandled_error {
+    Some(msg) => abort(msg)
     None => ()
   }
 }
@@ -404,14 +415,16 @@ fn report_list_invariant_error(root : Root, message : String) -> Unit {
 ///|
 /// Checks in O(parent.child_count) that `first` precedes or equals `last`
 /// within `parent`'s direct children. Used only when `is_dev_diagnostics_enabled()`.
+/// Returns `Some(error_message)` on violation without aborting prematurely so
+/// callers can finish destroying rows and DOM before reporting/aborting.
 fn RxListHost::assert_range_ordered_in_parent(
-  self : RxListHost,
+  _self : RxListHost,
   parent : @dom.DomNode,
   first : @dom.DomNode,
   last : @dom.DomNode,
-) -> Bool {
+) -> String? {
   if first.same_node(last) {
-    return true
+    return None
   }
   let kids = parent.child_nodes()
   let mut found_first = false
@@ -420,21 +433,17 @@ fn RxListHost::assert_range_ordered_in_parent(
       if kid.same_node(first) {
         found_first = true
       } else if kid.same_node(last) {
-        report_list_invariant_error(
-          self.root,
+        return Some(
           "RxListHost invariant broken: deletion range end appears before range start in DOM",
         )
-        return false
       }
     } else if kid.same_node(last) {
-      return true
+      return None
     }
   }
-  report_list_invariant_error(
-    self.root,
+  Some(
     "RxListHost invariant broken: deletion range endpoints are not reachable in DOM parent",
   )
-  false
 }
 
 ///|
@@ -548,6 +557,27 @@ fn RxListHost::assert_list_invariants(
 }
 
 ///|
+fn build_fallback_empty_rows(len : Int32) -> (@dom.DomNode, Array[RxListRow]) {
+  let frag = @dom.create_document_fragment()
+  let frag_node = frag.as_node()
+  let rows : Array[RxListRow] = Array(capacity=len)
+  for _i = 0; _i < len; _i = _i + 1 {
+    let empty_node = @dom.create_comment("empty").as_node()
+    frag_node.append_child(empty_node)
+    let h = mount_empty_host(empty_node, Some(empty_node)) as &Host
+    rows.push({ host: h, scope: None, index_atom: None, })
+  }
+  (frag_node, rows)
+}
+
+///|
+priv enum RowBatchResult {
+  Mounted(@dom.DomNode, Array[RxListRow])
+  Dead
+  FailedFallback(@dom.DomNode, Array[RxListRow], String?)
+}
+
+///|
 fn[T] mount_rx_list_row(
   ctx : MountCtx,
   item : T,
@@ -555,7 +585,7 @@ fn[T] mount_rx_list_row(
   indexed : Bool,
   render : (T, @delta.Atom[Int32]?) -> ViewNode,
   frag_node : @dom.DomNode,
-) -> RxListRow {
+) -> Result[RxListRow, String] {
   // Allocate index_atom outside row_scope (owned directly by RxListRow) so pure
   // indexed rows with zero user scope allocations reclaim row_scope immediately
   // and remain eligible for O(1) bulk DOM removal.
@@ -565,38 +595,85 @@ fn[T] mount_rx_list_row(
     None
   }
   let row_scope = ctx.rt.create_detached_scope()
-  let view = ctx.rt.untrack(fn() {
-    ctx.rt.with_scope(row_scope, fn() { render(item, idx_atom) })
+  let mut view_opt : ViewNode? = None
+  let render_err = ctx.rt.untrack(fn() {
+    ctx.rt.with_scope(row_scope, fn() {
+      @dom.run_catching_abort(fn() { view_opt = Some(render(item, idx_atom)) })
+    })
   })
+  match render_err {
+    Some(msg) => {
+      ignore(@dom.run_catching_abort(fn() { row_scope.dispose() }))
+      match idx_atom {
+        Some(a) => a.dispose()
+        None => ()
+      }
+      return Err(msg)
+    }
+    None => ()
+  }
+  let view = view_opt.unwrap()
   let kept_scope : @delta.OwnerScope? = if ctx.rt.is_scope_empty(row_scope.id()) {
     row_scope.dispose()
     None
   } else {
     Some(row_scope)
   }
-  let host : &Host = match view {
+  let mut host_opt : &Host? = None
+  let mut row_ph_opt : @dom.DomNode? = None
+  let mount_err = match view {
     ViewNode::Element(el_bp) =>
       ctx.rt.without_owner(fn() {
-        mount_compact_element_host(ctx, el_bp, frag_node) as &Host
+        @dom.run_catching_abort(fn() {
+          host_opt = Some(
+            mount_compact_element_host(ctx, el_bp, frag_node) as &Host,
+          )
+        })
       })
     _ => {
       let row_ph = @dom.create_comment("rx list item").as_node()
+      row_ph_opt = Some(row_ph)
       frag_node.append_child(row_ph)
-      ctx.rt.without_owner(fn() { mount_view(ctx, view, row_ph) })
+      ctx.rt.without_owner(fn() {
+        @dom.run_catching_abort(fn() {
+          host_opt = Some(mount_view(ctx, view, row_ph))
+        })
+      })
     }
   }
-  { host, scope: kept_scope, index_atom: idx_atom, }
+  match mount_err {
+    Some(msg) => {
+      match row_ph_opt {
+        Some(ph) => ph.remove()
+        None => ()
+      }
+      match kept_scope {
+        Some(sc) => ignore(@dom.run_catching_abort(fn() { sc.dispose() }))
+        None => ()
+      }
+      match idx_atom {
+        Some(a) => a.dispose()
+        None => ()
+      }
+      return Err(msg)
+    }
+    None => ()
+  }
+  Ok({ host: host_opt.unwrap(), scope: kept_scope, index_atom: idx_atom, })
 }
 
 ///|
 /// Single source of truth for mounting a batch of rows into a DocumentFragment
-/// with reentrant `host.is_dead()` guard (used by initial mount, `Splice`,
-/// `SetAt`, and `ReplaceAll`).
+/// with reentrant `host.is_dead()` guard and row-render abort isolation (used by
+/// initial mount, `Splice`, `SetAt`, and `ReplaceAll`).
 ///
-/// If mounting any row triggers synchronous destruction of `host` (e.g. a row's
-/// `Component::use_effect` calls `root.destroy()`), immediately halts mounting
-/// remaining items, deterministically destroys every row mounted so far in this
-/// batch, and returns `None` so the caller never mutates destroyed `host.rows`.
+/// - If mounting any row triggers synchronous destruction of `host`, destroys
+///   every row mounted so far in this batch and returns `Dead`.
+/// - If any row's `render` or view materialization aborts, immediately disposes
+///   the failed row's `row_scope`/`idx_atom`, destroys every previously mounted
+///   row in this batch, dispatches to `host.root.dispatch_error(...)`, and
+///   returns `len` fallback empty rows so `host.rows.length()` and DOM order
+///   invariants remain intact for subsequent recovery mutations.
 fn[T] mount_rx_list_rows_guarded(
   host : RxListHost,
   row_ctx : MountCtx,
@@ -604,7 +681,7 @@ fn[T] mount_rx_list_rows_guarded(
   start_index : Int32,
   indexed : Bool,
   render : (T, @delta.Atom[Int32]?) -> ViewNode,
-) -> (@dom.DomNode, Array[RxListRow])? {
+) -> RowBatchResult {
   let len = items.length()
   let frag = @dom.create_document_fragment()
   let frag_node = frag.as_node()
@@ -612,27 +689,44 @@ fn[T] mount_rx_list_rows_guarded(
   for i = 0; i < len; i = i + 1 {
     if host.is_dead() {
       for r in new_rows {
-        r.destroy(false)
+        ignore(@dom.run_catching_abort(fn() { r.destroy(false) }))
       }
-      return None
+      return RowBatchResult::Dead
     }
-    let row = mount_rx_list_row(
-      row_ctx,
-      items[i],
-      start_index + i,
-      indexed,
-      render,
-      frag_node,
-    )
-    new_rows.push(row)
-    if host.is_dead() {
-      for r in new_rows {
-        r.destroy(false)
+    match
+      mount_rx_list_row(
+        row_ctx,
+        items[i],
+        start_index + i,
+        indexed,
+        render,
+        frag_node,
+      ) {
+      Err(msg) => {
+        for r in new_rows {
+          ignore(@dom.run_catching_abort(fn() { r.destroy(false) }))
+        }
+        let full_msg = "RxListHost row render error: " + msg
+        let unhandled : String? = if host.root.dispatch_error(full_msg) {
+          None
+        } else {
+          Some(full_msg)
+        }
+        let (fb_frag, fb_rows) = build_fallback_empty_rows(len)
+        return RowBatchResult::FailedFallback(fb_frag, fb_rows, unhandled)
       }
-      return None
+      Ok(row) => {
+        new_rows.push(row)
+        if host.is_dead() {
+          for r in new_rows {
+            ignore(@dom.run_catching_abort(fn() { r.destroy(false) }))
+          }
+          return RowBatchResult::Dead
+        }
+      }
     }
   }
-  Some((frag_node, new_rows))
+  RowBatchResult::Mounted(frag_node, new_rows)
 }
 
 ///|
@@ -666,6 +760,7 @@ fn RxListHost::destroy_rows_and_dom(
       break
     }
   }
+  let mut range_err : String? = None
   if can_bulk_remove {
     let first_node = deleted_rows[0].host.first_node()
     let last_node = if include_placeholder {
@@ -675,12 +770,12 @@ fn RxListHost::destroy_rows_and_dom(
     }
     match (first_node.parent_node(), last_node.parent_node()) {
       (Some(p1), Some(p2)) if p1.same_node(p2) => {
-        let range_ok = if is_dev_diagnostics_enabled() {
+        range_err = if is_dev_diagnostics_enabled() {
           self.assert_range_ordered_in_parent(p1, first_node, last_node)
         } else {
-          true
+          None
         }
-        if range_ok {
+        if range_err is None {
           let ph_same_parent = match self.placeholder.parent_node() {
             Some(pp) => pp.same_node(p1)
             None => false
@@ -696,10 +791,29 @@ fn RxListHost::destroy_rows_and_dom(
               p1.replace_children_with_node(self.placeholder)
             }
           } else {
-            @dom.delete_node_range(first_node, last_node)
+            safe_delete_range(first_node, last_node)
           }
+          let mut unhandled_row_err : String? = None
           for row in deleted_rows {
-            row.destroy(true)
+            // If DOM was externally tampered while dev_diagnostics was off, a row's
+            // nodes may have been moved outside [first_node..last_node]; remove them
+            // individually so teardown never leaves orphan DOM nodes.
+            let still_in_dom = row.host.first_node().parent_node() is Some(_) ||
+              row.host.last_node().parent_node() is Some(_)
+            match @dom.run_catching_abort(fn() { row.destroy(!still_in_dom) }) {
+              Some(msg) =>
+                if unhandled_row_err is None {
+                  unhandled_row_err = Some(msg)
+                }
+              None => ()
+            }
+          }
+          if include_placeholder && self.placeholder.parent_node() is Some(_) {
+            self.placeholder.remove()
+          }
+          match unhandled_row_err {
+            Some(msg) => abort(msg)
+            None => ()
           }
           return
         }
@@ -707,11 +821,26 @@ fn RxListHost::destroy_rows_and_dom(
       _ => ()
     }
   }
+  let mut unhandled_error : String? = None
   for row in deleted_rows {
-    row.destroy(false)
+    match @dom.run_catching_abort(fn() { row.destroy(false) }) {
+      Some(msg) => if unhandled_error is None { unhandled_error = Some(msg) }
+      None => ()
+    }
   }
   if include_placeholder {
     self.placeholder.remove()
+  }
+  match range_err {
+    Some(msg) =>
+      if !self.root.dispatch_error(msg) && unhandled_error is None {
+        unhandled_error = Some(msg)
+      }
+    None => ()
+  }
+  match unhandled_error {
+    Some(msg) => abort(msg)
+    None => ()
   }
 }
 
@@ -746,7 +875,7 @@ fn[T] apply_splice_patch(
   start : Int32,
   delete_count : Int32,
   inserted : Array[T],
-) -> Unit {
+) -> String? {
   let origin_len = host.rows.length()
   let norm_start = if start < 0 {
     let shifted = origin_len + start
@@ -770,8 +899,9 @@ fn[T] apply_splice_patch(
   }
   let ins_len = inserted.length()
   if norm_del == 0 && ins_len == 0 {
-    return
+    return None
   }
+  let mut unhandled_error : String? = None
   // 1. Remove deleted rows from `host.rows` and destroy them first so any
   //    ReusableHost is rescued before replacement rows mount, and any surviving
   //    anchor node is queried fresh afterwards.
@@ -796,9 +926,15 @@ fn[T] apply_splice_patch(
       }
       host.rows = next_rows
     }
-    host.destroy_rows_and_dom(deleted_rows, host.rows.is_empty(), false)
+    match
+      @dom.run_catching_abort(fn() {
+        host.destroy_rows_and_dom(deleted_rows, host.rows.is_empty(), false)
+      }) {
+      Some(msg) => unhandled_error = Some(msg)
+      None => ()
+    }
     if host.is_dead() {
-      return
+      return unhandled_error
     }
   }
   // 2. Mount newly inserted rows via guarded batch helper and insert before anchor.
@@ -808,11 +944,22 @@ fn[T] apply_splice_patch(
     norm_start
   }
   if ins_len > 0 {
-    match
+    let batch_pair : (@dom.DomNode, Array[RxListRow])? = match
       mount_rx_list_rows_guarded(
         host, row_ctx, inserted, insert_pos, indexed, render,
       ) {
-      None => return
+      RowBatchResult::Dead => return unhandled_error
+      RowBatchResult::Mounted(frag_node, new_rows) =>
+        Some((frag_node, new_rows))
+      RowBatchResult::FailedFallback(frag_node, fb_rows, err_opt) => {
+        if unhandled_error is None {
+          unhandled_error = err_opt
+        }
+        Some((frag_node, fb_rows))
+      }
+    }
+    match batch_pair {
+      None => return unhandled_error
       Some((frag_node, new_rows)) => {
         let cur_len = host.rows.length()
         if insert_pos > cur_len {
@@ -850,8 +997,13 @@ fn[T] apply_splice_patch(
     host.sync_index_atoms_from(insert_pos + ins_len)
   }
   if ins_len > 0 && !host.is_dead() && host.placeholder.is_connected() {
-    host.render_gen.flush_attach_queue()
+    match
+      @dom.run_catching_abort(fn() { host.render_gen.flush_attach_queue() }) {
+      Some(msg) => if unhandled_error is None { unhandled_error = Some(msg) }
+      None => ()
+    }
   }
+  unhandled_error
 }
 
 ///|
@@ -862,25 +1014,29 @@ fn[T] apply_set_at_patch(
   render : (T, @delta.Atom[Int32]?) -> ViewNode,
   index : Int32,
   new_value : T,
-) -> Unit {
+) -> String? {
   let len = host.rows.length()
   if index < 0 || index >= len {
-    report_list_invariant_error(
-      host.root,
-      "RxListHost SetAt index out of range: " +
+    let msg = "RxListHost SetAt index out of range: " +
       index.to_string() +
       " (row count = " +
       len.to_string() +
-      ")",
-    )
-    return
+      ")"
+    if !host.root.dispatch_error(msg) {
+      return Some(msg)
+    }
+    return None
   }
+  let mut unhandled_error : String? = None
   let old_row = host.rows[index]
-  old_row.destroy(false)
-  if host.is_dead() || index >= host.rows.length() {
-    return
+  match @dom.run_catching_abort(fn() { old_row.destroy(false) }) {
+    Some(msg) => unhandled_error = Some(msg)
+    None => ()
   }
-  match
+  if host.is_dead() || index >= host.rows.length() {
+    return unhandled_error
+  }
+  let batch_pair : (@dom.DomNode, Array[RxListRow])? = match
     mount_rx_list_rows_guarded(
       host,
       row_ctx,
@@ -889,13 +1045,23 @@ fn[T] apply_set_at_patch(
       indexed,
       render,
     ) {
-    None => return
+    RowBatchResult::Dead => return unhandled_error
+    RowBatchResult::Mounted(frag_node, new_rows) => Some((frag_node, new_rows))
+    RowBatchResult::FailedFallback(frag_node, fb_rows, err_opt) => {
+      if unhandled_error is None {
+        unhandled_error = err_opt
+      }
+      Some((frag_node, fb_rows))
+    }
+  }
+  match batch_pair {
+    None => return unhandled_error
     Some((frag_node, new_rows)) => {
       if host.is_dead() || index >= host.rows.length() {
         for r in new_rows {
-          r.destroy(false)
+          ignore(@dom.run_catching_abort(fn() { r.destroy(false) }))
         }
-        return
+        return unhandled_error
       }
       let anchor = if index + 1 < host.rows.length() {
         host.rows[index + 1].host.first_node()
@@ -905,20 +1071,30 @@ fn[T] apply_set_at_patch(
       host.rows[index] = new_rows[0]
       insert_node_before_placeholder(frag_node, anchor)
       if !host.is_dead() && host.placeholder.is_connected() {
-        host.render_gen.flush_attach_queue()
+        match
+          @dom.run_catching_abort(fn() { host.render_gen.flush_attach_queue() }) {
+          Some(msg) =>
+            if unhandled_error is None {
+              unhandled_error = Some(msg)
+            }
+          None => ()
+        }
       }
     }
   }
+  unhandled_error
 }
 
 ///|
-fn apply_clear_patch(host : RxListHost) -> Unit {
+fn apply_clear_patch(host : RxListHost) -> String? {
   if host.rows.is_empty() {
-    return
+    return None
   }
   let old_rows = host.rows
   host.rows = []
-  host.destroy_rows_and_dom(old_rows, true, false)
+  @dom.run_catching_abort(fn() {
+    host.destroy_rows_and_dom(old_rows, true, false)
+  })
 }
 
 ///|
@@ -928,22 +1104,40 @@ fn[T] apply_replace_all_patch(
   indexed : Bool,
   render : (T, @delta.Atom[Int32]?) -> ViewNode,
   new_items : Array[T],
-) -> Unit {
-  apply_clear_patch(host)
+) -> String? {
+  let mut unhandled_error = apply_clear_patch(host)
   if host.is_dead() || new_items.is_empty() {
-    return
+    return unhandled_error
   }
-  match
+  let batch_pair : (@dom.DomNode, Array[RxListRow])? = match
     mount_rx_list_rows_guarded(host, row_ctx, new_items, 0, indexed, render) {
-    None => return
+    RowBatchResult::Dead => return unhandled_error
+    RowBatchResult::Mounted(frag_node, new_rows) => Some((frag_node, new_rows))
+    RowBatchResult::FailedFallback(frag_node, fb_rows, err_opt) => {
+      if unhandled_error is None {
+        unhandled_error = err_opt
+      }
+      Some((frag_node, fb_rows))
+    }
+  }
+  match batch_pair {
+    None => return unhandled_error
     Some((frag_node, new_rows)) => {
       host.rows = new_rows
       insert_node_before_placeholder(frag_node, host.placeholder)
       if !host.is_dead() && host.placeholder.is_connected() {
-        host.render_gen.flush_attach_queue()
+        match
+          @dom.run_catching_abort(fn() { host.render_gen.flush_attach_queue() }) {
+          Some(msg) =>
+            if unhandled_error is None {
+              unhandled_error = Some(msg)
+            }
+          None => ()
+        }
       }
     }
   }
+  unhandled_error
 }
 
 ///|
@@ -1061,27 +1255,38 @@ fn[T] handle_rx_list_patches(
     hydrate: None,
     in_controlled_select: false,
   }
+  let mut unhandled_error : String? = None
   with_context_env(host.context_env, fn() {
     host.rt.untrack(fn() {
       for patch in patches {
         if host.is_dead() {
           break
         }
-        match patch {
+        let patch_err : String? = match patch {
           @delta.ListPatch::Splice(start~, delete_count~, deleted=_, inserted~) =>
             apply_splice_patch(
               host, row_ctx, indexed, render, start, delete_count, inserted,
             )
           @delta.ListPatch::SetAt(index~, old_value=_, new_value~) =>
             apply_set_at_patch(host, row_ctx, indexed, render, index, new_value)
-          @delta.ListPatch::Reorder(info) => apply_reorder_patch(host, info)
+          @delta.ListPatch::Reorder(info) => {
+            apply_reorder_patch(host, info)
+            None
+          }
           @delta.ListPatch::Clear(deleted=_) => apply_clear_patch(host)
           @delta.ListPatch::ReplaceAll(old_items=_, new_items~) =>
             apply_replace_all_patch(host, row_ctx, indexed, render, new_items)
         }
+        if unhandled_error is None {
+          unhandled_error = patch_err
+        }
       }
     })
   })
+  match unhandled_error {
+    Some(msg) => abort(msg)
+    None => ()
+  }
   if !host.is_dead() && is_dev_diagnostics_enabled() {
     // If a cleanup/effect reentrantly mutated the list during this batch, the
     // follow-up patch is already queued on PatchChannel and will re-verify length
@@ -1117,11 +1322,25 @@ fn[T] mount_rx_list_typed(
   }
   if len > 0 {
     match mount_rx_list_rows_guarded(host, ctx, initial, 0, indexed, render) {
-      None => return host
-      Some((frag_node, new_rows)) => {
+      RowBatchResult::Dead => return host
+      RowBatchResult::Mounted(frag_node, new_rows) => {
         host.rows = new_rows
         insert_node_before_placeholder(frag_node, placeholder)
       }
+      RowBatchResult::FailedFallback(frag_node, fb_rows, unhandled_opt) =>
+        match unhandled_opt {
+          Some(msg) => {
+            for r in fb_rows {
+              r.destroy(false)
+            }
+            Host::destroy(host, true)
+            abort(msg)
+          }
+          None => {
+            host.rows = fb_rows
+            insert_node_before_placeholder(frag_node, placeholder)
+          }
+        }
     }
   }
   if !host.is_dead() {
@@ -1172,16 +1391,31 @@ fn[T] mount_rx_list_row_hydrate(
   index : Int32,
   indexed : Bool,
   render : (T, @delta.Atom[Int32]?) -> ViewNode,
-) -> RxListRow {
+) -> Result[RxListRow, String] {
   let idx_atom : @delta.Atom[Int32]? = if indexed {
     Some(ctx.rt.without_owner(fn() { @delta.atom(ctx.rt, index) }))
   } else {
     None
   }
   let row_scope = ctx.rt.create_detached_scope()
-  let view = ctx.rt.untrack(fn() {
-    ctx.rt.with_scope(row_scope, fn() { render(item, idx_atom) })
+  let mut view_opt : ViewNode? = None
+  let render_err = ctx.rt.untrack(fn() {
+    ctx.rt.with_scope(row_scope, fn() {
+      @dom.run_catching_abort(fn() { view_opt = Some(render(item, idx_atom)) })
+    })
   })
+  match render_err {
+    Some(msg) => {
+      ignore(@dom.run_catching_abort(fn() { row_scope.dispose() }))
+      match idx_atom {
+        Some(a) => a.dispose()
+        None => ()
+      }
+      return Err(msg)
+    }
+    None => ()
+  }
+  let view = view_opt.unwrap()
   let kept_scope : @delta.OwnerScope? = if ctx.rt.is_scope_empty(row_scope.id()) {
     row_scope.dispose()
     None
@@ -1224,7 +1458,7 @@ fn[T] mount_rx_list_row_hydrate(
         }
       }
   }
-  { host, scope: kept_scope, index_atom: idx_atom, }
+  Ok({ host, scope: kept_scope, index_atom: idx_atom, })
 }
 
 ///|
@@ -1260,26 +1494,54 @@ fn[T] mount_rx_list_typed_hydrate(
       }
       let (parent, ref_node) = adapter.current_insertion_point()
       let frag = @dom.create_document_fragment()
-      let row = mount_rx_list_row(
-        csr_ctx,
-        initial[i],
-        i,
-        indexed,
-        render,
-        frag.as_node(),
-      )
-      parent.insert_before(frag.as_node(), ref_node)
-      rows.push(row)
+      match
+        mount_rx_list_row(
+          csr_ctx,
+          initial[i],
+          i,
+          indexed,
+          render,
+          frag.as_node(),
+        ) {
+        Ok(row) => {
+          parent.insert_before(frag.as_node(), ref_node)
+          rows.push(row)
+        }
+        Err(msg) => {
+          let full_msg = "RxListHost row render error: " + msg
+          if !ctx.root.dispatch_error(full_msg) {
+            for r in rows {
+              ignore(@dom.run_catching_abort(fn() { r.destroy(false) }))
+            }
+            track_host_destroyed(HostKind::RxListHost, diag_epoch)
+            abort(full_msg)
+          }
+          let empty_node = @dom.create_comment("empty").as_node()
+          parent.insert_before(empty_node, ref_node)
+          let h = mount_empty_host(empty_node, Some(empty_node)) as &Host
+          rows.push({ host: h, scope: None, index_atom: None, })
+        }
+      }
     } else {
-      let row = mount_rx_list_row_hydrate(
-        ctx,
-        adapter,
-        initial[i],
-        i,
-        indexed,
-        render,
-      )
-      rows.push(row)
+      match
+        mount_rx_list_row_hydrate(ctx, adapter, initial[i], i, indexed, render) {
+        Ok(row) => rows.push(row)
+        Err(msg) => {
+          let full_msg = "RxListHost row render error: " + msg
+          if !ctx.root.dispatch_error(full_msg) {
+            for r in rows {
+              ignore(@dom.run_catching_abort(fn() { r.destroy(false) }))
+            }
+            track_host_destroyed(HostKind::RxListHost, diag_epoch)
+            abort(full_msg)
+          }
+          let (parent, ref_node) = adapter.current_insertion_point()
+          let empty_node = @dom.create_comment("empty").as_node()
+          parent.insert_before(empty_node, ref_node)
+          let h = mount_empty_host(empty_node, Some(empty_node)) as &Host
+          rows.push({ host: h, scope: None, index_atom: None, })
+        }
+      }
     }
   }
   let placeholder = if ctx.gen.alive {

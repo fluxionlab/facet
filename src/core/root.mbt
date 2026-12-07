@@ -47,6 +47,7 @@ fn RenderGeneration::defer_until_attached(
 
 ///|
 fn RenderGeneration::flush_attach_queue(self : RenderGeneration) -> Unit {
+  let mut unhandled_error : String? = None
   while self.alive && !self.attach_queue.is_empty() {
     let entries = self.attach_queue
     self.attach_queue = []
@@ -54,14 +55,20 @@ fn RenderGeneration::flush_attach_queue(self : RenderGeneration) -> Unit {
     for entry in entries {
       if !self.alive {
         self.attach_queue = []
-        return
+        break
       }
       if entry.cancelled {
         continue
       }
       if entry.node.is_connected() {
         progressed = true
-        (entry.run)()
+        match @dom.run_catching_abort(fn() { (entry.run)() }) {
+          Some(msg) =>
+            if unhandled_error is None {
+              unhandled_error = Some(msg)
+            }
+          None => ()
+        }
       } else {
         self.attach_queue.push(entry)
       }
@@ -69,6 +76,10 @@ fn RenderGeneration::flush_attach_queue(self : RenderGeneration) -> Unit {
     if !progressed {
       break
     }
+  }
+  match unhandled_error {
+    Some(msg) => abort(msg)
+    None => ()
   }
 }
 
@@ -179,13 +190,15 @@ pub fn Root::on_error(self : Root, handler : (String) -> Unit) -> () -> Unit {
 ///|
 /// Dispatches an error message to registered `on_error` listeners (and forwards
 /// to any enclosing portal parent `Root`).
+/// Isolates any abort thrown by an individual listener so it neither masks the
+/// original error nor blocks subsequent listeners or parent forwarding.
 /// Returns `true` if at least one listener handled the error.
 pub fn Root::dispatch_error(self : Root, message : String) -> Bool {
   let mut handled = false
   if !self.error_handlers.is_empty() {
     let snapshot = self.error_handlers.copy()
     for entry in snapshot {
-      (entry.handler)(message)
+      ignore(@dom.run_catching_abort(fn() { (entry.handler)(message) }))
     }
     handled = true
   }
@@ -239,9 +252,25 @@ fn Root::render_with_context(
     hydrate: None,
     in_controlled_select: false,
   }
-  let mounted = with_context_env(context_env, fn() {
-    self.rt.with_scope(scope, fn() { mount_view(ctx, view, placeholder) })
+  let mut mounted_opt : &Host? = None
+  let mount_err = with_context_env(context_env, fn() {
+    self.rt.with_scope(scope, fn() {
+      @dom.run_catching_abort(fn() {
+        mounted_opt = Some(mount_view(ctx, view, placeholder))
+      })
+    })
   })
+  match mount_err {
+    Some(msg) => {
+      if self.active_gen is Some(cur) && cur.scope.id() == gen.scope.id() {
+        self.active_gen = None
+      }
+      gen.dispose()
+      abort(msg)
+    }
+    None => ()
+  }
+  let mounted = mounted_opt.unwrap()
   if !gen.alive {
     // This render generation was destroyed (and possibly superseded by a newer
     // live Root::render) synchronously during initial mount_view. Clean up ONLY
@@ -286,11 +315,25 @@ fn Root::hydrate_with_context(
     hydrate: Some(adapter),
     in_controlled_select: false,
   }
-  let (mounted, root_placeholder) = with_context_env(context_env, fn() {
+  let mut hydrated_opt : (&Host, @dom.DomNode)? = None
+  let hydrate_err = with_context_env(context_env, fn() {
     self.rt.with_scope(scope, fn() {
-      mount_view_hydrate(ctx, adapter, view, "root")
+      @dom.run_catching_abort(fn() {
+        hydrated_opt = Some(mount_view_hydrate(ctx, adapter, view, "root"))
+      })
     })
   })
+  match hydrate_err {
+    Some(msg) => {
+      if self.active_gen is Some(cur) && cur.scope.id() == gen.scope.id() {
+        self.active_gen = None
+      }
+      gen.dispose()
+      abort(msg)
+    }
+    None => ()
+  }
+  let (mounted, root_placeholder) = hydrated_opt.unwrap()
   if !gen.alive {
     mounted.destroy(false)
     gen.dispose()
@@ -351,18 +394,42 @@ pub fn Root::destroy(self : Root) -> Unit {
     Some(gen) => gen.alive = false
     None => ()
   }
-  self.error_handlers = []
-  self.parent_error_root = None
   self.attached = false
+  let mut unhandled_error : String? = None
   match self.host {
     Some(h) => {
       self.host = None
-      h.destroy(false)
+      if is_dev_diagnostics_enabled() {
+        let first = h.first_node()
+        let last = h.last_node()
+        if !is_range_reachable(first, last) {
+          let msg = "DOM boundary broken during destroy: start node cannot reach end placeholder via nextSibling"
+          if !self.dispatch_error(msg) {
+            unhandled_error = Some(msg)
+          }
+        }
+      }
+      match @dom.run_catching_abort(fn() { h.destroy(false) }) {
+        Some(msg) => if unhandled_error is None { unhandled_error = Some(msg) }
+        None => ()
+      }
     }
     None => ()
   }
   match gen_opt {
-    Some(gen) => gen.dispose()
+    Some(gen) =>
+      match @dom.run_catching_abort(fn() { gen.dispose() }) {
+        Some(msg) => if unhandled_error is None { unhandled_error = Some(msg) }
+        None => ()
+      }
+    None => ()
+  }
+  if self.active_gen is None && self.host is None {
+    self.error_handlers = []
+    self.parent_error_root = None
+  }
+  match unhandled_error {
+    Some(msg) => abort(msg)
     None => ()
   }
 }

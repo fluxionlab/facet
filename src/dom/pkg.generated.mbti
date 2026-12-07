@@ -72,6 +72,8 @@ pub fn resolve_event_alias(String) -> String
 
 pub fn resolve_smart_attr_action(String, String?, Bool) -> SmartAttrAction
 
+pub fn run_catching_abort(() -> Unit) -> String?
+
 pub fn strip_xlink_prefix(String) -> String?
 
 // Errors

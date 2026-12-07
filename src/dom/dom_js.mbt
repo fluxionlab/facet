@@ -786,3 +786,19 @@ extern "js" fn raw_range_set_end_after(
 ///|
 extern "js" fn raw_range_delete_contents(range : RawDomRange) -> Unit =
   #|(range) => { range.deleteContents(); }
+
+///|
+extern "js" fn raw_run_catching_abort(
+  f : () -> Unit,
+  on_error : (String) -> Unit,
+) -> Bool =
+  #|(f, onError) => {
+  #|  try {
+  #|    f();
+  #|    return false;
+  #|  } catch (err) {
+  #|    const msg = err && typeof err === 'object' && 'message' in err ? String(err.message) : String(err);
+  #|    onError(msg);
+  #|    return true;
+  #|  }
+  #|}

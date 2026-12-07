@@ -21,6 +21,33 @@ impl Host with fn has_lifecycle_cleanup(_self) {
 }
 
 ///|
+/// Returns `true` iff `first` equals `last`, both are already detached, or
+/// `first` and `last` share the same parent and `last` is reachable from
+/// `first` by walking `next_sibling`.
+fn is_range_reachable(first : @dom.DomNode, last : @dom.DomNode) -> Bool {
+  if first.same_node(last) {
+    return true
+  }
+  match (first.parent_node(), last.parent_node()) {
+    (Some(p1), Some(p2)) =>
+      if p1.same_node(p2) {
+        let mut cur = first.next_sibling()
+        while cur is Some(n) {
+          if n.same_node(last) {
+            return true
+          }
+          cur = n.next_sibling()
+        }
+        false
+      } else {
+        false
+      }
+    (None, None) => true
+    _ => false
+  }
+}
+
+///|
 fn safe_delete_range(first : @dom.DomNode, last : @dom.DomNode) -> Unit {
   if first.same_node(last) {
     first.remove()
@@ -29,7 +56,14 @@ fn safe_delete_range(first : @dom.DomNode, last : @dom.DomNode) -> Unit {
   match (first.parent_node(), last.parent_node()) {
     (Some(p1), Some(p2)) =>
       if p1.same_node(p2) {
-        @dom.delete_node_range(first, last)
+        if is_range_reachable(first, last) {
+          @dom.delete_node_range(first, last)
+        } else {
+          // Inverted range (`last` moved before `first`): Range.deleteContents()
+          // would collapse and silently leave both endpoints as orphans.
+          first.remove()
+          last.remove()
+        }
       } else {
         first.remove()
         last.remove()
@@ -418,12 +452,16 @@ pub impl Host for StaticArrayHost with fn destroy(self, parent_handle) {
   }
   self.destroyed = true
   track_host_destroyed(HostKind::StaticArrayHost, self.diag_epoch)
+  let mut unhandled_error : String? = None
   if !parent_handle {
     // Destroy each child host with `parent_handle = false` so child cleanups
     // run while their DOM is still connected AND each child removes its own
     // current DOM interval (even if cleanup mutated signals to replace first_node).
     for h in self.child_hosts {
-      h.destroy(false)
+      match @dom.run_catching_abort(fn() { h.destroy(false) }) {
+        Some(msg) => if unhandled_error is None { unhandled_error = Some(msg) }
+        None => ()
+      }
     }
     match self.direct_nodes {
       Some(nodes) =>
@@ -435,8 +473,16 @@ pub impl Host for StaticArrayHost with fn destroy(self, parent_handle) {
     self.placeholder.remove()
   } else {
     for h in self.child_hosts {
-      h.destroy(!h.force_handle_element())
+      match
+        @dom.run_catching_abort(fn() { h.destroy(!h.force_handle_element()) }) {
+        Some(msg) => if unhandled_error is None { unhandled_error = Some(msg) }
+        None => ()
+      }
     }
+  }
+  match unhandled_error {
+    Some(msg) => abort(msg)
+    None => ()
   }
 }
 
@@ -1380,7 +1426,8 @@ fn materialize_children_into(
         let h = mount_reusable_host(ctx, handle, ph)
         collector.add_child_host(h)
       }
-      ViewNode::ContextProvider(cp_bp) =>
+      ViewNode::ContextProvider(cp_bp) => {
+        let mut err_opt : String? = None
         push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
           let child_ctx : MountCtx = {
             rt: ctx.rt,
@@ -1390,14 +1437,21 @@ fn materialize_children_into(
             hydrate: ctx.hydrate,
             in_controlled_select: ctx.in_controlled_select,
           }
-          materialize_children_into(
-            child_ctx,
-            parent,
-            [cp_bp.child],
-            is_element_parent,
-            collector,
-          )
+          err_opt = @dom.run_catching_abort(fn() {
+            materialize_children_into(
+              child_ctx,
+              parent,
+              [cp_bp.child],
+              is_element_parent,
+              collector,
+            )
+          })
         })
+        match err_opt {
+          Some(msg) => abort(msg)
+          None => ()
+        }
+      }
       ViewNode::RxList(list_bp) => {
         let ph = @dom.create_comment("rx list").as_node()
         parent.append_child(ph)
@@ -1431,7 +1485,7 @@ fn materialize_children_into(
 pub struct StaticHost {
   priv first : @dom.DomNode
   priv placeholder : @dom.DomNode
-  priv is_fragment : Bool
+  priv fragment_nodes : Array[@dom.DomNode]?
   priv bindings : Array[LightBindingEffect]?
   priv listeners : Array[BoundEventListener]?
   priv child_hosts : Array[&Host]?
@@ -1513,7 +1567,7 @@ fn mount_static_element_host(
   {
     first,
     placeholder,
-    is_fragment: false,
+    fragment_nodes: None,
     bindings: collector.bindings,
     listeners: collector.listeners,
     child_hosts: collector.child_hosts,
@@ -1537,6 +1591,7 @@ fn mount_static_fragment_host(
   let frag = @dom.create_document_fragment()
   frag.as_node().append_child(frag_start)
   materialize_children_into(ctx, frag.as_node(), children, false, collector)
+  let frag_nodes = frag.as_node().child_nodes()
   insert_node_before_placeholder(frag.as_node(), placeholder)
   let attach_cancels = schedule_element_refs(ctx, collector.refs)
   if placeholder.is_connected() {
@@ -1545,7 +1600,7 @@ fn mount_static_fragment_host(
   {
     first: frag_start,
     placeholder,
-    is_fragment: true,
+    fragment_nodes: Some(frag_nodes),
     bindings: collector.bindings,
     listeners: collector.listeners,
     child_hosts: collector.child_hosts,
@@ -1569,7 +1624,6 @@ pub impl Host for StaticHost with fn last_node(self) {
 
 ///|
 pub impl Host for StaticHost with fn force_handle_element(self) {
-  let _ = self.is_fragment
   match self.child_hosts {
     Some(hosts) => {
       for h in hosts {
@@ -1626,6 +1680,12 @@ pub impl Host for StaticHost with fn destroy(self, parent_handle) {
   }
   self.destroyed = true
   track_host_destroyed(HostKind::StaticHost, self.diag_epoch)
+  let mut unhandled_error : String? = None
+  let range_ok = if !parent_handle {
+    is_range_reachable(self.first, self.placeholder)
+  } else {
+    true
+  }
   match self.attach_cancels {
     Some(cancels) =>
       for c in cancels {
@@ -1636,7 +1696,13 @@ pub impl Host for StaticHost with fn destroy(self, parent_handle) {
   match self.bindings {
     Some(bindings) =>
       for b in bindings {
-        b.dispose()
+        match @dom.run_catching_abort(fn() { b.dispose() }) {
+          Some(msg) =>
+            if unhandled_error is None {
+              unhandled_error = Some(msg)
+            }
+          None => ()
+        }
       }
     None => ()
   }
@@ -1651,7 +1717,14 @@ pub impl Host for StaticHost with fn destroy(self, parent_handle) {
   match self.child_hosts {
     Some(hosts) =>
       for h in hosts {
-        h.destroy(!h.force_handle_element())
+        let child_parent_handle = range_ok && !h.force_handle_element()
+        match @dom.run_catching_abort(fn() { h.destroy(child_parent_handle) }) {
+          Some(msg) =>
+            if unhandled_error is None {
+              unhandled_error = Some(msg)
+            }
+          None => ()
+        }
       }
     None => ()
   }
@@ -1666,7 +1739,23 @@ pub impl Host for StaticHost with fn destroy(self, parent_handle) {
     }
   }
   if !parent_handle {
-    safe_delete_range(self.first, self.placeholder)
+    if range_ok {
+      safe_delete_range(self.first, self.placeholder)
+    } else {
+      match self.fragment_nodes {
+        Some(nodes) =>
+          for n in nodes {
+            n.remove()
+          }
+        None => ()
+      }
+      self.first.remove()
+      self.placeholder.remove()
+    }
+  }
+  match unhandled_error {
+    Some(msg) => abort(msg)
+    None => ()
   }
 }
 
@@ -1806,7 +1895,22 @@ fn FunctionHost::apply_view(self : FunctionHost, view : ViewNode) -> Unit {
     hydrate: None,
     in_controlled_select: false,
   }
-  let mounted = mount_view(child_ctx, view, child_ph)
+  let mut mounted_opt : &Host? = None
+  let mount_err = @dom.run_catching_abort(fn() {
+    mounted_opt = Some(mount_view(child_ctx, view, child_ph))
+  })
+  match mount_err {
+    Some(msg) => {
+      child_ph.remove()
+      let full_msg = "FunctionHost mount error: " + msg
+      if !self.root.dispatch_error(full_msg) {
+        abort(full_msg)
+      }
+      return
+    }
+    None => ()
+  }
+  let mounted = mounted_opt.unwrap()
   if self.is_dead() || self.render_version != ver {
     mounted.destroy(false)
     return
@@ -1824,12 +1928,47 @@ fn FunctionHost::recompute(self : FunctionHost) -> Unit {
   if self.is_dead() {
     return
   }
+  let mut unhandled_error : String? = None
   with_context_env(self.context_env, fn() {
-    let next_view = (self.source)()
-    self.rt.untrack(fn() {
-      self.rt.without_owner(fn() { self.apply_view(next_view) })
+    let mut next_view_opt : ViewNode? = None
+    let eval_err = @dom.run_catching_abort(fn() {
+      next_view_opt = Some((self.source)())
     })
+    match eval_err {
+      Some(msg) => {
+        let full_msg = "FunctionHost recompute error: " + msg
+        if !self.root.dispatch_error(full_msg) {
+          unhandled_error = Some(full_msg)
+        }
+        return
+      }
+      None => ()
+    }
+    match next_view_opt {
+      Some(next_view) =>
+        self.rt.untrack(fn() {
+          self.rt.without_owner(fn() {
+            let apply_err = @dom.run_catching_abort(fn() {
+              self.apply_view(next_view)
+            })
+            match apply_err {
+              Some(msg) => {
+                let full_msg = "FunctionHost apply_view error: " + msg
+                if !self.root.dispatch_error(full_msg) {
+                  unhandled_error = Some(full_msg)
+                }
+              }
+              None => ()
+            }
+          })
+        })
+      None => ()
+    }
   })
+  match unhandled_error {
+    Some(msg) => abort(msg)
+    None => ()
+  }
 }
 
 ///|
@@ -1841,8 +1980,11 @@ fn mount_function_host(
   let diag_epoch = track_host_created(HostKind::FunctionHost)
   let eval_scope = ctx.rt.create_detached_scope()
   let deps : Array[@delta.SignalId] = []
+  let mut initial_view_opt : ViewNode? = None
   ctx.rt.enter_dep_probe(deps)
-  let initial_view = ctx.rt.with_scope(eval_scope, fn() { source() })
+  let eval_err = ctx.rt.with_scope(eval_scope, fn() {
+    @dom.run_catching_abort(fn() { initial_view_opt = Some(source()) })
+  })
   ctx.rt.exit_dep_probe()
   let host : FunctionHost = {
     rt: ctx.rt,
@@ -1860,6 +2002,33 @@ fn mount_function_host(
     destroyed: false,
     diag_epoch,
   }
+  match eval_err {
+    Some(msg) => {
+      let full_msg = "FunctionHost render error: " + msg
+      if !ctx.root.dispatch_error(full_msg) {
+        eval_scope.dispose()
+        host.destroyed = true
+        track_host_destroyed(HostKind::FunctionHost, diag_epoch)
+        abort(full_msg)
+      }
+      if !host.is_dead() && !deps.is_empty() {
+        let handle = ctx.rt.without_owner(fn() {
+          ctx.rt.attach_probed_autorun_plain(
+            initial_eval_scope=eval_scope,
+            deps,
+            fn() { host.recompute() },
+          )
+        })
+        host.effect_handle = Some(handle)
+        host.diag_binding_epoch = track_light_binding_created()
+      } else {
+        eval_scope.dispose()
+      }
+      return host
+    }
+    None => ()
+  }
+  let initial_view = initial_view_opt.unwrap()
   if host.is_dead() {
     eval_scope.dispose()
     return host
@@ -1877,9 +2046,24 @@ fn mount_function_host(
   } else {
     host.static_eval_scope = Some(eval_scope)
   }
+  let mut init_apply_unhandled : String? = None
   ctx.rt.untrack(fn() {
-    ctx.rt.without_owner(fn() { host.apply_view(initial_view) })
+    ctx.rt.without_owner(fn() {
+      match @dom.run_catching_abort(fn() { host.apply_view(initial_view) }) {
+        Some(msg) => {
+          let full_msg = "FunctionHost apply_view error: " + msg
+          if !ctx.root.dispatch_error(full_msg) {
+            init_apply_unhandled = Some(full_msg)
+          }
+        }
+        None => ()
+      }
+    })
   })
+  match init_apply_unhandled {
+    Some(msg) => abort(msg)
+    None => ()
+  }
   host
 }
 
@@ -1928,23 +2112,42 @@ pub impl Host for FunctionHost with fn has_lifecycle_cleanup(self) {
 }
 
 ///|
-fn FunctionHost::dispose_reactive_tracking(self : FunctionHost) -> Unit {
+fn FunctionHost::dispose_reactive_tracking(self : FunctionHost) -> String? {
+  let mut unhandled_error : String? = None
   match self.effect_handle {
     Some(h) => {
       self.effect_handle = None
-      h.dispose()
+      let dispose_err = @dom.run_catching_abort(fn() { h.dispose() })
       track_light_binding_destroyed(self.diag_binding_epoch)
       self.diag_binding_epoch = 0
+      match dispose_err {
+        Some(msg) => {
+          let full_msg = "FunctionHost cleanup error: " + msg
+          if !self.root.dispatch_error(full_msg) && unhandled_error is None {
+            unhandled_error = Some(full_msg)
+          }
+        }
+        None => ()
+      }
     }
     None => ()
   }
   match self.static_eval_scope {
     Some(sc) => {
       self.static_eval_scope = None
-      sc.dispose()
+      match @dom.run_catching_abort(fn() { sc.dispose() }) {
+        Some(msg) => {
+          let full_msg = "FunctionHost cleanup error: " + msg
+          if !self.root.dispatch_error(full_msg) && unhandled_error is None {
+            unhandled_error = Some(full_msg)
+          }
+        }
+        None => ()
+      }
     }
     None => ()
   }
+  unhandled_error
 }
 
 ///|
@@ -1954,8 +2157,12 @@ pub impl Host for FunctionHost with fn destroy(self, parent_handle) {
   }
   self.destroyed = true
   track_host_destroyed(HostKind::FunctionHost, self.diag_epoch)
-  self.dispose_reactive_tracking()
-  self.destroy_inner_host(parent_handle)
+  let mut unhandled_error = self.dispose_reactive_tracking()
+  match
+    @dom.run_catching_abort(fn() { self.destroy_inner_host(parent_handle) }) {
+    Some(msg) => if unhandled_error is None { unhandled_error = Some(msg) }
+    None => ()
+  }
   if !parent_handle {
     match self.text_node {
       Some(t) =>
@@ -1968,6 +2175,10 @@ pub impl Host for FunctionHost with fn destroy(self, parent_handle) {
     self.placeholder.remove()
   } else {
     self.text_node = None
+  }
+  match unhandled_error {
+    Some(msg) => abort(msg)
+    None => ()
   }
 }
 
@@ -1985,6 +2196,7 @@ pub impl Host for FunctionHost with fn destroy(self, parent_handle) {
 ///   -> destroy inner_host & remove DOM.
 pub struct ComponentHost {
   priv rt : @delta.Runtime
+  priv root : Root
   priv render_gen : RenderGeneration
   priv comp_scope : @delta.OwnerScope
   priv placeholder : @dom.DomNode
@@ -2010,7 +2222,18 @@ fn ComponentHost::push_layout_cleanup(
   cleanup : () -> Unit,
 ) -> Unit {
   if self.destroyed {
-    self.rt.without_owner(fn() { cleanup() })
+    let err = self.rt.without_owner(fn() {
+      @dom.run_catching_abort(fn() { cleanup() })
+    })
+    match err {
+      Some(msg) => {
+        let full_msg = "ComponentHost layout_effect cleanup error: " + msg
+        if !self.root.dispatch_error(full_msg) {
+          abort(full_msg)
+        }
+      }
+      None => ()
+    }
     return
   }
   match self.layout_effect_cleanups {
@@ -2025,7 +2248,18 @@ fn ComponentHost::push_effect_cleanup(
   cleanup : () -> Unit,
 ) -> Unit {
   if self.destroyed {
-    self.rt.without_owner(fn() { cleanup() })
+    let err = self.rt.without_owner(fn() {
+      @dom.run_catching_abort(fn() { cleanup() })
+    })
+    match err {
+      Some(msg) => {
+        let full_msg = "ComponentHost use_effect cleanup error: " + msg
+        if !self.root.dispatch_error(full_msg) {
+          abort(full_msg)
+        }
+      }
+      None => ()
+    }
     return
   }
   match self.effect_cleanups {
@@ -2044,9 +2278,52 @@ fn mount_component_host(
   let comp_scope = ctx.rt.create_detached_scope()
   let comp_ctx = ComponentCtx::new(ctx.rt, comp_scope)
   // Run-Once: execute component function strictly once under untracked comp_scope.
-  let body_view = ctx.rt.untrack(fn() {
-    ctx.rt.with_scope(comp_scope, fn() { (bp.render)(comp_ctx) })
+  // Innermost `run_catching_abort` ensures `with_scope`/`untrack`/outer `Context`
+  // frames always unwind cleanly if the render function aborts.
+  let mut body_view_opt : ViewNode? = None
+  let render_err = ctx.rt.untrack(fn() {
+    ctx.rt.with_scope(comp_scope, fn() {
+      @dom.run_catching_abort(fn() {
+        body_view_opt = Some((bp.render)(comp_ctx))
+      })
+    })
   })
+  match render_err {
+    Some(msg) => {
+      // Do NOT commit effects, layout_effects, cleanups, or expose_to refs.
+      match comp_ctx.reusable_handles {
+        Some(handles) =>
+          for handle in handles {
+            handle.destroy()
+          }
+        None => ()
+      }
+      ignore(@dom.run_catching_abort(fn() { comp_scope.dispose() }))
+      let full_msg = "ComponentHost(" + bp.name + ") render error: " + msg
+      if !ctx.root.dispatch_error(full_msg) {
+        track_host_destroyed(HostKind::ComponentHost, diag_epoch)
+        abort(full_msg)
+      }
+      return {
+        rt: ctx.rt,
+        root: ctx.root,
+        render_gen: ctx.gen,
+        comp_scope,
+        placeholder,
+        inner_host: None,
+        layout_effect_cleanups: None,
+        effect_cleanups: None,
+        cleanups: None,
+        detach_refs: None,
+        reusable_handles: None,
+        attach_cancel: None,
+        destroyed: false,
+        diag_epoch,
+      }
+    }
+    None => ()
+  }
+  let body_view = body_view_opt.unwrap()
   // Mount inner subtree at the shared placeholder outside comp_scope so child
   // Host-owned bindings & child ComponentHosts manage their own lifetimes cleanly.
   let inner_host : &Host? = if ctx.gen.alive {
@@ -2056,6 +2333,7 @@ fn mount_component_host(
   }
   let host : ComponentHost = {
     rt: ctx.rt,
+    root: ctx.root,
     render_gen: ctx.gen,
     comp_scope,
     placeholder,
@@ -2069,22 +2347,42 @@ fn mount_component_host(
     destroyed: false,
     diag_epoch,
   }
-  // Run use_effect hooks (if any) under untracked comp_scope.
+  // Run use_effect hooks (if any) under untracked comp_scope with innermost abort isolation.
   match comp_ctx.effects {
-    Some(effs) =>
+    Some(effs) => {
+      let mut eff_unhandled : String? = None
       ctx.rt.untrack(fn() {
         ctx.rt.with_scope(comp_scope, fn() {
           for eff in effs {
             if host.is_dead() {
               break
             }
-            match eff() {
-              Some(c) => host.push_effect_cleanup(c)
-              None => ()
+            let mut cleanup_opt : (() -> Unit)? = None
+            let err = @dom.run_catching_abort(fn() { cleanup_opt = eff() })
+            match err {
+              Some(msg) => {
+                let full_msg = "ComponentHost(" +
+                  bp.name +
+                  ") use_effect error: " +
+                  msg
+                if !host.root.dispatch_error(full_msg) && eff_unhandled is None {
+                  eff_unhandled = Some(full_msg)
+                }
+              }
+              None =>
+                match cleanup_opt {
+                  Some(c) => host.push_effect_cleanup(c)
+                  None => ()
+                }
             }
           }
         })
       })
+      match eff_unhandled {
+        Some(msg) => abort(msg)
+        None => ()
+      }
+    }
     None => ()
   }
   // Zero-allocation fast path: skip attach queue when neither expose_to nor use_layout_effect was used.
@@ -2107,20 +2405,41 @@ fn mount_component_host(
         None => ()
       }
       match layout_effects {
-        Some(leffs) =>
+        Some(leffs) => {
+          let mut leff_unhandled : String? = None
           host.rt.untrack(fn() {
             host.rt.with_scope(host.comp_scope, fn() {
               for leff in leffs {
                 if host.is_dead() {
                   break
                 }
-                match leff() {
-                  Some(c) => host.push_layout_cleanup(c)
-                  None => ()
+                let mut cleanup_opt : (() -> Unit)? = None
+                let err = @dom.run_catching_abort(fn() { cleanup_opt = leff() })
+                match err {
+                  Some(msg) => {
+                    let full_msg = "ComponentHost(" +
+                      bp.name +
+                      ") use_layout_effect error: " +
+                      msg
+                    if !host.root.dispatch_error(full_msg) &&
+                      leff_unhandled is None {
+                      leff_unhandled = Some(full_msg)
+                    }
+                  }
+                  None =>
+                    match cleanup_opt {
+                      Some(c) => host.push_layout_cleanup(c)
+                      None => ()
+                    }
                 }
               }
             })
           })
+          match leff_unhandled {
+            Some(msg) => abort(msg)
+            None => ()
+          }
+        }
         None => ()
       }
     }
@@ -2176,6 +2495,7 @@ pub impl Host for ComponentHost with fn destroy(self, parent_handle) {
   }
   self.destroyed = true
   track_host_destroyed(HostKind::ComponentHost, self.diag_epoch)
+  let mut unhandled_error : String? = None
   // 1. Cancel any pending deferred attach/layout_effect callback.
   match self.attach_cancel {
     Some(cancel) => {
@@ -2185,11 +2505,21 @@ pub impl Host for ComponentHost with fn destroy(self, parent_handle) {
     None => ()
   }
   // 2. Run cleanups while DOM, refs, expose_to handles, and comp_scope are still alive.
+  //    Each cleanup is isolated so a throw never skips sibling cleanups, detach_refs,
+  //    comp_scope disposal, inner_host teardown, or reusable handle cleanup.
   match self.layout_effect_cleanups {
     Some(cleanups) => {
       self.layout_effect_cleanups = None
       for c in cleanups {
-        c()
+        match @dom.run_catching_abort(fn() { c() }) {
+          Some(msg) => {
+            let full_msg = "ComponentHost layout_effect cleanup error: " + msg
+            if !self.root.dispatch_error(full_msg) && unhandled_error is None {
+              unhandled_error = Some(full_msg)
+            }
+          }
+          None => ()
+        }
       }
     }
     None => ()
@@ -2198,7 +2528,15 @@ pub impl Host for ComponentHost with fn destroy(self, parent_handle) {
     Some(cleanups) => {
       self.effect_cleanups = None
       for c in cleanups {
-        c()
+        match @dom.run_catching_abort(fn() { c() }) {
+          Some(msg) => {
+            let full_msg = "ComponentHost use_effect cleanup error: " + msg
+            if !self.root.dispatch_error(full_msg) && unhandled_error is None {
+              unhandled_error = Some(full_msg)
+            }
+          }
+          None => ()
+        }
       }
     }
     None => ()
@@ -2207,7 +2545,15 @@ pub impl Host for ComponentHost with fn destroy(self, parent_handle) {
     Some(cleanups) => {
       self.cleanups = None
       for c in cleanups {
-        c()
+        match @dom.run_catching_abort(fn() { c() }) {
+          Some(msg) => {
+            let full_msg = "ComponentHost on_cleanup error: " + msg
+            if !self.root.dispatch_error(full_msg) && unhandled_error is None {
+              unhandled_error = Some(full_msg)
+            }
+          }
+          None => ()
+        }
       }
     }
     None => ()
@@ -2227,12 +2573,26 @@ pub impl Host for ComponentHost with fn destroy(self, parent_handle) {
     None => ()
   }
   // 4. Dispose component OwnerScope.
-  self.comp_scope.dispose()
+  match @dom.run_catching_abort(fn() { self.comp_scope.dispose() }) {
+    Some(msg) => {
+      let full_msg = "ComponentHost scope cleanup error: " + msg
+      if !self.root.dispatch_error(full_msg) && unhandled_error is None {
+        unhandled_error = Some(full_msg)
+      }
+    }
+    None => ()
+  }
   // 5. Destroy inner_host (destroys child components, bindings, listeners, and removes DOM).
   match self.inner_host {
     Some(h) => {
       self.inner_host = None
-      h.destroy(parent_handle && !h.force_handle_element())
+      match
+        @dom.run_catching_abort(fn() {
+          h.destroy(parent_handle && !h.force_handle_element())
+        }) {
+        Some(msg) => if unhandled_error is None { unhandled_error = Some(msg) }
+        None => ()
+      }
     }
     None => if !parent_handle { self.placeholder.remove() }
   }
@@ -2241,9 +2601,19 @@ pub impl Host for ComponentHost with fn destroy(self, parent_handle) {
     Some(handles) => {
       self.reusable_handles = None
       for handle in handles {
-        handle.destroy()
+        match @dom.run_catching_abort(fn() { handle.destroy() }) {
+          Some(msg) =>
+            if unhandled_error is None {
+              unhandled_error = Some(msg)
+            }
+          None => ()
+        }
       }
     }
+    None => ()
+  }
+  match unhandled_error {
+    Some(msg) => abort(msg)
     None => ()
   }
 }
@@ -2279,7 +2649,9 @@ fn mount_view(
     ViewNode::Component(comp_bp) =>
       mount_component_host(ctx, comp_bp, placeholder) as &Host
     ViewNode::Reusable(handle) => mount_reusable_host(ctx, handle, placeholder)
-    ViewNode::ContextProvider(cp_bp) =>
+    ViewNode::ContextProvider(cp_bp) => {
+      let mut mounted_opt : &Host? = None
+      let mut err_opt : String? = None
       push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
         let child_ctx : MountCtx = {
           rt: ctx.rt,
@@ -2289,8 +2661,15 @@ fn mount_view(
           hydrate: ctx.hydrate,
           in_controlled_select: ctx.in_controlled_select,
         }
-        mount_view(child_ctx, cp_bp.child, placeholder)
+        err_opt = @dom.run_catching_abort(fn() {
+          mounted_opt = Some(mount_view(child_ctx, cp_bp.child, placeholder))
+        })
       })
+      match err_opt {
+        Some(msg) => abort(msg)
+        None => mounted_opt.unwrap()
+      }
+    }
     ViewNode::RxList(list_bp) =>
       mount_rx_list_host(ctx, list_bp, placeholder) as &Host
     ViewNode::Portal(portal_bp) =>
@@ -2585,7 +2964,8 @@ fn hydrate_children_into(
             collector.add_child_host(h)
           }
         }
-      ViewNode::ContextProvider(cp_bp) =>
+      ViewNode::ContextProvider(cp_bp) => {
+        let mut err_opt : String? = None
         push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
           let child_ctx : MountCtx = {
             rt: ctx.rt,
@@ -2595,14 +2975,21 @@ fn hydrate_children_into(
             hydrate: ctx.hydrate,
             in_controlled_select: ctx.in_controlled_select,
           }
-          hydrate_children_into(
-            child_ctx,
-            adapter,
-            [cp_bp.child],
-            is_element_parent,
-            collector,
-          )
+          err_opt = @dom.run_catching_abort(fn() {
+            hydrate_children_into(
+              child_ctx,
+              adapter,
+              [cp_bp.child],
+              is_element_parent,
+              collector,
+            )
+          })
         })
+        match err_opt {
+          Some(msg) => abort(msg)
+          None => ()
+        }
+      }
       ViewNode::RxList(list_bp) => {
         let (h, _ph) = mount_rx_list_host_hydrate(
           ctx, adapter, list_bp, "rx list",
@@ -2791,8 +3178,11 @@ fn mount_function_host_hydrate(
   let diag_epoch = track_host_created(HostKind::FunctionHost)
   let eval_scope = ctx.rt.create_detached_scope()
   let deps : Array[@delta.SignalId] = []
+  let mut initial_view_opt : ViewNode? = None
   ctx.rt.enter_dep_probe(deps)
-  let initial_view = ctx.rt.with_scope(eval_scope, fn() { source() })
+  let eval_err = ctx.rt.with_scope(eval_scope, fn() {
+    @dom.run_catching_abort(fn() { initial_view_opt = Some(source()) })
+  })
   ctx.rt.exit_dep_probe()
   let host : FunctionHost = {
     rt: ctx.rt,
@@ -2810,6 +3200,38 @@ fn mount_function_host_hydrate(
     destroyed: false,
     diag_epoch,
   }
+  match eval_err {
+    Some(msg) => {
+      let full_msg = "FunctionHost render error: " + msg
+      if !ctx.root.dispatch_error(full_msg) {
+        eval_scope.dispose()
+        host.destroyed = true
+        track_host_destroyed(HostKind::FunctionHost, diag_epoch)
+        abort(full_msg)
+      }
+      if !host.is_dead() && !deps.is_empty() {
+        let handle = ctx.rt.without_owner(fn() {
+          ctx.rt.attach_probed_autorun_plain(
+            initial_eval_scope=eval_scope,
+            deps,
+            fn() { host.recompute() },
+          )
+        })
+        host.effect_handle = Some(handle)
+        host.diag_binding_epoch = track_light_binding_created()
+      } else {
+        eval_scope.dispose()
+      }
+      let ph = match anchor_label {
+        Some(lbl) => adapter.claim_comment(lbl)
+        None => adapter.claim_text("").as_node()
+      }
+      host.placeholder = ph
+      return (host, ph)
+    }
+    None => ()
+  }
+  let initial_view = initial_view_opt.unwrap()
   if host.is_dead() {
     eval_scope.dispose()
     let ph = @dom.create_comment("dead").as_node()
@@ -2957,15 +3379,33 @@ fn mount_function_host_hydrate(
   if pending_recompute && !host.is_dead() {
     // Re-probe and re-attach a fresh tracked autorun because the deferred
     // firing during claiming cleared the old effect's tracked dependencies.
-    host.dispose_reactive_tracking()
+    match host.dispose_reactive_tracking() {
+      Some(msg) => abort(msg)
+      None => ()
+    }
     let next_scope = ctx.rt.create_detached_scope()
     let next_deps : Array[@delta.SignalId] = []
-    let next_view = with_context_env(host.context_env, fn() {
+    let mut next_view_opt : ViewNode? = None
+    let next_err = with_context_env(host.context_env, fn() {
       ctx.rt.enter_dep_probe(next_deps)
-      let v = ctx.rt.with_scope(next_scope, fn() { source() })
+      let err = ctx.rt.with_scope(next_scope, fn() {
+        @dom.run_catching_abort(fn() { next_view_opt = Some(source()) })
+      })
       ctx.rt.exit_dep_probe()
-      v
+      err
     })
+    match next_err {
+      Some(msg) => {
+        next_scope.dispose()
+        let full_msg = "FunctionHost recompute error: " + msg
+        if !ctx.root.dispatch_error(full_msg) {
+          abort(full_msg)
+        }
+        return (host, ph)
+      }
+      None => ()
+    }
+    let next_view = next_view_opt.unwrap()
     if host.is_dead() {
       next_scope.dispose()
       return (host, ph)
@@ -3002,9 +3442,51 @@ fn mount_component_host_hydrate(
   let diag_epoch = track_host_created(HostKind::ComponentHost)
   let comp_scope = ctx.rt.create_detached_scope()
   let comp_ctx = ComponentCtx::new(ctx.rt, comp_scope)
-  let body_view = ctx.rt.untrack(fn() {
-    ctx.rt.with_scope(comp_scope, fn() { (bp.render)(comp_ctx) })
+  let mut body_view_opt : ViewNode? = None
+  let render_err = ctx.rt.untrack(fn() {
+    ctx.rt.with_scope(comp_scope, fn() {
+      @dom.run_catching_abort(fn() {
+        body_view_opt = Some((bp.render)(comp_ctx))
+      })
+    })
   })
+  match render_err {
+    Some(msg) => {
+      match comp_ctx.reusable_handles {
+        Some(handles) =>
+          for handle in handles {
+            handle.destroy()
+          }
+        None => ()
+      }
+      ignore(@dom.run_catching_abort(fn() { comp_scope.dispose() }))
+      let full_msg = "ComponentHost(" + bp.name + ") render error: " + msg
+      if !ctx.root.dispatch_error(full_msg) {
+        track_host_destroyed(HostKind::ComponentHost, diag_epoch)
+        abort(full_msg)
+      }
+      let ph = adapter.claim_comment(anchor_label)
+      let host : ComponentHost = {
+        rt: ctx.rt,
+        root: ctx.root,
+        render_gen: ctx.gen,
+        comp_scope,
+        placeholder: ph,
+        inner_host: None,
+        layout_effect_cleanups: None,
+        effect_cleanups: None,
+        cleanups: None,
+        detach_refs: None,
+        reusable_handles: None,
+        attach_cancel: None,
+        destroyed: false,
+        diag_epoch,
+      }
+      return (host, ph)
+    }
+    None => ()
+  }
+  let body_view = body_view_opt.unwrap()
   let (inner_host, placeholder) : (&Host?, @dom.DomNode) = if ctx.gen.alive {
     let (h, ph) = ctx.rt.without_owner(fn() {
       mount_view_hydrate(ctx, adapter, body_view, anchor_label)
@@ -3015,6 +3497,7 @@ fn mount_component_host_hydrate(
   }
   let host : ComponentHost = {
     rt: ctx.rt,
+    root: ctx.root,
     render_gen: ctx.gen,
     comp_scope,
     placeholder,
@@ -3029,20 +3512,40 @@ fn mount_component_host_hydrate(
     diag_epoch,
   }
   match comp_ctx.effects {
-    Some(effs) =>
+    Some(effs) => {
+      let mut eff_unhandled : String? = None
       ctx.rt.untrack(fn() {
         ctx.rt.with_scope(comp_scope, fn() {
           for eff in effs {
             if host.is_dead() {
               break
             }
-            match eff() {
-              Some(c) => host.push_effect_cleanup(c)
-              None => ()
+            let mut cleanup_opt : (() -> Unit)? = None
+            let err = @dom.run_catching_abort(fn() { cleanup_opt = eff() })
+            match err {
+              Some(msg) => {
+                let full_msg = "ComponentHost(" +
+                  bp.name +
+                  ") use_effect error: " +
+                  msg
+                if !host.root.dispatch_error(full_msg) && eff_unhandled is None {
+                  eff_unhandled = Some(full_msg)
+                }
+              }
+              None =>
+                match cleanup_opt {
+                  Some(c) => host.push_effect_cleanup(c)
+                  None => ()
+                }
             }
           }
         })
       })
+      match eff_unhandled {
+        Some(msg) => abort(msg)
+        None => ()
+      }
+    }
     None => ()
   }
   let attach_refs = comp_ctx.attach_refs
@@ -3064,20 +3567,41 @@ fn mount_component_host_hydrate(
         None => ()
       }
       match layout_effects {
-        Some(leffs) =>
+        Some(leffs) => {
+          let mut leff_unhandled : String? = None
           host.rt.untrack(fn() {
             host.rt.with_scope(host.comp_scope, fn() {
               for leff in leffs {
                 if host.is_dead() {
                   break
                 }
-                match leff() {
-                  Some(c) => host.push_layout_cleanup(c)
-                  None => ()
+                let mut cleanup_opt : (() -> Unit)? = None
+                let err = @dom.run_catching_abort(fn() { cleanup_opt = leff() })
+                match err {
+                  Some(msg) => {
+                    let full_msg = "ComponentHost(" +
+                      bp.name +
+                      ") use_layout_effect error: " +
+                      msg
+                    if !host.root.dispatch_error(full_msg) &&
+                      leff_unhandled is None {
+                      leff_unhandled = Some(full_msg)
+                    }
+                  }
+                  None =>
+                    match cleanup_opt {
+                      Some(c) => host.push_layout_cleanup(c)
+                      None => ()
+                    }
                 }
               }
             })
           })
+          match leff_unhandled {
+            Some(msg) => abort(msg)
+            None => ()
+          }
+        }
         None => ()
       }
     }
@@ -3152,7 +3676,7 @@ fn mount_view_hydrate(
       let h : StaticHost = {
         first: el.as_node(),
         placeholder,
-        is_fragment: false,
+        fragment_nodes: None,
         bindings: collector.bindings,
         listeners: collector.listeners,
         child_hosts: collector.child_hosts,
@@ -3174,11 +3698,22 @@ fn mount_view_hydrate(
       } else {
         @dom.create_comment(anchor_label).as_node()
       }
+      let frag_nodes : Array[@dom.DomNode] = []
+      if is_range_reachable(frag_start, placeholder) {
+        let mut cur : @dom.DomNode? = Some(frag_start)
+        while cur is Some(n) {
+          if n.same_node(placeholder) {
+            break
+          }
+          frag_nodes.push(n)
+          cur = n.next_sibling()
+        }
+      }
       let attach_cancels = schedule_element_refs(ctx, collector.refs)
       let h : StaticHost = {
         first: frag_start,
         placeholder,
-        is_fragment: true,
+        fragment_nodes: Some(frag_nodes),
         bindings: collector.bindings,
         listeners: collector.listeners,
         child_hosts: collector.child_hosts,
@@ -3222,7 +3757,9 @@ fn mount_view_hydrate(
     }
     ViewNode::Reusable(handle) =>
       mount_reusable_host_hydrate(ctx, adapter, handle, anchor_label)
-    ViewNode::ContextProvider(cp_bp) =>
+    ViewNode::ContextProvider(cp_bp) => {
+      let mut res_opt : (&Host, @dom.DomNode)? = None
+      let mut err_opt : String? = None
       push_context_frame(cp_bp.push, cp_bp.pop, fn(frame) {
         let child_ctx : MountCtx = {
           rt: ctx.rt,
@@ -3232,8 +3769,17 @@ fn mount_view_hydrate(
           hydrate: ctx.hydrate,
           in_controlled_select: ctx.in_controlled_select,
         }
-        mount_view_hydrate(child_ctx, adapter, cp_bp.child, anchor_label)
+        err_opt = @dom.run_catching_abort(fn() {
+          res_opt = Some(
+            mount_view_hydrate(child_ctx, adapter, cp_bp.child, anchor_label),
+          )
+        })
       })
+      match err_opt {
+        Some(msg) => abort(msg)
+        None => res_opt.unwrap()
+      }
+    }
     ViewNode::RxList(list_bp) => {
       let (h, ph) = mount_rx_list_host_hydrate(
         ctx, adapter, list_bp, anchor_label,
